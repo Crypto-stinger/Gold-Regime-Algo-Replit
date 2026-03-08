@@ -16,9 +16,6 @@ export type EconomicEvent = {
   event: string;
   country: string;
   impact: string;
-  actual?: string;
-  estimate?: string;
-  previous?: string;
 };
 
 export type MarketDataStatus = {
@@ -74,78 +71,193 @@ export async function fetchXAUUSD(apiKey: string): Promise<{ h1: Candle[]; h4: C
   return { h1, h4, daily };
 }
 
-export async function fetchEconomicEvents(apiKey: string): Promise<EconomicEvent[]> {
-  const now = new Date();
-  const from = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000);
-  const to = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+function generateRecurringEvents(fromDate: Date, toDate: Date): EconomicEvent[] {
+  const events: EconomicEvent[] = [];
 
-  const fromStr = from.toISOString().substring(0, 10);
-  const toStr = to.toISOString().substring(0, 10);
+  const current = new Date(fromDate);
+  while (current <= toDate) {
+    const year = current.getFullYear();
+    const month = current.getMonth();
 
-  const url = `https://finnhub.io/api/v1/calendar/economic?from=${fromStr}&to=${toStr}&token=${apiKey}`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Finnhub fetch failed: ${res.status} ${res.statusText}`);
-  const data = await res.json();
+    const firstOfMonth = new Date(year, month, 1);
 
-  if (!data?.economicCalendar || !Array.isArray(data.economicCalendar)) {
-    return [];
+    const nfpDate = getNthWeekday(firstOfMonth, 5, 1);
+    if (nfpDate >= fromDate && nfpDate <= toDate) {
+      events.push({
+        timestamp: setTimeUTC(nfpDate, 13, 30).toISOString(),
+        event: "US Non-Farm Payrolls (NFP)",
+        country: "US",
+        impact: "high",
+      });
+    }
+
+    const cpiDates = [10, 11, 12, 13, 14, 15];
+    for (const d of cpiDates) {
+      const cpiCandidate = new Date(year, month, d);
+      if (cpiCandidate.getUTCDay() >= 1 && cpiCandidate.getUTCDay() <= 5) {
+        if (cpiCandidate >= fromDate && cpiCandidate <= toDate) {
+          events.push({
+            timestamp: setTimeUTC(cpiCandidate, 13, 30).toISOString(),
+            event: "US CPI (Consumer Price Index)",
+            country: "US",
+            impact: "high",
+          });
+        }
+        break;
+      }
+    }
+
+    const fomcMonths = [0, 2, 4, 5, 6, 8, 10, 11];
+    if (fomcMonths.includes(month)) {
+      const fomcDay = getThirdWednesday(year, month);
+      if (fomcDay >= fromDate && fomcDay <= toDate) {
+        events.push({
+          timestamp: setTimeUTC(fomcDay, 19, 0).toISOString(),
+          event: "FOMC Interest Rate Decision",
+          country: "US",
+          impact: "high",
+        });
+      }
+    }
+
+    const ppiDates = [11, 12, 13, 14, 15, 16, 17];
+    for (const d of ppiDates) {
+      const ppiCandidate = new Date(year, month, d);
+      if (ppiCandidate.getUTCDay() >= 1 && ppiCandidate.getUTCDay() <= 5) {
+        if (ppiCandidate >= fromDate && ppiCandidate <= toDate) {
+          events.push({
+            timestamp: setTimeUTC(ppiCandidate, 13, 30).toISOString(),
+            event: "US PPI (Producer Price Index)",
+            country: "US",
+            impact: "medium",
+          });
+        }
+        break;
+      }
+    }
+
+    const retailDates = [13, 14, 15, 16, 17];
+    for (const d of retailDates) {
+      const candidate = new Date(year, month, d);
+      if (candidate.getUTCDay() >= 1 && candidate.getUTCDay() <= 5) {
+        if (candidate >= fromDate && candidate <= toDate) {
+          events.push({
+            timestamp: setTimeUTC(candidate, 13, 30).toISOString(),
+            event: "US Retail Sales",
+            country: "US",
+            impact: "medium",
+          });
+        }
+        break;
+      }
+    }
+
+    current.setMonth(current.getMonth() + 1);
   }
 
-  const highImpact = data.economicCalendar
-    .filter((e: any) => {
-      const impact = (e.impact || "").toLowerCase();
-      return impact === "high" || impact === "3" || impact === "medium" || impact === "2";
-    })
-    .map((e: any) => ({
-      timestamp: new Date(`${e.date || e.time || ""}`).toISOString(),
-      event: e.event || e.name || "Unknown Event",
-      country: e.country || e.unit || "",
-      impact: e.impact || "high",
-      actual: e.actual?.toString(),
-      estimate: e.estimate?.toString(),
-      previous: e.prev?.toString(),
-    }))
-    .filter((e: EconomicEvent) => !isNaN(new Date(e.timestamp).getTime()));
+  return events.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+}
 
-  cachedEvents = highImpact;
+function getNthWeekday(firstOfMonth: Date, targetDay: number, n: number): Date {
+  const d = new Date(firstOfMonth);
+  let count = 0;
+  while (count < n) {
+    if (d.getUTCDay() === targetDay) count++;
+    if (count < n) d.setDate(d.getDate() + 1);
+  }
+  return d;
+}
+
+function getThirdWednesday(year: number, month: number): Date {
+  return getNthWeekday(new Date(year, month, 1), 3, 3);
+}
+
+function setTimeUTC(date: Date, hours: number, minutes: number): Date {
+  const d = new Date(date);
+  d.setUTCHours(hours, minutes, 0, 0);
+  return d;
+}
+
+export async function fetchEconomicEvents(finnhubKey?: string): Promise<EconomicEvent[]> {
+  const events: EconomicEvent[] = [];
+
+  const now = new Date();
+  const from = new Date(now.getTime() - 2 * 365 * 24 * 60 * 60 * 1000);
+  const to = new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000);
+  const recurring = generateRecurringEvents(from, to);
+  events.push(...recurring);
+
+  if (finnhubKey) {
+    try {
+      const fromStr = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString().substring(0, 10);
+      const toStr = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString().substring(0, 10);
+      const url = `https://finnhub.io/api/v1/calendar/earnings?from=${fromStr}&to=${toStr}&token=${finnhubKey}`;
+      const res = await fetch(url);
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.earningsCalendar && Array.isArray(data.earningsCalendar)) {
+          for (const e of data.earningsCalendar.slice(0, 20)) {
+            if (e.date) {
+              events.push({
+                timestamp: new Date(e.date).toISOString(),
+                event: `Earnings: ${e.symbol || "Unknown"}`,
+                country: "US",
+                impact: "low",
+              });
+            }
+          }
+        }
+      }
+    } catch {
+    }
+  }
+
+  cachedEvents = events;
   lastEventsFetch = new Date().toISOString();
-  return highImpact;
+  return events;
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export async function fetchAsianMarkets(apiKey: string): Promise<AsianMarketSnapshot[]> {
   const indices = [
-    { symbol: "N225", name: "Nikkei 225" },
-    { symbol: "HSI", name: "Hang Seng" },
-    { symbol: "000001", name: "Shanghai Composite" },
+    { symbol: "1330:JPX", displayName: "Nikkei 225", fallback: "EWJ" },
+    { symbol: "2800:HKEX", displayName: "Hang Seng", fallback: "EWH" },
+    { symbol: "FXI", displayName: "China Large-Cap", fallback: "FXI" },
   ];
 
   const results: AsianMarketSnapshot[] = [];
 
-  for (const idx of indices) {
-    try {
-      const url = `${TWELVE_DATA_BASE}/quote?symbol=${idx.symbol}&apikey=${apiKey}`;
-      const res = await fetch(url);
-      if (!res.ok) continue;
-      const data = await res.json();
-      if (data.status === "error") continue;
+  for (let i = 0; i < indices.length; i++) {
+    const idx = indices[i];
+    if (i > 0) await delay(500);
 
-      results.push({
-        symbol: idx.symbol,
-        name: data.name || idx.name,
-        price: parseFloat(data.close) || 0,
-        change: parseFloat(data.change) || 0,
-        changePct: parseFloat(data.percent_change) || 0,
-        timestamp: data.datetime || new Date().toISOString(),
-      });
-    } catch {
-      results.push({
-        symbol: idx.symbol,
-        name: idx.name,
-        price: 0,
-        change: 0,
-        changePct: 0,
-        timestamp: new Date().toISOString(),
-      });
+    const symbols = [idx.symbol, idx.fallback];
+    let found = false;
+
+    for (const sym of symbols) {
+      if (found) break;
+      try {
+        const url = `${TWELVE_DATA_BASE}/quote?symbol=${encodeURIComponent(sym)}&apikey=${apiKey}`;
+        const res = await fetch(url);
+        if (!res.ok) continue;
+        const data = await res.json();
+        if (data.status === "error" || data.code === 429) continue;
+        if (!data.close) continue;
+
+        results.push({
+          symbol: sym,
+          name: idx.displayName,
+          price: parseFloat(data.close) || 0,
+          change: parseFloat(data.change) || 0,
+          changePct: parseFloat(data.percent_change) || 0,
+          timestamp: data.datetime || new Date().toISOString(),
+        });
+        found = true;
+      } catch {
+      }
     }
   }
 

@@ -86,6 +86,23 @@ export default function BacktestPage() {
     },
   });
 
+  const fetchAsianMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/market/fetch-asian");
+      return res.json();
+    },
+    onSuccess: (data) => {
+      refetchStatus();
+      if (data.success) {
+        const count = data.indices?.length ?? 0;
+        toast({ title: "Asian markets fetched", description: `${count} indices loaded` });
+      }
+    },
+    onError: (err: Error) => {
+      toast({ title: "Asian fetch failed", description: err.message, variant: "destructive" });
+    },
+  });
+
   const handleFileUpload = async (
     file: File,
     setter: (data: Candle[]) => void,
@@ -232,21 +249,38 @@ export default function BacktestPage() {
                         )}
                       </div>
 
-                      {/* Fetch Button */}
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="w-full"
-                        onClick={() => fetchAllMutation.mutate()}
-                        disabled={fetchAllMutation.isPending || (!hasKeys?.twelveData && !hasKeys?.finnhub)}
-                        data-testid="button-fetch-data"
-                      >
-                        {fetchAllMutation.isPending ? (
-                          <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Fetching XAUUSD + Events + Asian Markets...</>
-                        ) : (
-                          <><RefreshCw className="w-4 h-4 mr-2" />Fetch Live Market Data</>
-                        )}
-                      </Button>
+                      {/* Fetch Buttons */}
+                      <div className="grid grid-cols-2 gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="w-full"
+                          onClick={() => fetchAllMutation.mutate()}
+                          disabled={fetchAllMutation.isPending || !hasKeys?.twelveData}
+                          data-testid="button-fetch-data"
+                        >
+                          {fetchAllMutation.isPending ? (
+                            <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Fetching...</>
+                          ) : (
+                            <><RefreshCw className="w-4 h-4 mr-2" />Fetch XAUUSD + Events</>
+                          )}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="w-full"
+                          onClick={() => fetchAsianMutation.mutate()}
+                          disabled={fetchAsianMutation.isPending || !hasKeys?.twelveData}
+                          data-testid="button-fetch-asian"
+                        >
+                          {fetchAsianMutation.isPending ? (
+                            <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Fetching...</>
+                          ) : (
+                            <><Globe className="w-4 h-4 mr-2" />Fetch Asian Markets</>
+                          )}
+                        </Button>
+                      </div>
+                      <p className="text-xs text-muted-foreground">Fetch XAUUSD first, then wait ~1 min before fetching Asian markets (free tier rate limit: 8 calls/min).</p>
 
                       {/* Data Status */}
                       {hasCachedData && (

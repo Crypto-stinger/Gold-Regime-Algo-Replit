@@ -12,6 +12,9 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 - Event blackout loader (suppress entries around news)
 - Real CSV data upload support (H1/H4/Daily) or synthetic data generation
 - ATR-based dynamic stop losses, configurable R:R (default 4:1)
+- **Live market data fetching**: Twelve Data API (XAUUSD H1/H4/Daily + Asian indices) and Finnhub (earnings calendar)
+- **Built-in economic event calendar**: Auto-generates NFP, CPI, FOMC, PPI, Retail Sales schedules for event blackout filter
+- **Asian market context**: Dashboard banner showing Nikkei 225, Hang Seng, China Large-Cap ETF data
 
 ## Architecture
 
@@ -40,7 +43,8 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 - `server/regime-engine.ts` — ATR, EMA, BB Width calculators, 3-state regime classifier
 - `server/filters.ts` — Session filter, event blackout, midpoint block, wick/body rejection validators
 - `server/synthetic-data.ts` — Synthetic H1 generator with regime switching, candle aggregation
-- `server/routes.ts` — API endpoints + export (CSV/JSON/TXT via server)
+- `server/data-fetcher.ts` — Twelve Data (XAUUSD + Asian indices) + built-in economic event calendar + Finnhub earnings
+- `server/routes.ts` — API endpoints: market data fetch + backtest + export (CSV/JSON/TXT)
 - `server/storage.ts` — MemStorage implementation
 
 ### Client
@@ -58,13 +62,27 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/api/backtest` | Run backtest, body: `{ config: BacktestConfig, data?: UploadedData }` |
+| POST | `/api/backtest` | Run backtest, body: `{ config, data?, useAutoData? }` |
 | GET | `/api/backtests` | List backtest summaries |
 | GET | `/api/backtest/:id` | Get full backtest result |
 | DELETE | `/api/backtest/:id` | Delete backtest |
 | GET | `/api/backtest/:id/export/csv` | Download trades as CSV |
 | GET | `/api/backtest/:id/export/json` | Download full result as JSON |
 | GET | `/api/backtest/:id/export/txt` | Download summary report as TXT |
+| POST | `/api/market/fetch-all` | Fetch XAUUSD H1/H4/Daily + generate economic events |
+| POST | `/api/market/fetch-asian` | Fetch Asian market indices (separate to avoid rate limit) |
+| POST | `/api/market/fetch-events` | Generate/fetch economic events only |
+| GET | `/api/market/status` | API key status + cached data counts |
+| GET | `/api/market/asian` | Get cached Asian market snapshots |
+| GET | `/api/market/events` | Get cached economic events |
+
+## Environment Variables
+
+| Key | Service | Purpose |
+|-----|---------|---------|
+| `TWELVE_DATA_API_KEY` | Twelve Data | XAUUSD prices + Asian market quotes (free: 8 calls/min, 800/day) |
+| `FINNHUB_API_KEY` | Finnhub | Earnings calendar enrichment (optional — built-in events work without it) |
+| `SESSION_SECRET` | Internal | Express session secret |
 
 ## V2 Backtest Engine
 

@@ -30,10 +30,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   app.post("/api/market/fetch-events", async (req, res) => {
-    const apiKey = process.env.FINNHUB_API_KEY;
-    if (!apiKey) return res.status(400).json({ error: "FINNHUB_API_KEY not configured" });
+    const finnhubKey = process.env.FINNHUB_API_KEY;
     try {
-      const events = await fetchEconomicEvents(apiKey);
+      const events = await fetchEconomicEvents(finnhubKey || undefined);
       res.json({ success: true, count: events.length });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -64,25 +63,16 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       } catch (err: any) {
         errors.push(`XAUUSD: ${err.message}`);
       }
-      try {
-        const asian = await fetchAsianMarkets(twelveKey);
-        results.asian = asian;
-      } catch (err: any) {
-        errors.push(`Asian markets: ${err.message}`);
-      }
+      results.asianNote = "Asian markets fetched separately — use the Fetch Asian Markets button after 1 minute to avoid rate limits.";
     } else {
       errors.push("TWELVE_DATA_API_KEY not configured");
     }
 
-    if (finnhubKey) {
-      try {
-        const events = await fetchEconomicEvents(finnhubKey);
-        results.events = { count: events.length };
-      } catch (err: any) {
-        errors.push(`Events: ${err.message}`);
-      }
-    } else {
-      errors.push("FINNHUB_API_KEY not configured");
+    try {
+      const events = await fetchEconomicEvents(finnhubKey || undefined);
+      results.events = { count: events.length };
+    } catch (err: any) {
+      errors.push(`Events: ${err.message}`);
     }
 
     res.json({ success: errors.length === 0, results, errors: errors.length > 0 ? errors : undefined });
