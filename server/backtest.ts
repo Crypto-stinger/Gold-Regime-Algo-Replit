@@ -207,7 +207,9 @@ export function runBacktest(
 
     const h1Time = new Date(ts).getTime();
     const recentH4 = h4.filter((c) => new Date(c.timestamp).getTime() <= h1Time);
-    const h4Hist = recentH4.slice(-config.rangeWidthBars);
+    const rangeOffset = 2;
+    const h4ForRange = recentH4.slice(0, -rangeOffset);
+    const h4Hist = h4ForRange.slice(-config.rangeWidthBars);
     if (h4Hist.length < config.rangeWidthBars) {
       regimeCounts.no_trade++;
       continue;
@@ -217,9 +219,10 @@ export function runBacktest(
     const rangeLow = Math.min(...h4Hist.map((c) => c.low));
     const rangeMid = (rangeHigh + rangeLow) / 2;
 
+    const atrLookback = 50;
     let avgAtrH4 = 0;
     let atrCount = 0;
-    for (let j = Math.max(0, recentH4.length - 10); j < recentH4.length; j++) {
+    for (let j = Math.max(0, recentH4.length - atrLookback); j < recentH4.length; j++) {
       const tr = j === 0
         ? recentH4[j].high - recentH4[j].low
         : Math.max(
@@ -351,14 +354,12 @@ export function runBacktest(
     }
 
     if (regime === "trend") {
-      const brokeAbove = prevClose <= rangeHigh && curr.close > rangeHigh;
-      const brokeBelow = prevClose >= rangeLow && curr.close < rangeLow;
+      const priceAboveRange = curr.close > rangeHigh;
+      const priceBelowRange = curr.close < rangeLow;
 
-      if (bullishBias && brokeAbove) {
+      if (bullishBias && priceAboveRange) {
         diagnostics.buyCandidates++;
-        const accepted =
-          curr.close > rangeHigh &&
-          curr.low >= rangeHigh - config.retestBuffer;
+        const accepted = curr.low >= rangeHigh - config.retestBuffer;
         if (!accepted) {
           diagnostics.blockedByRetestDistance++;
         } else if (config.sessionORBEnabled && !orbAligns(currentORB, "buy")) {
@@ -390,11 +391,9 @@ export function runBacktest(
         }
       }
 
-      if (bearishBias && brokeBelow) {
+      if (bearishBias && priceBelowRange) {
         diagnostics.sellCandidates++;
-        const accepted =
-          curr.close < rangeLow &&
-          curr.high <= rangeLow + config.retestBuffer;
+        const accepted = curr.high <= rangeLow + config.retestBuffer;
         if (!accepted) {
           diagnostics.blockedByRetestDistance++;
         } else if (config.sessionORBEnabled && !orbAligns(currentORB, "sell")) {

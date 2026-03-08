@@ -98,9 +98,9 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 1. Takes H1, H4, Daily candle data (real CSV or synthetic)
 2. Enriches H1 bars with: H1 ATR, H4 ATR, H4 BB Width, Daily EMA, Daily Close
 3. For each H1 bar: session filter → event blackout → regime classification
-4. Regime classifier uses: ATR expansion vs avg, BB compression, price vs H4 range, midpoint band
+4. Regime classifier uses: ATR expansion vs 50-bar avg, BB compression, price vs H4 range (offset by 2 bars), midpoint band
 5. Range entries: rejection candle at H4 support/resistance with wick/body ratio validation
-6. Trend entries: breakout + acceptance confirmation (close beyond level, retest holds)
+6. Trend entries: price outside prior range with ATR expansion + acceptance confirmation (bar holds beyond level)
 7. ATR×multiplier stop loss, SL×rewardRatio take profit
 8. Max 2 trades/day, 1 position at a time
 9. Tracks balance, equity curve, drawdown, regime counts, monthly returns

@@ -32,11 +32,11 @@ export function generateSyntheticH1(fromDate: Date, toDate: Date): Candle[] {
     let drift = 0;
 
     if (regimeType === "trend") {
-      baseVol *= 1.4;
-      drift = isUptrend ? 0.35 + Math.random() * 0.4 : -(0.35 + Math.random() * 0.4);
+      baseVol *= 2.0;
+      drift = isUptrend ? 0.6 + Math.random() * 0.5 : -(0.6 + Math.random() * 0.5);
     } else if (regimeType === "range") {
-      baseVol *= 0.7;
-      drift = (2000 - price) * 0.004;
+      baseVol *= 0.6;
+      drift = (2000 - price) * 0.005;
     } else {
       drift = (Math.random() - 0.5) * 0.3;
     }
