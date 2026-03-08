@@ -66,6 +66,10 @@ export default function BacktestPage() {
       newsAfterMin: 60,
       startDate: undefined,
       endDate: undefined,
+      gapFilterEnabled: true,
+      gapThresholdAtr: 0.5,
+      gapCooldownBars: 3,
+      sessionORBEnabled: true,
     },
   });
 
@@ -659,6 +663,85 @@ export default function BacktestPage() {
                         <Slider min={0} max={180} step={15} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-news-after" />
                       </FormControl>
                       <FormMessage />
+                    </FormItem>
+                  )} />
+                </CardContent>
+              </Card>
+
+              {/* Open Candle Analysis */}
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                    <BarChart3 className="w-4 h-4 text-primary" />
+                    Open Candle Analysis
+                  </CardTitle>
+                  <CardDescription className="text-xs">Gap detection and session opening range filters</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-5">
+                  <FormField control={form.control} name="gapFilterEnabled" render={({ field }) => (
+                    <FormItem className="flex items-center justify-between rounded-md border p-3">
+                      <div>
+                        <FormLabel className="text-sm font-medium">Gap Filter</FormLabel>
+                        <FormDescription className="text-xs">Skip entries after large open-vs-previous-close gaps</FormDescription>
+                      </div>
+                      <FormControl>
+                        <input
+                          type="checkbox"
+                          checked={field.value}
+                          onChange={(e) => field.onChange(e.target.checked)}
+                          className="h-4 w-4 rounded border-gray-300 accent-primary"
+                          data-testid="checkbox-gap-filter"
+                        />
+                      </FormControl>
+                    </FormItem>
+                  )} />
+
+                  {values.gapFilterEnabled && (
+                    <div className="grid grid-cols-2 gap-4 pl-2 border-l-2 border-primary/20">
+                      <FormField control={form.control} name="gapThresholdAtr" render={({ field }) => (
+                        <FormItem>
+                          <div className="flex items-center justify-between">
+                            <FormLabel>Gap Threshold (ATR x)</FormLabel>
+                            <span className="text-sm font-semibold text-primary">{values.gapThresholdAtr}x</span>
+                          </div>
+                          <FormControl>
+                            <Slider min={0.1} max={2} step={0.1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-gap-threshold" />
+                          </FormControl>
+                          <FormDescription className="text-xs">Gap size relative to ATR to trigger filter</FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      )} />
+                      <FormField control={form.control} name="gapCooldownBars" render={({ field }) => (
+                        <FormItem>
+                          <div className="flex items-center justify-between">
+                            <FormLabel>Cooldown Bars</FormLabel>
+                            <span className="text-sm font-semibold text-primary">{values.gapCooldownBars}</span>
+                          </div>
+                          <FormControl>
+                            <Slider min={1} max={8} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-gap-cooldown" />
+                          </FormControl>
+                          <FormDescription className="text-xs">H1 bars to wait after a gap before trading</FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      )} />
+                    </div>
+                  )}
+
+                  <FormField control={form.control} name="sessionORBEnabled" render={({ field }) => (
+                    <FormItem className="flex items-center justify-between rounded-md border p-3">
+                      <div>
+                        <FormLabel className="text-sm font-medium">Session Opening Range Bias</FormLabel>
+                        <FormDescription className="text-xs">Only take trades aligned with the first candle direction of the session</FormDescription>
+                      </div>
+                      <FormControl>
+                        <input
+                          type="checkbox"
+                          checked={field.value}
+                          onChange={(e) => field.onChange(e.target.checked)}
+                          className="h-4 w-4 rounded border-gray-300 accent-primary"
+                          data-testid="checkbox-session-orb"
+                        />
+                      </FormControl>
                     </FormItem>
                   )} />
                 </CardContent>

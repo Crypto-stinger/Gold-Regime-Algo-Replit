@@ -20,6 +20,10 @@ export const backtestConfigSchema = z.object({
   newsAfterMin: z.number().min(0).max(240).default(60),
   startDate: z.string().optional(),
   endDate: z.string().optional(),
+  gapFilterEnabled: z.boolean().default(true),
+  gapThresholdAtr: z.number().min(0.1).max(5).default(0.5),
+  gapCooldownBars: z.number().min(1).max(12).default(3),
+  sessionORBEnabled: z.boolean().default(true),
 });
 
 export type BacktestConfig = z.infer<typeof backtestConfigSchema>;

@@ -4,7 +4,7 @@ import type {
   Candle, EquityPoint, Trade, UploadedData,
 } from "../shared/schema";
 import { addFeatures, classifyRegime } from "./regime-engine";
-import { inSession, eventBlackout, midpointBlock, isBearishRejection, isBullishRejection } from "./filters";
+import { inSession, eventBlackout, midpointBlock, isBearishRejection, isBullishRejection, isGapBar, isSessionOpenCandle, buildORB, orbAligns, type SessionORB } from "./filters";
 import { generateSyntheticH1, aggregateCandles, aggregateToDaily } from "./synthetic-data";
 
 export function runBacktest(
@@ -61,6 +61,9 @@ export function runBacktest(
   const trades: Trade[] = [];
   const regimeCounts = { range: 0, trend: 0, no_trade: 0 };
   const dailyTradeCounter: Record<string, number> = {};
+
+  let gapCooldownRemaining = 0;
+  let currentORB: SessionORB | null = null;
 
   const startIdx = Math.max(100, config.rangeWidthBars);
 
@@ -122,6 +125,23 @@ export function runBacktest(
 
     if (openTrade) continue;
 
+    // ─── Gap detection — track cooldown ─────────────────────────────
+    if (config.gapFilterEnabled && i > 0) {
+      if (isGapBar(row, data[i - 1], row.atr_h1, config.gapThresholdAtr)) {
+        gapCooldownRemaining = config.gapCooldownBars;
+      }
+    }
+
+    // ─── Session Opening Range — update ORB ─────────────────────────
+    if (config.sessionORBEnabled) {
+      if (isSessionOpenCandle(ts, config.sessionMode)) {
+        currentORB = buildORB(row);
+      }
+      if (currentORB && currentORB.dayKey !== dayKey) {
+        currentORB = null;
+      }
+    }
+
     // ─── Pre-entry filters ──────────────────────────────────────────
     if ((dailyTradeCounter[dayKey] ?? 0) >= config.maxTradesPerDay) {
       continue;
@@ -133,6 +153,19 @@ export function runBacktest(
     }
 
     if (eventBlackout(ts, events, config.newsBeforeMin, config.newsAfterMin)) {
+      regimeCounts.no_trade++;
+      continue;
+    }
+
+    // ─── Gap cooldown block ─────────────────────────────────────────
+    if (config.gapFilterEnabled && gapCooldownRemaining > 0) {
+      gapCooldownRemaining--;
+      regimeCounts.no_trade++;
+      continue;
+    }
+
+    // ─── ORB not yet established — block entries ────────────────────
+    if (config.sessionORBEnabled && !currentORB) {
       regimeCounts.no_trade++;
       continue;
     }
@@ -214,7 +247,8 @@ export function runBacktest(
       if (
         nearResistance &&
         (bearishBias || !bullishBias) &&
-        isBearishRejection(curr, config.wickRatio)
+        isBearishRejection(curr, config.wickRatio) &&
+        (!config.sessionORBEnabled || orbAligns(currentORB, "sell"))
       ) {
         const entry = curr.close;
         const stop = entry + stopDistance;
@@ -236,7 +270,8 @@ export function runBacktest(
       if (
         nearSupport &&
         (bullishBias || !bearishBias) &&
-        isBullishRejection(curr, config.wickRatio)
+        isBullishRejection(curr, config.wickRatio) &&
+        (!config.sessionORBEnabled || orbAligns(currentORB, "buy"))
       ) {
         const entry = curr.close;
         const stop = entry - stopDistance;
@@ -265,7 +300,7 @@ export function runBacktest(
         const accepted =
           curr.close > rangeHigh &&
           curr.low >= rangeHigh - config.retestBuffer;
-        if (accepted) {
+        if (accepted && (!config.sessionORBEnabled || orbAligns(currentORB, "buy"))) {
           const entry = curr.close;
           const stop = entry - stopDistance;
           const target = entry + stopDistance * config.rewardRatio;
@@ -288,7 +323,7 @@ export function runBacktest(
         const accepted =
           curr.close < rangeLow &&
           curr.high <= rangeLow + config.retestBuffer;
-        if (accepted) {
+        if (accepted && (!config.sessionORBEnabled || orbAligns(currentORB, "sell"))) {
           const entry = curr.close;
           const stop = entry + stopDistance;
           const target = entry - stopDistance * config.rewardRatio;

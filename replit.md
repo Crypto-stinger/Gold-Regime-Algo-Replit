@@ -12,6 +12,8 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 - Event blackout loader (suppress entries around news)
 - Real CSV data upload support (H1/H4/Daily) or synthetic data generation
 - ATR-based dynamic stop losses, configurable R:R (default 4:1)
+- **Gap filter**: Detects large open-vs-previous-close gaps (relative to ATR), blocks entries for configurable cooldown bars
+- **Session Opening Range Bias**: Uses first H1 candle of active session as directional filter — only allows trades aligned with ORB direction
 - **Live market data fetching**: Twelve Data API (XAUUSD H1/H4/Daily + Asian indices) and Finnhub (earnings calendar)
 - **Built-in economic event calendar**: Auto-generates NFP, CPI, FOMC, PPI, Retail Sales schedules for event blackout filter
 - **Asian market context**: Dashboard banner showing Nikkei 225, Hang Seng, China Large-Cap ETF data

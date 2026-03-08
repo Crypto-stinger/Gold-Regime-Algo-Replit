@@ -64,3 +64,51 @@ export function isBullishRejection(candle: Candle, minRatio: number): boolean {
   if (lowerWick / body < minRatio) return false;
   return candle.close > candle.open;
 }
+
+export function detectGap(current: Candle, previous: Candle): number {
+  return Math.abs(current.open - previous.close);
+}
+
+export function isGapBar(current: Candle, previous: Candle, atr: number, thresholdMultiple: number): boolean {
+  if (atr <= 0) return false;
+  const gap = detectGap(current, previous);
+  return gap >= atr * thresholdMultiple;
+}
+
+export type SessionORB = {
+  high: number;
+  low: number;
+  bullish: boolean;
+  dayKey: string;
+};
+
+export function getSessionOpenHour(sessionMode: string): number {
+  switch (sessionMode) {
+    case "London": return 7;
+    case "NewYork": return 12;
+    case "London+NewYork": return 7;
+    case "All": return 0;
+    default: return 7;
+  }
+}
+
+export function isSessionOpenCandle(timestamp: string, sessionMode: string): boolean {
+  const d = new Date(timestamp);
+  const hour = d.getUTCHours();
+  return hour === getSessionOpenHour(sessionMode);
+}
+
+export function buildORB(candle: Candle): SessionORB {
+  return {
+    high: candle.high,
+    low: candle.low,
+    bullish: candle.close > candle.open,
+    dayKey: candle.timestamp.substring(0, 10),
+  };
+}
+
+export function orbAligns(orb: SessionORB | null, side: "buy" | "sell"): boolean {
+  if (!orb) return false;
+  if (side === "buy") return orb.bullish;
+  return !orb.bullish;
+}
