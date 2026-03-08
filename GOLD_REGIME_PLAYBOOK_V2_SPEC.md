@@ -26,11 +26,11 @@ These are the tunable parameters. The AI Advisor in the Replit app can suggest c
 | `lotSize` | number | 1.0 | 0.01 | 100 | Position size in lots |
 | `atrPeriod` | int | 14 | 5 | 50 | ATR lookback period (used for both H1 and H4) |
 | `atrStopMultiplier` | number | 2.0 | 0.5 | 5.0 | Stop loss = atrStopMultiplier × H1_ATR |
-| `rewardRatio` | number | 4.0 | 1 | 20 | Take profit = stopDistance × rewardRatio |
+| `rewardRatio` | number | 3.5 | 1 | 20 | Take profit = stopDistance × rewardRatio |
 | `compressionThreshold` | number | 0.022 | 0.001 | 0.1 | H4 Bollinger Band width below this = compressed (range) |
 | `expansionThreshold` | number | 1.2 | 1.01 | 3.0 | ATR_H4 > avgATR_H4 × this = expanding (trend) |
-| `rangeWidthBars` | int | 12 | 5 | 50 | Number of H4 bars to compute range high/low |
-| `midpointBandPct` | number | 0.08 | 0.01 | 0.5 | No-trade dead zone: 8% of range width on each side of midpoint |
+| `rangeWidthBars` | int | 8 | 5 | 50 | Number of H4 bars to compute range high/low |
+| `midpointBandPct` | number | 0.10 | 0.01 | 0.5 | No-trade dead zone: 10% of range width on each side of midpoint |
 | `retestBuffer` | number | 12.0 | 0.5 | 50 | Dollar tolerance for "near level" and acceptance retest |
 | `wickRatio` | number | 0.6 | 0.3 | 5.0 | Minimum wick-to-body ratio for rejection candle validation |
 | `sessionMode` | enum | "London+NewYork" | — | — | Which trading session(s) to allow entries |

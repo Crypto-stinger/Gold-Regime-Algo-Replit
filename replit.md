@@ -93,19 +93,24 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 | `AI_INTEGRATIONS_OPENAI_API_KEY` | OpenAI (Replit AI Integrations) | Powers the AI Strategy Advisor |
 | `AI_INTEGRATIONS_OPENAI_BASE_URL` | OpenAI (Replit AI Integrations) | OpenAI API base URL |
 
-## V2 Backtest Engine
+## V3 Backtest Engine (Optimized)
+
+**Optimized defaults**: rewardRatio=3.5, rangeWidthBars=8, midpointBandPct=0.10, atrStopMultiplier=2.0, compressionThreshold=0.022, expansionThreshold=1.2, retestBuffer=12.0, wickRatio=0.6, maxTradesPerDay=2
 
 1. Takes H1, H4, Daily candle data (real CSV or synthetic)
 2. Enriches H1 bars with: H1 ATR, H4 ATR, H4 BB Width, Daily EMA, Daily Close
 3. For each H1 bar: session filter → event blackout → regime classification
-4. Regime classifier uses: ATR expansion vs 50-bar avg, BB compression, price vs H4 range (offset by 2 bars), midpoint band
-5. Range entries: rejection candle at H4 support/resistance with wick/body ratio validation
-6. Trend entries: price outside prior range with ATR expansion + acceptance confirmation (bar holds beyond level)
-7. ATR×multiplier stop loss, SL×rewardRatio take profit
-8. Max 2 trades/day, 1 position at a time
-9. Tracks balance, equity curve, drawdown, regime counts, monthly returns
-10. **Diagnostics** — blockedBySession/News/Gap/Midpoint/RetestDistance/WickRatio/Compression/Expansion/MaxTradesPerDay + buy/sell candidates + accepted counts (all 13 counters)
-11. **Enhanced trade records** — atrAtEntry, rangeHigh/Low/Mid, wickSize, bodySize, wickToBodyRatio, signalType
+4. Range computed from H4 bars offset by 2 (excludes current period to allow breakout detection)
+5. ATR baseline: 50-bar lookback for stable expansion detection
+6. Regime classifier: ATR expansion vs 50-bar avg, BB compression, price vs H4 range, midpoint band
+7. Range entries: rejection candle at H4 support/resistance with wick/body ratio validation
+8. Trend entries: price outside prior range with ATR expansion + acceptance (bar holds beyond level)
+9. ATR×multiplier stop loss, SL×rewardRatio take profit
+10. Max 2 trades/day, 1 position at a time
+11. Tracks balance, equity curve, drawdown, regime counts, monthly returns
+12. **Diagnostics** — blockedBySession/News/Gap/Midpoint/RetestDistance/WickRatio/Compression/Expansion/MaxTradesPerDay + buy/sell candidates + accepted counts (all 13 counters)
+13. **Enhanced trade records** — atrAtEntry, rangeHigh/Low/Mid, wickSize, bodySize, wickToBodyRatio, signalType
+14. **Persistent storage** — all backtests saved to PostgreSQL for AI learning across sessions
 
 ## Design
 

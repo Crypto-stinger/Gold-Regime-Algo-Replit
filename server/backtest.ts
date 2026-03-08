@@ -89,7 +89,14 @@ export function runBacktest(
   let gapCooldownRemaining = 0;
   let currentORB: SessionORB | null = null;
 
+  const h4Times = h4.map(c => new Date(c.timestamp).getTime());
+  const h4TRs: number[] = h4.map((c, j) =>
+    j === 0 ? c.high - c.low
+    : Math.max(c.high - c.low, Math.abs(c.high - h4[j-1].close), Math.abs(c.low - h4[j-1].close))
+  );
+
   const startIdx = Math.max(100, config.rangeWidthBars);
+  let h4Ptr = 0;
 
   for (let i = startIdx; i < data.length; i++) {
     const row = data[i];
@@ -206,31 +213,30 @@ export function runBacktest(
     }
 
     const h1Time = new Date(ts).getTime();
-    const recentH4 = h4.filter((c) => new Date(c.timestamp).getTime() <= h1Time);
+    while (h4Ptr < h4Times.length - 1 && h4Times[h4Ptr + 1] <= h1Time) h4Ptr++;
+    const h4End = h4Ptr + 1;
+
     const rangeOffset = 2;
-    const h4ForRange = recentH4.slice(0, -rangeOffset);
-    const h4Hist = h4ForRange.slice(-config.rangeWidthBars);
-    if (h4Hist.length < config.rangeWidthBars) {
+    const rangeEnd = Math.max(0, h4End - rangeOffset);
+    const rangeStart = Math.max(0, rangeEnd - config.rangeWidthBars);
+    if (rangeEnd - rangeStart < config.rangeWidthBars) {
       regimeCounts.no_trade++;
       continue;
     }
 
-    const rangeHigh = Math.max(...h4Hist.map((c) => c.high));
-    const rangeLow = Math.min(...h4Hist.map((c) => c.low));
+    let rangeHigh = -Infinity, rangeLow = Infinity;
+    for (let j = rangeStart; j < rangeEnd; j++) {
+      if (h4[j].high > rangeHigh) rangeHigh = h4[j].high;
+      if (h4[j].low < rangeLow) rangeLow = h4[j].low;
+    }
     const rangeMid = (rangeHigh + rangeLow) / 2;
 
     const atrLookback = 50;
+    const atrStart = Math.max(0, h4End - atrLookback);
     let avgAtrH4 = 0;
     let atrCount = 0;
-    for (let j = Math.max(0, recentH4.length - atrLookback); j < recentH4.length; j++) {
-      const tr = j === 0
-        ? recentH4[j].high - recentH4[j].low
-        : Math.max(
-            recentH4[j].high - recentH4[j].low,
-            Math.abs(recentH4[j].high - recentH4[j - 1].close),
-            Math.abs(recentH4[j].low - recentH4[j - 1].close)
-          );
-      avgAtrH4 += tr;
+    for (let j = atrStart; j < h4End; j++) {
+      avgAtrH4 += h4TRs[j];
       atrCount++;
     }
     avgAtrH4 = atrCount > 0 ? avgAtrH4 / atrCount : 0;
