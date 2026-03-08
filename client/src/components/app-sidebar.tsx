@@ -1,0 +1,75 @@
+import { Link, useLocation } from "wouter";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarFooter,
+} from "@/components/ui/sidebar";
+import { BarChart3, FlaskConical, List, BookOpen, TrendingUp } from "lucide-react";
+
+const navItems = [
+  { title: "Dashboard", url: "/", icon: BarChart3 },
+  { title: "Run Backtest", url: "/backtest", icon: FlaskConical },
+  { title: "Trade Log", url: "/trades", icon: List },
+  { title: "Strategy", url: "/strategy", icon: BookOpen },
+];
+
+export function AppSidebar() {
+  const [location] = useLocation();
+
+  return (
+    <Sidebar>
+      <SidebarHeader className="px-4 py-5">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-md bg-primary flex items-center justify-center shrink-0">
+            <TrendingUp className="w-4 h-4 text-primary-foreground" />
+          </div>
+          <div>
+            <div className="font-semibold text-sm leading-tight">Gold Regime Lab</div>
+            <div className="text-xs text-muted-foreground leading-tight">XAUUSD Strategy</div>
+          </div>
+        </div>
+      </SidebarHeader>
+
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupLabel>Navigation</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {navItems.map((item) => {
+                const isActive = location === item.url || (item.url !== "/" && location.startsWith(item.url));
+                return (
+                  <SidebarMenuItem key={item.title}>
+                    <SidebarMenuButton asChild data-active={isActive}>
+                      <Link href={item.url}>
+                        <item.icon className="w-4 h-4" />
+                        <span>{item.title}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                );
+              })}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
+
+      <SidebarFooter className="px-4 py-3">
+        <div className="text-xs text-muted-foreground">
+          <div className="font-medium text-foreground/70 mb-0.5">Strategy Params</div>
+          <div className="space-y-0.5">
+            <div>Timeframe: H4 regime / H1 exec</div>
+            <div>Default R:R = 4:1</div>
+            <div>ATR period = 14</div>
+          </div>
+        </div>
+      </SidebarFooter>
+    </Sidebar>
+  );
+}
