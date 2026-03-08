@@ -8,8 +8,11 @@ import {
   DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu";
 import { Download, FileText, FileSpreadsheet, FileJson } from "lucide-react";
-import { exportResultsAsCSV, exportResultsAsJSON, exportSummaryAsText } from "@/lib/export";
 import type { BacktestResult } from "@shared/schema";
+
+function openDownload(id: string, format: "csv" | "json" | "txt") {
+  window.open(`/api/backtest/${id}/export/${format}`, "_blank");
+}
 
 export function ExportMenu({ result }: { result: BacktestResult }) {
   return (
@@ -24,7 +27,7 @@ export function ExportMenu({ result }: { result: BacktestResult }) {
         <DropdownMenuLabel className="text-xs">Download Results</DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem
-          onClick={() => exportSummaryAsText(result)}
+          onClick={() => openDownload(result.id, "txt")}
           data-testid="button-export-txt"
         >
           <FileText className="w-4 h-4 mr-2 text-muted-foreground" />
@@ -34,7 +37,7 @@ export function ExportMenu({ result }: { result: BacktestResult }) {
           </div>
         </DropdownMenuItem>
         <DropdownMenuItem
-          onClick={() => exportResultsAsCSV(result)}
+          onClick={() => openDownload(result.id, "csv")}
           data-testid="button-export-csv"
         >
           <FileSpreadsheet className="w-4 h-4 mr-2 text-muted-foreground" />
@@ -44,7 +47,7 @@ export function ExportMenu({ result }: { result: BacktestResult }) {
           </div>
         </DropdownMenuItem>
         <DropdownMenuItem
-          onClick={() => exportResultsAsJSON(result)}
+          onClick={() => openDownload(result.id, "json")}
           data-testid="button-export-json"
         >
           <FileJson className="w-4 h-4 mr-2 text-muted-foreground" />
