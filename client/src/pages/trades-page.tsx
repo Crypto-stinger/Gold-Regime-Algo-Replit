@@ -136,9 +136,23 @@ export default function TradesPage() {
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b text-xs text-muted-foreground">
-                        {["Entry", "Exit", "Side", "Regime", "Entry Reason", "Exit", "Entry $", "Exit $", "SL", "TP", "P&L", "R", "Balance"].map((h) => (
-                          <th key={h} className={`pb-2 font-medium px-3 ${["Entry", "Side", "Regime", "Entry Reason", "Exit"].includes(h) ? "text-left" : "text-right"}`}>
-                            {h}
+                        {[
+                          { key: "entry-date", label: "Entry", align: "left" },
+                          { key: "exit-date", label: "Exit", align: "left" },
+                          { key: "side", label: "Side", align: "left" },
+                          { key: "regime", label: "Regime", align: "left" },
+                          { key: "entry-reason", label: "Entry Reason", align: "left" },
+                          { key: "exit-type", label: "Exit Type", align: "left" },
+                          { key: "entry-price", label: "Entry $", align: "right" },
+                          { key: "exit-price", label: "Exit $", align: "right" },
+                          { key: "sl", label: "SL", align: "right" },
+                          { key: "tp", label: "TP", align: "right" },
+                          { key: "pnl", label: "P&L", align: "right" },
+                          { key: "r", label: "R", align: "right" },
+                          { key: "balance", label: "Balance", align: "right" },
+                        ].map((h) => (
+                          <th key={h.key} className={`pb-2 font-medium px-3 ${h.align === "left" ? "text-left" : "text-right"}`}>
+                            {h.label}
                           </th>
                         ))}
                       </tr>

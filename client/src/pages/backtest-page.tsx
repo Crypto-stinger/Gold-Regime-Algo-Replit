@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -10,28 +10,41 @@ import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { parseCSV, readFileAsText } from "@/lib/csv-parser";
 import { backtestConfigSchema, type BacktestConfig, type BacktestResult, type Candle } from "@shared/schema";
-import { FlaskConical, Loader2, TrendingUp, BarChart3, Target, AlertCircle, Upload, FileCheck, CheckCircle2, Shield } from "lucide-react";
+import {
+  FlaskConical, Loader2, TrendingUp, Target, AlertCircle, Upload,
+  FileCheck, CheckCircle2, Shield, RefreshCw, Globe, Newspaper, BarChart3,
+  Wifi, WifiOff, Database
+} from "lucide-react";
+
+type MarketStatus = {
+  keys: { twelveData: boolean; finnhub: boolean };
+  data: {
+    xauusd: { h1: number; h4: number; daily: number; lastFetched: string | null };
+    events: { count: number; lastFetched: string | null };
+    asian: { indices: string[]; lastFetched: string | null };
+  };
+};
+
+type DataMode = "auto" | "csv" | "synthetic";
 
 export default function BacktestPage() {
   const [, navigate] = useLocation();
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
-  const [useRealData, setUseRealData] = useState(false);
+  const [dataMode, setDataMode] = useState<DataMode>("auto");
   const [h1Data, setH1Data] = useState<Candle[] | null>(null);
   const [h4Data, setH4Data] = useState<Candle[] | null>(null);
   const [dailyData, setDailyData] = useState<Candle[] | null>(null);
-  const [eventsData, setEventsData] = useState<{ timestamp: string }[] | null>(null);
-  const [h1Name, setH1Name] = useState("");
-  const [h4Name, setH4Name] = useState("");
-  const [dailyName, setDailyName] = useState("");
-  const [eventsName, setEventsName] = useState("");
+
+  const { data: marketStatus, refetch: refetchStatus } = useQuery<MarketStatus>({
+    queryKey: ["/api/market/status"],
+  });
 
   const form = useForm<BacktestConfig>({
     resolver: zodResolver(backtestConfigSchema),
@@ -54,10 +67,28 @@ export default function BacktestPage() {
     },
   });
 
+  const fetchAllMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/market/fetch-all");
+      return res.json();
+    },
+    onSuccess: (data) => {
+      refetchStatus();
+      if (data.success) {
+        toast({ title: "Market data fetched", description: `XAUUSD: ${data.results?.xauusd?.h1 ?? 0} H1 bars, ${data.results?.events?.count ?? 0} events loaded` });
+      } else {
+        const errMsg = data.errors?.join("; ") ?? "Partial failure";
+        toast({ title: "Partial data fetch", description: errMsg, variant: "destructive" });
+      }
+    },
+    onError: (err: Error) => {
+      toast({ title: "Fetch failed", description: err.message, variant: "destructive" });
+    },
+  });
+
   const handleFileUpload = async (
     file: File,
     setter: (data: Candle[]) => void,
-    nameSetter: (name: string) => void,
     label: string
   ) => {
     try {
@@ -68,44 +99,22 @@ export default function BacktestPage() {
         return;
       }
       setter(candles);
-      nameSetter(file.name);
       toast({ title: `${label} loaded`, description: `${candles.length} candles parsed` });
     } catch (err: any) {
       toast({ title: `Error loading ${label}`, description: err.message, variant: "destructive" });
     }
   };
 
-  const handleEventsUpload = async (file: File) => {
-    try {
-      const text = await readFileAsText(file);
-      const lines = text.trim().split("\n");
-      const events: { timestamp: string }[] = [];
-      for (let i = 1; i < lines.length; i++) {
-        const ts = lines[i].split(",")[0]?.trim();
-        if (ts) {
-          const d = new Date(ts);
-          if (!isNaN(d.getTime())) events.push({ timestamp: d.toISOString() });
-        }
-      }
-      setEventsData(events);
-      setEventsName(file.name);
-      toast({ title: "Events loaded", description: `${events.length} events parsed` });
-    } catch (err: any) {
-      toast({ title: "Error loading events", description: err.message, variant: "destructive" });
-    }
-  };
-
-  const mutation = useMutation<BacktestResult, Error, BacktestConfig>({
+  const backtestMutation = useMutation<BacktestResult, Error, BacktestConfig>({
     mutationFn: async (config) => {
       const payload: any = { config };
-      if (useRealData && h1Data && h4Data && dailyData) {
-        payload.data = {
-          h1: h1Data,
-          h4: h4Data,
-          daily: dailyData,
-          events: eventsData ?? undefined,
-        };
+
+      if (dataMode === "auto") {
+        payload.useAutoData = true;
+      } else if (dataMode === "csv" && h1Data && h4Data && dailyData) {
+        payload.data = { h1: h1Data, h4: h4Data, daily: dailyData };
       }
+
       const res = await apiRequest("POST", "/api/backtest", payload);
       return res.json();
     },
@@ -124,22 +133,33 @@ export default function BacktestPage() {
   });
 
   const onSubmit = (config: BacktestConfig) => {
-    if (useRealData && (!h1Data || !h4Data || !dailyData)) {
+    if (dataMode === "auto" && (!marketStatus?.data.xauusd.h1 || marketStatus.data.xauusd.h1 === 0)) {
+      toast({ title: "No data available", description: "Fetch live market data first using the button above", variant: "destructive" });
+      return;
+    }
+    if (dataMode === "csv" && (!h1Data || !h4Data || !dailyData)) {
       toast({ title: "Missing data", description: "Upload H1, H4, and Daily CSV files", variant: "destructive" });
       return;
     }
-    mutation.mutate(config);
+    backtestMutation.mutate(config);
   };
 
   const values = form.watch();
-  const realDataReady = h1Data && h4Data && dailyData;
+  const hasKeys = marketStatus?.keys;
+  const hasCachedData = (marketStatus?.data.xauusd.h1 ?? 0) > 0;
+  const csvReady = h1Data && h4Data && dailyData;
+
+  const canRunBacktest =
+    dataMode === "synthetic" ||
+    (dataMode === "auto" && hasCachedData) ||
+    (dataMode === "csv" && csvReady);
 
   return (
     <div className="flex flex-col h-full overflow-auto">
       <div className="p-6 border-b bg-background/80 backdrop-blur-sm sticky top-0 z-10">
         <h1 className="text-xl font-semibold" data-testid="heading-backtest">Configure Backtest v2</h1>
         <p className="text-sm text-muted-foreground mt-0.5">
-          Regime-based XAUUSD strategy with midpoint filter, rejection validation, and acceptance confirmation
+          Regime-based XAUUSD strategy with live data fetching, event blackout, and Asian market context
         </p>
       </div>
 
@@ -152,41 +172,133 @@ export default function BacktestPage() {
               <Card>
                 <CardHeader className="pb-3">
                   <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                    <Upload className="w-4 h-4 text-primary" />
+                    <Database className="w-4 h-4 text-primary" />
                     Data Source
                   </CardTitle>
-                  <CardDescription className="text-xs">Upload real OHLC data or use synthetic for testing</CardDescription>
+                  <CardDescription className="text-xs">Choose how to load XAUUSD market data</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="flex items-center gap-3">
-                    <Switch
-                      checked={useRealData}
-                      onCheckedChange={setUseRealData}
-                      data-testid="switch-use-real-data"
-                    />
-                    <Label className="text-sm">
-                      {useRealData ? "Using uploaded real data" : "Using synthetic data (for UI testing only)"}
-                    </Label>
-                    {useRealData && (
-                      <Badge variant="outline" className="text-xs border-emerald-500/40 text-emerald-600 dark:text-emerald-400 ml-auto">
-                        Real Data Mode
-                      </Badge>
-                    )}
+                  {/* Mode Selector */}
+                  <div className="grid grid-cols-3 gap-2">
+                    {([
+                      { mode: "auto" as DataMode, label: "Live Fetch", icon: Globe, desc: "Twelve Data API" },
+                      { mode: "csv" as DataMode, label: "CSV Upload", icon: Upload, desc: "Manual files" },
+                      { mode: "synthetic" as DataMode, label: "Synthetic", icon: BarChart3, desc: "Generated data" },
+                    ]).map(({ mode, label, icon: Icon, desc }) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => setDataMode(mode)}
+                        className={`rounded-md border p-3 text-left transition-colors ${
+                          dataMode === mode
+                            ? "border-primary bg-primary/5"
+                            : "border-border hover:border-primary/40"
+                        }`}
+                        data-testid={`button-mode-${mode}`}
+                      >
+                        <Icon className={`w-4 h-4 mb-1.5 ${dataMode === mode ? "text-primary" : "text-muted-foreground"}`} />
+                        <div className="text-xs font-medium">{label}</div>
+                        <div className="text-xs text-muted-foreground">{desc}</div>
+                      </button>
+                    ))}
                   </div>
 
-                  {useRealData && (
+                  {/* Auto Fetch Mode */}
+                  {dataMode === "auto" && (
+                    <div className="space-y-3">
+                      {/* API Key Status */}
+                      <div className="flex items-center gap-3 flex-wrap">
+                        <div className="flex items-center gap-1.5">
+                          {hasKeys?.twelveData ? (
+                            <Wifi className="w-3.5 h-3.5 text-emerald-500" />
+                          ) : (
+                            <WifiOff className="w-3.5 h-3.5 text-red-500" />
+                          )}
+                          <span className="text-xs">Twelve Data</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {hasKeys?.finnhub ? (
+                            <Wifi className="w-3.5 h-3.5 text-emerald-500" />
+                          ) : (
+                            <WifiOff className="w-3.5 h-3.5 text-red-500" />
+                          )}
+                          <span className="text-xs">Finnhub</span>
+                        </div>
+                        {hasCachedData && (
+                          <Badge variant="outline" className="text-xs border-emerald-500/40 text-emerald-600 dark:text-emerald-400 ml-auto">
+                            <CheckCircle2 className="w-3 h-3 mr-1" />
+                            Data Ready
+                          </Badge>
+                        )}
+                      </div>
+
+                      {/* Fetch Button */}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="w-full"
+                        onClick={() => fetchAllMutation.mutate()}
+                        disabled={fetchAllMutation.isPending || (!hasKeys?.twelveData && !hasKeys?.finnhub)}
+                        data-testid="button-fetch-data"
+                      >
+                        {fetchAllMutation.isPending ? (
+                          <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Fetching XAUUSD + Events + Asian Markets...</>
+                        ) : (
+                          <><RefreshCw className="w-4 h-4 mr-2" />Fetch Live Market Data</>
+                        )}
+                      </Button>
+
+                      {/* Data Status */}
+                      {hasCachedData && (
+                        <div className="grid grid-cols-3 gap-2 text-xs">
+                          <div className="bg-muted/40 rounded-md p-2">
+                            <div className="text-muted-foreground">H1 Candles</div>
+                            <div className="font-semibold text-sm">{marketStatus?.data.xauusd.h1.toLocaleString()}</div>
+                          </div>
+                          <div className="bg-muted/40 rounded-md p-2">
+                            <div className="text-muted-foreground">H4 Candles</div>
+                            <div className="font-semibold text-sm">{marketStatus?.data.xauusd.h4.toLocaleString()}</div>
+                          </div>
+                          <div className="bg-muted/40 rounded-md p-2">
+                            <div className="text-muted-foreground">Daily Candles</div>
+                            <div className="font-semibold text-sm">{marketStatus?.data.xauusd.daily.toLocaleString()}</div>
+                          </div>
+                        </div>
+                      )}
+
+                      {(marketStatus?.data.events.count ?? 0) > 0 && (
+                        <div className="flex items-center gap-2 text-xs">
+                          <Newspaper className="w-3.5 h-3.5 text-primary" />
+                          <span>{marketStatus?.data.events.count} economic events loaded for blackout filter</span>
+                        </div>
+                      )}
+
+                      {!hasKeys?.twelveData && !hasKeys?.finnhub && (
+                        <div className="flex items-start gap-2 p-3 rounded-md bg-amber-50/40 dark:bg-amber-900/10 border border-amber-500/20">
+                          <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
+                          <div className="text-xs text-amber-700 dark:text-amber-300">
+                            <div className="font-medium mb-0.5">API keys required</div>
+                            Add TWELVE_DATA_API_KEY and FINNHUB_API_KEY in your Secrets tab to enable live data fetching.
+                            Sign up free at <span className="font-mono">twelvedata.com</span> and <span className="font-mono">finnhub.io</span>.
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* CSV Upload Mode */}
+                  {dataMode === "csv" && (
                     <div className="space-y-3">
                       <p className="text-xs text-muted-foreground">
-                        CSV format: timestamp, open, high, low, close (optional volume)
+                        CSV format: timestamp, open, high, low, close
                       </p>
-
                       {[
-                        { label: "H1 Data", data: h1Data, name: h1Name, setter: setH1Data, nameSetter: setH1Name, required: true },
-                        { label: "H4 Data", data: h4Data, name: h4Name, setter: setH4Data, nameSetter: setH4Name, required: true },
-                        { label: "Daily Data", data: dailyData, name: dailyName, setter: setDailyData, nameSetter: setDailyName, required: true },
-                      ].map(({ label, data, name, setter, nameSetter, required }) => (
+                        { label: "H1 Data", data: h1Data, setter: setH1Data },
+                        { label: "H4 Data", data: h4Data, setter: setH4Data },
+                        { label: "Daily Data", data: dailyData, setter: setDailyData },
+                      ].map(({ label, data, setter }) => (
                         <div key={label} className="flex items-center gap-3">
-                          <Label className="text-xs w-20 shrink-0">{label}{required && " *"}</Label>
+                          <Label className="text-xs w-20 shrink-0">{label} *</Label>
                           <Input
                             type="file"
                             accept=".csv"
@@ -194,7 +306,7 @@ export default function BacktestPage() {
                             data-testid={`input-upload-${label.toLowerCase().replace(/\s/g, "-")}`}
                             onChange={(e) => {
                               const f = e.target.files?.[0];
-                              if (f) handleFileUpload(f, setter, nameSetter, label);
+                              if (f) handleFileUpload(f, setter, label);
                             }}
                           />
                           {data && (
@@ -205,26 +317,16 @@ export default function BacktestPage() {
                           )}
                         </div>
                       ))}
+                    </div>
+                  )}
 
-                      <div className="flex items-center gap-3">
-                        <Label className="text-xs w-20 shrink-0">Events</Label>
-                        <Input
-                          type="file"
-                          accept=".csv,.json"
-                          className="text-xs"
-                          data-testid="input-upload-events"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (f) handleEventsUpload(f);
-                          }}
-                        />
-                        {eventsData && (
-                          <Badge variant="outline" className="text-xs shrink-0 border-amber-500/40 text-amber-600 dark:text-amber-400">
-                            <FileCheck className="w-3 h-3 mr-1" />
-                            {eventsData.length} events
-                          </Badge>
-                        )}
-                      </div>
+                  {/* Synthetic Mode */}
+                  {dataMode === "synthetic" && (
+                    <div className="flex items-start gap-2 p-3 rounded-md bg-muted/40">
+                      <AlertCircle className="w-4 h-4 text-muted-foreground mt-0.5 shrink-0" />
+                      <p className="text-xs text-muted-foreground">
+                        Synthetic data will be generated for ~2 years of XAUUSD H1 candles with regime-switching behavior. Useful for testing the UI but not for real strategy validation.
+                      </p>
                     </div>
                   )}
                 </CardContent>
@@ -486,14 +588,14 @@ export default function BacktestPage() {
               <Button
                 type="submit"
                 className="w-full"
-                disabled={mutation.isPending || (useRealData && !realDataReady)}
+                disabled={backtestMutation.isPending || !canRunBacktest}
                 data-testid="button-submit-backtest"
                 size="lg"
               >
-                {mutation.isPending ? (
+                {backtestMutation.isPending ? (
                   <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Running Simulation...</>
                 ) : (
-                  <><FlaskConical className="w-4 h-4 mr-2" />Run Backtest</>
+                  <><FlaskConical className="w-4 h-4 mr-2" />Run Backtest{dataMode === "auto" ? " (Live Data)" : dataMode === "csv" ? " (CSV Data)" : " (Synthetic)"}</>
                 )}
               </Button>
             </form>
@@ -513,8 +615,8 @@ export default function BacktestPage() {
                 { icon: Shield, title: "Midpoint Filter", desc: "No trades in H4 midpoint dead zone" },
                 { icon: CheckCircle2, title: "Rejection Validation", desc: "Wick/body ratio required for range entries" },
                 { icon: CheckCircle2, title: "Acceptance Confirmation", desc: "Breakout must hold on retest for trend" },
-                { icon: CheckCircle2, title: "Session Filter", desc: "London + New York hours only" },
-                { icon: AlertCircle, title: "Event Blackout", desc: "Suppress entries around news events" },
+                { icon: Globe, title: "Session Filter", desc: "London + New York hours only" },
+                { icon: Newspaper, title: "Event Blackout", desc: "Live economic calendar from Finnhub" },
                 { icon: CheckCircle2, title: "Max 1 Trade/Day", desc: "Prevents overtrading" },
               ].map(({ icon: Icon, title, desc }) => (
                 <div key={title} className="flex items-start gap-2">
@@ -545,7 +647,7 @@ export default function BacktestPage() {
                   ["Wick ratio", `${values.wickRatio}x`],
                   ["Session", `${values.sessionMode}`],
                   ["Max/day", `${values.maxTradesPerDay}`],
-                  ["Data source", useRealData ? "Real CSV" : "Synthetic"],
+                  ["Data source", dataMode === "auto" ? "Live API" : dataMode === "csv" ? "CSV Upload" : "Synthetic"],
                 ].map(([label, val]) => (
                   <div key={label} className="flex items-center justify-between gap-2">
                     <span className="text-muted-foreground">{label}</span>
@@ -555,19 +657,6 @@ export default function BacktestPage() {
               </div>
             </CardContent>
           </Card>
-
-          {useRealData && !realDataReady && (
-            <Card className="border-amber-500/20 bg-amber-50/40 dark:bg-amber-900/10">
-              <CardContent className="pt-4 pb-4">
-                <div className="flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
-                  <p className="text-xs text-amber-700 dark:text-amber-300">
-                    Upload H1, H4, and Daily CSV files to enable the backtest button.
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-          )}
         </div>
       </div>
     </div>

@@ -3,16 +3,136 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { runBacktest } from "./backtest";
 import { backtestConfigSchema } from "../shared/schema";
+import { fetchXAUUSD, fetchEconomicEvents, fetchAsianMarkets, getCachedData, getDataStatus, hasApiKeys } from "./data-fetcher";
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
+
+  // ─── Market Data Endpoints ────────────────────────────────────────
+  app.get("/api/market/status", async (req, res) => {
+    res.json({ keys: hasApiKeys(), data: getDataStatus() });
+  });
+
+  app.post("/api/market/fetch-xauusd", async (req, res) => {
+    const apiKey = process.env.TWELVE_DATA_API_KEY;
+    if (!apiKey) return res.status(400).json({ error: "TWELVE_DATA_API_KEY not configured" });
+    try {
+      const data = await fetchXAUUSD(apiKey);
+      res.json({
+        success: true,
+        h1Count: data.h1.length,
+        h4Count: data.h4.length,
+        dailyCount: data.daily.length,
+        h1Range: data.h1.length > 0 ? { from: data.h1[0].timestamp, to: data.h1[data.h1.length - 1].timestamp } : null,
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post("/api/market/fetch-events", async (req, res) => {
+    const apiKey = process.env.FINNHUB_API_KEY;
+    if (!apiKey) return res.status(400).json({ error: "FINNHUB_API_KEY not configured" });
+    try {
+      const events = await fetchEconomicEvents(apiKey);
+      res.json({ success: true, count: events.length });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post("/api/market/fetch-asian", async (req, res) => {
+    const apiKey = process.env.TWELVE_DATA_API_KEY;
+    if (!apiKey) return res.status(400).json({ error: "TWELVE_DATA_API_KEY not configured" });
+    try {
+      const snapshots = await fetchAsianMarkets(apiKey);
+      res.json({ success: true, indices: snapshots });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post("/api/market/fetch-all", async (req, res) => {
+    const twelveKey = process.env.TWELVE_DATA_API_KEY;
+    const finnhubKey = process.env.FINNHUB_API_KEY;
+    const errors: string[] = [];
+    const results: any = {};
+
+    if (twelveKey) {
+      try {
+        const xau = await fetchXAUUSD(twelveKey);
+        results.xauusd = { h1: xau.h1.length, h4: xau.h4.length, daily: xau.daily.length };
+      } catch (err: any) {
+        errors.push(`XAUUSD: ${err.message}`);
+      }
+      try {
+        const asian = await fetchAsianMarkets(twelveKey);
+        results.asian = asian;
+      } catch (err: any) {
+        errors.push(`Asian markets: ${err.message}`);
+      }
+    } else {
+      errors.push("TWELVE_DATA_API_KEY not configured");
+    }
+
+    if (finnhubKey) {
+      try {
+        const events = await fetchEconomicEvents(finnhubKey);
+        results.events = { count: events.length };
+      } catch (err: any) {
+        errors.push(`Events: ${err.message}`);
+      }
+    } else {
+      errors.push("FINNHUB_API_KEY not configured");
+    }
+
+    res.json({ success: errors.length === 0, results, errors: errors.length > 0 ? errors : undefined });
+  });
+
+  app.get("/api/market/cached", async (req, res) => {
+    const cached = getCachedData();
+    res.json({
+      xauusd: { h1: cached.h1.length, h4: cached.h4.length, daily: cached.daily.length },
+      events: cached.events.length,
+      asian: cached.asian,
+    });
+  });
+
+  app.get("/api/market/asian", async (req, res) => {
+    const cached = getCachedData();
+    res.json(cached.asian);
+  });
+
+  app.get("/api/market/events", async (req, res) => {
+    const cached = getCachedData();
+    res.json(cached.events);
+  });
+
+  // ─── Backtest Endpoints ───────────────────────────────────────────
   app.post("/api/backtest", async (req, res) => {
     try {
-      const { config: rawConfig, data: uploadedData } = req.body;
+      const { config: rawConfig, data: uploadedData, useAutoData } = req.body;
       const parsed = backtestConfigSchema.safeParse(rawConfig ?? req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid config", details: parsed.error.flatten() });
       }
-      const result = runBacktest(parsed.data, uploadedData);
+
+      let dataPayload = uploadedData;
+
+      if (useAutoData) {
+        const cached = getCachedData();
+        if (cached.h1.length > 0 && cached.h4.length > 0 && cached.daily.length > 0) {
+          dataPayload = {
+            h1: cached.h1,
+            h4: cached.h4,
+            daily: cached.daily,
+            events: cached.events.map((e) => ({ timestamp: e.timestamp })),
+          };
+        } else {
+          return res.status(400).json({ error: "No market data cached. Fetch data first using the Fetch Data button." });
+        }
+      }
+
+      const result = runBacktest(parsed.data, dataPayload);
       await storage.saveBacktestResult(result);
       res.json(result);
     } catch (err: any) {

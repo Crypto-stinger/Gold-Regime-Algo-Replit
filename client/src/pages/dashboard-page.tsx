@@ -8,11 +8,20 @@ import {
   Area, AreaChart, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend, BarChart, Bar,
 } from "recharts";
-import { TrendingUp, TrendingDown, Target, Activity, BarChart3, FlaskConical, ArrowRight, Trophy, Shield, Ban } from "lucide-react";
+import { TrendingUp, TrendingDown, Target, Activity, BarChart3, FlaskConical, ArrowRight, Trophy, Ban, Globe } from "lucide-react";
 import { ExportMenu } from "@/components/export-menu";
 import type { BacktestResult } from "@shared/schema";
 
 type BacktestSummary = Omit<BacktestResult, "trades" | "equityCurve"> & { tradeCount: number };
+
+type AsianMarketSnapshot = {
+  symbol: string;
+  name: string;
+  price: number;
+  change: number;
+  changePct: number;
+  timestamp: string;
+};
 
 function StatCard({ label, value, sub, positive, icon: Icon, loading }: {
   label: string; value: string; sub?: string; positive?: boolean; icon: React.ElementType; loading?: boolean;
@@ -25,12 +34,12 @@ function StatCard({ label, value, sub, positive, icon: Icon, loading }: {
         ) : (
           <div className="flex items-start justify-between gap-2">
             <div>
-              <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide mb-1">{label}</p>
-              <p className={`text-2xl font-bold leading-tight ${positive === true ? "text-emerald-600 dark:text-emerald-400" : positive === false ? "text-red-500 dark:text-red-400" : ""}`}
+              <div className="text-xs text-muted-foreground font-medium uppercase tracking-wide mb-1">{label}</div>
+              <div className={`text-2xl font-bold leading-tight ${positive === true ? "text-emerald-600 dark:text-emerald-400" : positive === false ? "text-red-500 dark:text-red-400" : ""}`}
                 data-testid={`value-${label.toLowerCase().replace(/\s/g, "-")}`}>
                 {value}
-              </p>
-              {sub && <p className="text-xs text-muted-foreground mt-0.5">{sub}</p>}
+              </div>
+              {sub && <div className="text-xs text-muted-foreground mt-0.5">{sub}</div>}
             </div>
             <div className="w-9 h-9 rounded-md bg-primary/10 flex items-center justify-center shrink-0 mt-0.5">
               <Icon className="w-4 h-4 text-primary" />
@@ -51,6 +60,10 @@ export default function DashboardPage() {
     enabled: !!latest?.id,
   });
 
+  const { data: asianMarkets } = useQuery<AsianMarketSnapshot[]>({
+    queryKey: ["/api/market/asian"],
+  });
+
   const hasData = !!fullResult;
   const stats = fullResult?.stats;
   const recentTrades = fullResult?.trades.slice(-10).reverse() ?? [];
@@ -66,25 +79,27 @@ export default function DashboardPage() {
     { name: "Trend", value: stats.trendTrades, fill: "hsl(43,84%,45%)" },
   ] : [];
 
+  const hasAsianData = asianMarkets && asianMarkets.length > 0 && asianMarkets.some(a => a.price > 0);
+
   return (
     <div className="flex flex-col h-full overflow-auto">
       <div className="p-6 border-b bg-background/80 backdrop-blur-sm sticky top-0 z-10">
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div>
             <h1 className="text-xl font-semibold" data-testid="heading-dashboard">Dashboard</h1>
-            <p className="text-sm text-muted-foreground mt-0.5">
+            <div className="text-sm text-muted-foreground mt-0.5 flex items-center gap-2 flex-wrap">
               {hasData ? (
                 <>
-                  Latest backtest
+                  <span>Latest backtest</span>
                   {fullResult.dataSource === "synthetic" && (
-                    <Badge variant="outline" className="ml-2 text-xs border-amber-500/40 text-amber-600 dark:text-amber-400">Synthetic Data</Badge>
+                    <Badge variant="outline" className="text-xs border-amber-500/40 text-amber-600 dark:text-amber-400">Synthetic Data</Badge>
                   )}
                   {fullResult.dataSource === "real" && (
-                    <Badge variant="outline" className="ml-2 text-xs border-emerald-500/40 text-emerald-600 dark:text-emerald-400">Real Data</Badge>
+                    <Badge variant="outline" className="text-xs border-emerald-500/40 text-emerald-600 dark:text-emerald-400">Real Data</Badge>
                   )}
                 </>
-              ) : "No backtest results yet"}
-            </p>
+              ) : <span>No backtest results yet</span>}
+            </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {fullResult && <ExportMenu result={fullResult} />}
@@ -95,6 +110,36 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {/* Asian Markets Banner */}
+      {hasAsianData && (
+        <div className="px-6 pt-4">
+          <Card>
+            <CardContent className="py-3 px-5">
+              <div className="flex items-center gap-3 flex-wrap">
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Globe className="w-3.5 h-3.5 text-primary" />
+                  <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Asian Markets</span>
+                </div>
+                <div className="flex items-center gap-4 flex-wrap">
+                  {asianMarkets!.filter(a => a.price > 0).map((idx) => (
+                    <div key={idx.symbol} className="flex items-center gap-2" data-testid={`asian-index-${idx.symbol}`}>
+                      <span className="text-xs font-medium">{idx.name}</span>
+                      <span className="text-xs font-mono">{idx.price.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
+                      <span className={`text-xs font-mono font-semibold ${idx.changePct >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`}>
+                        {idx.changePct >= 0 ? "+" : ""}{idx.changePct.toFixed(2)}%
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <span className="text-xs text-muted-foreground ml-auto shrink-0">
+                  via Twelve Data
+                </span>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
       {!hasData && !isLoading && !loadingFull && (
         <div className="flex-1 flex items-center justify-center p-12">
           <div className="text-center max-w-sm">
@@ -102,7 +147,7 @@ export default function DashboardPage() {
               <BarChart3 className="w-8 h-8 text-primary" />
             </div>
             <h2 className="text-lg font-semibold mb-2">No Results Yet</h2>
-            <p className="text-sm text-muted-foreground mb-6">Run your first backtest with the v2 regime engine.</p>
+            <div className="text-sm text-muted-foreground mb-6">Run your first backtest with the v2 regime engine. Fetch live data or use synthetic for testing.</div>
             <Button asChild data-testid="button-start-first-backtest">
               <Link href="/backtest">Get Started <ArrowRight className="w-4 h-4 ml-1.5" /></Link>
             </Button>
