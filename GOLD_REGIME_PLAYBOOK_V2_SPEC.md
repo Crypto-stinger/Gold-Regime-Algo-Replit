@@ -27,19 +27,19 @@ These are the tunable parameters. The AI Advisor in the Replit app can suggest c
 | `atrPeriod` | int | 14 | 5 | 50 | ATR lookback period (used for both H1 and H4) |
 | `atrStopMultiplier` | number | 2.0 | 0.5 | 5.0 | Stop loss = atrStopMultiplier × H1_ATR |
 | `rewardRatio` | number | 4.0 | 1 | 20 | Take profit = stopDistance × rewardRatio |
-| `compressionThreshold` | number | 0.012 | 0.001 | 0.1 | H4 Bollinger Band width below this = compressed (range) |
+| `compressionThreshold` | number | 0.018 | 0.001 | 0.1 | H4 Bollinger Band width below this = compressed (range) |
 | `expansionThreshold` | number | 1.2 | 1.01 | 3.0 | ATR_H4 > avgATR_H4 × this = expanding (trend) |
 | `rangeWidthBars` | int | 12 | 5 | 50 | Number of H4 bars to compute range high/low |
-| `midpointBandPct` | number | 0.15 | 0.01 | 0.5 | No-trade dead zone: 15% of range width on each side of midpoint |
-| `retestBuffer` | number | 2.0 | 0.1 | 20 | Dollar tolerance for "near level" and acceptance retest |
-| `wickRatio` | number | 1.2 | 0.5 | 5.0 | Minimum wick-to-body ratio for rejection candle validation |
+| `midpointBandPct` | number | 0.10 | 0.01 | 0.5 | No-trade dead zone: 10% of range width on each side of midpoint |
+| `retestBuffer` | number | 8.0 | 0.1 | 50 | Dollar tolerance for "near level" and acceptance retest |
+| `wickRatio` | number | 0.8 | 0.3 | 5.0 | Minimum wick-to-body ratio for rejection candle validation |
 | `sessionMode` | enum | "London+NewYork" | — | — | Which trading session(s) to allow entries |
-| `maxTradesPerDay` | int | 1 | 1 | 10 | Maximum new entries per calendar day |
-| `newsBeforeMin` | int | 60 | 0 | 240 | Minutes before a news event to block entries |
-| `newsAfterMin` | int | 60 | 0 | 240 | Minutes after a news event to block entries |
+| `maxTradesPerDay` | int | 2 | 1 | 10 | Maximum new entries per calendar day |
+| `newsBeforeMin` | int | 30 | 0 | 240 | Minutes before a news event to block entries |
+| `newsAfterMin` | int | 30 | 0 | 240 | Minutes after a news event to block entries |
 | `gapFilterEnabled` | bool | true | — | — | Enable/disable gap detection filter |
 | `gapThresholdAtr` | number | 0.5 | 0.1 | 5.0 | Gap size (in ATR multiples) to trigger cooldown |
-| `gapCooldownBars` | int | 3 | 1 | 12 | Number of H1 bars to block after gap detection |
+| `gapCooldownBars` | int | 2 | 1 | 12 | Number of H1 bars to block after gap detection |
 | `sessionORBEnabled` | bool | true | — | — | Enable/disable Session Opening Range Bias |
 
 ---
@@ -129,7 +129,7 @@ INPUT:
   bbWidth      = current H4 BB Width
   rangeHigh    = H4 range high
   rangeLow     = H4 range low
-  midpointBandPct = 0.15
+  midpointBandPct = 0.10
 
 STEP 1 — Data validation:
   if atrH4 is NaN OR avgAtrH4 <= 0 OR rangeWidth <= 0 → "no_trade"
@@ -389,7 +389,7 @@ resultR = pnl / riskDollars
 - **NO** trailing stops
 - Full target or full stop, always
 - Max 1 open position at any time
-- Max N trades per calendar day (default 1)
+- Max N trades per calendar day (default 2)
 
 ---
 
@@ -417,7 +417,7 @@ The bot should maintain a list of high-impact US economic events and block entri
 | PPI | ~11th-17th, first weekday | 13:30 | Medium |
 | Retail Sales | ~13th-17th, first weekday | 13:30 | Medium |
 
-**Default blackout: 60 minutes before, 60 minutes after event time.**
+**Default blackout: 30 minutes before, 30 minutes after event time.**
 
 ---
 
@@ -545,19 +545,19 @@ The AI Advisor can be asked specific questions like:
   "atrPeriod": 14,
   "atrStopMultiplier": 2.0,
   "rewardRatio": 4.0,
-  "compressionThreshold": 0.012,
+  "compressionThreshold": 0.018,
   "expansionThreshold": 1.2,
   "rangeWidthBars": 12,
-  "midpointBandPct": 0.15,
-  "retestBuffer": 2.0,
-  "wickRatio": 1.2,
+  "midpointBandPct": 0.10,
+  "retestBuffer": 8.0,
+  "wickRatio": 0.8,
   "sessionMode": "London+NewYork",
-  "maxTradesPerDay": 1,
-  "newsBeforeMin": 60,
-  "newsAfterMin": 60,
+  "maxTradesPerDay": 2,
+  "newsBeforeMin": 30,
+  "newsAfterMin": 30,
   "gapFilterEnabled": true,
   "gapThresholdAtr": 0.5,
-  "gapCooldownBars": 3,
+  "gapCooldownBars": 2,
   "sessionORBEnabled": true
 }
 ```

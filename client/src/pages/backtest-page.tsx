@@ -54,21 +54,21 @@ export default function BacktestPage() {
       atrPeriod: 14,
       atrStopMultiplier: 2.0,
       rewardRatio: 4.0,
-      compressionThreshold: 0.012,
+      compressionThreshold: 0.018,
       expansionThreshold: 1.2,
       rangeWidthBars: 12,
-      midpointBandPct: 0.15,
-      retestBuffer: 2.0,
-      wickRatio: 1.2,
+      midpointBandPct: 0.10,
+      retestBuffer: 8.0,
+      wickRatio: 0.8,
       sessionMode: "London+NewYork",
-      maxTradesPerDay: 1,
-      newsBeforeMin: 60,
-      newsAfterMin: 60,
+      maxTradesPerDay: 2,
+      newsBeforeMin: 30,
+      newsAfterMin: 30,
       startDate: undefined,
       endDate: undefined,
       gapFilterEnabled: true,
       gapThresholdAtr: 0.5,
-      gapCooldownBars: 3,
+      gapCooldownBars: 2,
       sessionORBEnabled: true,
     },
   });
@@ -596,7 +596,7 @@ export default function BacktestPage() {
                         <span className="text-sm font-semibold text-primary">{values.wickRatio}x</span>
                       </div>
                       <FormControl>
-                        <Slider min={0.5} max={4} step={0.1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-wick-ratio" />
+                        <Slider min={0.3} max={4} step={0.1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-wick-ratio" />
                       </FormControl>
                       <FormDescription className="text-xs">Min wick-to-body ratio for valid rejection candle</FormDescription>
                       <FormMessage />
@@ -610,7 +610,7 @@ export default function BacktestPage() {
                         <span className="text-sm font-semibold text-primary">{values.retestBuffer}</span>
                       </div>
                       <FormControl>
-                        <Slider min={0.5} max={10} step={0.5} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-retest-buffer" />
+                        <Slider min={0.5} max={50} step={0.5} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-retest-buffer" />
                       </FormControl>
                       <FormDescription className="text-xs">Buffer for near-level detection and acceptance</FormDescription>
                       <FormMessage />
@@ -779,7 +779,7 @@ export default function BacktestPage() {
                 { icon: CheckCircle2, title: "Acceptance Confirmation", desc: "Breakout must hold on retest for trend" },
                 { icon: Globe, title: "Session Filter", desc: "London + New York hours only" },
                 { icon: Newspaper, title: "Event Blackout", desc: "Live economic calendar from Finnhub" },
-                { icon: CheckCircle2, title: "Max 1 Trade/Day", desc: "Prevents overtrading" },
+                { icon: CheckCircle2, title: "Max 2 Trades/Day", desc: "Prevents overtrading" },
               ].map(({ icon: Icon, title, desc }) => (
                 <div key={title} className="flex items-start gap-2">
                   <Icon className="w-4 h-4 text-primary mt-0.5 shrink-0" />

@@ -102,7 +102,7 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 5. Range entries: rejection candle at H4 support/resistance with wick/body ratio validation
 6. Trend entries: breakout + acceptance confirmation (close beyond level, retest holds)
 7. ATR×multiplier stop loss, SL×rewardRatio take profit
-8. Max 1 trade/day, 1 position at a time
+8. Max 2 trades/day, 1 position at a time
 9. Tracks balance, equity curve, drawdown, regime counts, monthly returns
 
 ## Design
