@@ -101,7 +101,7 @@ export default function StrategyPage() {
           </CardHeader>
           <CardContent className="text-sm">
             <p className="text-muted-foreground leading-relaxed mb-3">
-              Compute the recent H4 range high and low. The midpoint is the center of this range, surrounded by a configurable no-trade band (default 10% of range width on each side). No entries are taken while price is inside this band.
+              Compute the recent H4 range high and low. The midpoint is the center of this range, surrounded by a configurable no-trade band (default 8% of range width on each side). No entries are taken while price is inside this band.
             </p>
             <div className="bg-muted/40 rounded-md p-3 font-mono text-xs space-y-1">
               <div>mid = (range_high + range_low) / 2</div>

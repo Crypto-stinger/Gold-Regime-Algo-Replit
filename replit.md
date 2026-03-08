@@ -21,7 +21,7 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 ## Architecture
 
 - **Frontend**: React + TypeScript, Vite, TailwindCSS, shadcn/ui components
-- **Backend**: Express.js, TypeScript, in-memory storage (MemStorage)
+- **Backend**: Express.js, TypeScript, PostgreSQL persistent storage
 - **Charts**: Recharts (AreaChart, BarChart, PieChart)
 - **Forms**: react-hook-form + zod + shadcn Form components
 - **Routing**: wouter
@@ -49,7 +49,7 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 - `server/synthetic-data.ts` — Synthetic H1 generator with regime switching, candle aggregation
 - `server/data-fetcher.ts` — Twelve Data (XAUUSD + Asian indices) + built-in economic event calendar + Finnhub earnings
 - `server/routes.ts` — API endpoints: market data fetch + backtest + export (CSV/JSON/TXT)
-- `server/storage.ts` — MemStorage implementation
+- `server/storage.ts` — PostgreSQL DatabaseStorage (backtest_results table with JSONB columns)
 
 ### Client
 - `client/src/App.tsx` — Root app with SidebarProvider and routing
@@ -104,6 +104,8 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 7. ATR×multiplier stop loss, SL×rewardRatio take profit
 8. Max 2 trades/day, 1 position at a time
 9. Tracks balance, equity curve, drawdown, regime counts, monthly returns
+10. **Diagnostics** — blockedBySession/News/Gap/Midpoint/RetestDistance/WickRatio/Compression/Expansion/MaxTradesPerDay + buy/sell candidates + accepted counts (all 13 counters)
+11. **Enhanced trade records** — atrAtEntry, rangeHigh/Low/Mid, wickSize, bodySize, wickToBodyRatio, signalType
 
 ## Design
 

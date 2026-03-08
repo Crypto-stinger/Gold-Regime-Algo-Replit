@@ -8,12 +8,12 @@ export const backtestConfigSchema = z.object({
   atrPeriod: z.number().min(5).max(50).default(14),
   atrStopMultiplier: z.number().min(0.5).max(5).default(2.0),
   rewardRatio: z.number().min(1).max(20).default(4.0),
-  compressionThreshold: z.number().min(0.001).max(0.1).default(0.018),
+  compressionThreshold: z.number().min(0.001).max(0.1).default(0.022),
   expansionThreshold: z.number().min(1.01).max(3).default(1.2),
   rangeWidthBars: z.number().min(5).max(50).default(12),
-  midpointBandPct: z.number().min(0.01).max(0.5).default(0.10),
-  retestBuffer: z.number().min(0.1).max(50).default(8.0),
-  wickRatio: z.number().min(0.3).max(5).default(0.8),
+  midpointBandPct: z.number().min(0.01).max(0.5).default(0.08),
+  retestBuffer: z.number().min(0.5).max(50).default(12.0),
+  wickRatio: z.number().min(0.3).max(5).default(0.6),
   sessionMode: z.enum(["London+NewYork", "London", "NewYork", "All"]).default("London+NewYork"),
   maxTradesPerDay: z.number().min(1).max(10).default(2),
   newsBeforeMin: z.number().min(0).max(240).default(30),
@@ -60,6 +60,14 @@ export type Trade = {
   pnl: number;
   resultR: number;
   balance: number;
+  atrAtEntry?: number;
+  rangeHigh?: number;
+  rangeLow?: number;
+  rangeMid?: number;
+  wickSize?: number;
+  bodySize?: number;
+  wickToBodyRatio?: number;
+  signalType?: string;
 };
 
 export type EquityPoint = {
@@ -68,6 +76,22 @@ export type EquityPoint = {
   drawdown: number;
   drawdownPct: number;
   tradeIndex: number;
+};
+
+export type BacktestDiagnostics = {
+  blockedBySession: number;
+  blockedByNews: number;
+  blockedByGap: number;
+  blockedByMidpointBand: number;
+  blockedByRetestDistance: number;
+  blockedByWickRatio: number;
+  blockedByCompression: number;
+  blockedByExpansion: number;
+  blockedByMaxTradesPerDay: number;
+  buyCandidates: number;
+  sellCandidates: number;
+  acceptedBuyTrades: number;
+  acceptedSellTrades: number;
 };
 
 export type BacktestStats = {
@@ -106,6 +130,7 @@ export type BacktestResult = {
   equityCurve: EquityPoint[];
   regimeCounts: { range: number; trend: number; no_trade: number };
   monthlyReturns: { month: string; return: number; trades: number }[];
+  diagnostics: BacktestDiagnostics;
   dataSource: "real" | "synthetic";
   createdAt: string;
 };

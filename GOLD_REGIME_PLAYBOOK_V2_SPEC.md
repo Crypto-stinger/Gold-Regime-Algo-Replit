@@ -27,12 +27,12 @@ These are the tunable parameters. The AI Advisor in the Replit app can suggest c
 | `atrPeriod` | int | 14 | 5 | 50 | ATR lookback period (used for both H1 and H4) |
 | `atrStopMultiplier` | number | 2.0 | 0.5 | 5.0 | Stop loss = atrStopMultiplier × H1_ATR |
 | `rewardRatio` | number | 4.0 | 1 | 20 | Take profit = stopDistance × rewardRatio |
-| `compressionThreshold` | number | 0.018 | 0.001 | 0.1 | H4 Bollinger Band width below this = compressed (range) |
+| `compressionThreshold` | number | 0.022 | 0.001 | 0.1 | H4 Bollinger Band width below this = compressed (range) |
 | `expansionThreshold` | number | 1.2 | 1.01 | 3.0 | ATR_H4 > avgATR_H4 × this = expanding (trend) |
 | `rangeWidthBars` | int | 12 | 5 | 50 | Number of H4 bars to compute range high/low |
-| `midpointBandPct` | number | 0.10 | 0.01 | 0.5 | No-trade dead zone: 10% of range width on each side of midpoint |
-| `retestBuffer` | number | 8.0 | 0.1 | 50 | Dollar tolerance for "near level" and acceptance retest |
-| `wickRatio` | number | 0.8 | 0.3 | 5.0 | Minimum wick-to-body ratio for rejection candle validation |
+| `midpointBandPct` | number | 0.08 | 0.01 | 0.5 | No-trade dead zone: 8% of range width on each side of midpoint |
+| `retestBuffer` | number | 12.0 | 0.5 | 50 | Dollar tolerance for "near level" and acceptance retest |
+| `wickRatio` | number | 0.6 | 0.3 | 5.0 | Minimum wick-to-body ratio for rejection candle validation |
 | `sessionMode` | enum | "London+NewYork" | — | — | Which trading session(s) to allow entries |
 | `maxTradesPerDay` | int | 2 | 1 | 10 | Maximum new entries per calendar day |
 | `newsBeforeMin` | int | 30 | 0 | 240 | Minutes before a news event to block entries |
@@ -129,7 +129,7 @@ INPUT:
   bbWidth      = current H4 BB Width
   rangeHigh    = H4 range high
   rangeLow     = H4 range low
-  midpointBandPct = 0.10
+  midpointBandPct = 0.08
 
 STEP 1 — Data validation:
   if atrH4 is NaN OR avgAtrH4 <= 0 OR rangeWidth <= 0 → "no_trade"
@@ -545,12 +545,12 @@ The AI Advisor can be asked specific questions like:
   "atrPeriod": 14,
   "atrStopMultiplier": 2.0,
   "rewardRatio": 4.0,
-  "compressionThreshold": 0.018,
+  "compressionThreshold": 0.022,
   "expansionThreshold": 1.2,
   "rangeWidthBars": 12,
-  "midpointBandPct": 0.10,
-  "retestBuffer": 8.0,
-  "wickRatio": 0.8,
+  "midpointBandPct": 0.08,
+  "retestBuffer": 12.0,
+  "wickRatio": 0.6,
   "sessionMode": "London+NewYork",
   "maxTradesPerDay": 2,
   "newsBeforeMin": 30,

@@ -8,7 +8,7 @@ import {
   Area, AreaChart, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend, BarChart, Bar,
 } from "recharts";
-import { TrendingUp, TrendingDown, Target, Activity, BarChart3, FlaskConical, ArrowRight, Trophy, Ban, Globe } from "lucide-react";
+import { TrendingUp, TrendingDown, Target, Activity, BarChart3, FlaskConical, ArrowRight, Trophy, Ban, Globe, Search } from "lucide-react";
 import { ExportMenu } from "@/components/export-menu";
 import type { BacktestResult } from "@shared/schema";
 
@@ -194,6 +194,45 @@ export default function DashboardPage() {
               sub="Bars filtered out"
               icon={Ban} loading={loadingFull} />
           </div>
+
+          {/* Diagnostics Panel */}
+          {fullResult?.diagnostics && (
+            <Card>
+              <CardHeader className="pb-2 flex flex-row items-center gap-2">
+                <div className="w-7 h-7 rounded-md bg-primary/10 flex items-center justify-center shrink-0">
+                  <Search className="w-3.5 h-3.5 text-primary" />
+                </div>
+                <div>
+                  <CardTitle className="text-base">Filter Diagnostics</CardTitle>
+                  <CardDescription className="text-xs">Where bars are being blocked in the decision chain</CardDescription>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                  {[
+                    { label: "Session Block", value: fullResult.diagnostics.blockedBySession, color: "text-muted-foreground" },
+                    { label: "News Block", value: fullResult.diagnostics.blockedByNews, color: "text-muted-foreground" },
+                    { label: "Gap Block", value: fullResult.diagnostics.blockedByGap, color: "text-muted-foreground" },
+                    { label: "Midpoint Block", value: fullResult.diagnostics.blockedByMidpointBand, color: "text-amber-600 dark:text-amber-400" },
+                    { label: "Retest Dist Block", value: fullResult.diagnostics.blockedByRetestDistance, color: "text-amber-600 dark:text-amber-400" },
+                    { label: "Wick Ratio Block", value: fullResult.diagnostics.blockedByWickRatio, color: "text-amber-600 dark:text-amber-400" },
+                    { label: "Compression Block", value: fullResult.diagnostics.blockedByCompression, color: "text-amber-600 dark:text-amber-400" },
+                    { label: "Expansion Block", value: fullResult.diagnostics.blockedByExpansion, color: "text-amber-600 dark:text-amber-400" },
+                    { label: "Max Trades/Day", value: fullResult.diagnostics.blockedByMaxTradesPerDay, color: "text-muted-foreground" },
+                    { label: "Buy Candidates", value: fullResult.diagnostics.buyCandidates, color: "text-emerald-600 dark:text-emerald-400" },
+                    { label: "Sell Candidates", value: fullResult.diagnostics.sellCandidates, color: "text-red-500 dark:text-red-400" },
+                    { label: "Accepted Buys", value: fullResult.diagnostics.acceptedBuyTrades, color: "text-emerald-600 dark:text-emerald-400" },
+                    { label: "Accepted Sells", value: fullResult.diagnostics.acceptedSellTrades, color: "text-red-500 dark:text-red-400" },
+                  ].map(({ label, value, color }) => (
+                    <div key={label} className="bg-muted/40 rounded-md p-2.5" data-testid={`diag-${label.toLowerCase().replace(/[\s\/]/g, "-")}`}>
+                      <div className="text-xs text-muted-foreground mb-0.5">{label}</div>
+                      <div className={`text-lg font-bold font-mono ${color}`}>{(value ?? 0).toLocaleString()}</div>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          )}
 
           {/* Charts Row */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">

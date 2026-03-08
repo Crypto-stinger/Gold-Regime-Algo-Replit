@@ -54,12 +54,12 @@ export default function BacktestPage() {
       atrPeriod: 14,
       atrStopMultiplier: 2.0,
       rewardRatio: 4.0,
-      compressionThreshold: 0.018,
+      compressionThreshold: 0.022,
       expansionThreshold: 1.2,
       rangeWidthBars: 12,
-      midpointBandPct: 0.10,
-      retestBuffer: 8.0,
-      wickRatio: 0.8,
+      midpointBandPct: 0.08,
+      retestBuffer: 12.0,
+      wickRatio: 0.6,
       sessionMode: "London+NewYork",
       maxTradesPerDay: 2,
       newsBeforeMin: 30,
@@ -596,7 +596,7 @@ export default function BacktestPage() {
                         <span className="text-sm font-semibold text-primary">{values.wickRatio}x</span>
                       </div>
                       <FormControl>
-                        <Slider min={0.3} max={4} step={0.1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-wick-ratio" />
+                        <Slider min={0.3} max={5} step={0.1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-wick-ratio" />
                       </FormControl>
                       <FormDescription className="text-xs">Min wick-to-body ratio for valid rejection candle</FormDescription>
                       <FormMessage />

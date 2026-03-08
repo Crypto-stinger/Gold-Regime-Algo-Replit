@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import type {
-  BacktestConfig, BacktestResult, BacktestStats,
+  BacktestConfig, BacktestResult, BacktestStats, BacktestDiagnostics,
   Candle, EquityPoint, Trade, UploadedData,
 } from "../shared/schema";
 import { addFeatures, classifyRegime } from "./regime-engine";
@@ -56,11 +56,35 @@ export function runBacktest(
     regime: "range" | "trend";
     entryReason: string;
     entryIndex: number;
+    atrAtEntry: number;
+    rangeHigh: number;
+    rangeLow: number;
+    rangeMid: number;
+    wickSize: number;
+    bodySize: number;
+    wickToBodyRatio: number;
+    signalType: string;
   } | null = null;
 
   const trades: Trade[] = [];
   const regimeCounts = { range: 0, trend: 0, no_trade: 0 };
   const dailyTradeCounter: Record<string, number> = {};
+
+  const diagnostics: BacktestDiagnostics = {
+    blockedBySession: 0,
+    blockedByNews: 0,
+    blockedByGap: 0,
+    blockedByMidpointBand: 0,
+    blockedByRetestDistance: 0,
+    blockedByWickRatio: 0,
+    blockedByCompression: 0,
+    blockedByExpansion: 0,
+    blockedByMaxTradesPerDay: 0,
+    buyCandidates: 0,
+    sellCandidates: 0,
+    acceptedBuyTrades: 0,
+    acceptedSellTrades: 0,
+  };
 
   let gapCooldownRemaining = 0;
   let currentORB: SessionORB | null = null;
@@ -72,7 +96,6 @@ export function runBacktest(
     const ts = row.timestamp;
     const dayKey = ts.substring(0, 10);
 
-    // ─── Manage existing open trade first ────────────────────────────
     if (openTrade) {
       let exitPrice: number | null = null;
       let reason: "stop" | "target" | null = null;
@@ -118,6 +141,14 @@ export function runBacktest(
           pnl: +pnl.toFixed(2),
           resultR: +resultR.toFixed(2),
           balance: +balance.toFixed(2),
+          atrAtEntry: +openTrade.atrAtEntry.toFixed(2),
+          rangeHigh: +openTrade.rangeHigh.toFixed(2),
+          rangeLow: +openTrade.rangeLow.toFixed(2),
+          rangeMid: +openTrade.rangeMid.toFixed(2),
+          wickSize: +openTrade.wickSize.toFixed(2),
+          bodySize: +openTrade.bodySize.toFixed(2),
+          wickToBodyRatio: +openTrade.wickToBodyRatio.toFixed(2),
+          signalType: openTrade.signalType,
         });
         openTrade = null;
       }
@@ -125,14 +156,12 @@ export function runBacktest(
 
     if (openTrade) continue;
 
-    // ─── Gap detection — track cooldown ─────────────────────────────
     if (config.gapFilterEnabled && i > 0) {
       if (isGapBar(row, data[i - 1], row.atr_h1, config.gapThresholdAtr)) {
         gapCooldownRemaining = config.gapCooldownBars;
       }
     }
 
-    // ─── Session Opening Range — update ORB ─────────────────────────
     if (config.sessionORBEnabled) {
       if (isSessionOpenCandle(ts, config.sessionMode)) {
         currentORB = buildORB(row);
@@ -142,29 +171,30 @@ export function runBacktest(
       }
     }
 
-    // ─── Pre-entry filters ──────────────────────────────────────────
     if ((dailyTradeCounter[dayKey] ?? 0) >= config.maxTradesPerDay) {
+      diagnostics.blockedByMaxTradesPerDay++;
       continue;
     }
 
     if (!inSession(ts, config.sessionMode)) {
+      diagnostics.blockedBySession++;
       regimeCounts.no_trade++;
       continue;
     }
 
     if (eventBlackout(ts, events, config.newsBeforeMin, config.newsAfterMin)) {
+      diagnostics.blockedByNews++;
       regimeCounts.no_trade++;
       continue;
     }
 
-    // ─── Gap cooldown block ─────────────────────────────────────────
     if (config.gapFilterEnabled && gapCooldownRemaining > 0) {
       gapCooldownRemaining--;
+      diagnostics.blockedByGap++;
       regimeCounts.no_trade++;
       continue;
     }
 
-    // ─── ORB not yet established — block entries ────────────────────
     if (config.sessionORBEnabled && !currentORB) {
       regimeCounts.no_trade++;
       continue;
@@ -175,7 +205,6 @@ export function runBacktest(
       continue;
     }
 
-    // ─── Compute H4 range context ──────────────────────────────────
     const h1Time = new Date(ts).getTime();
     const recentH4 = h4.filter((c) => new Date(c.timestamp).getTime() <= h1Time);
     const h4Hist = recentH4.slice(-config.rangeWidthBars);
@@ -186,16 +215,8 @@ export function runBacktest(
 
     const rangeHigh = Math.max(...h4Hist.map((c) => c.high));
     const rangeLow = Math.min(...h4Hist.map((c) => c.low));
+    const rangeMid = (rangeHigh + rangeLow) / 2;
 
-    // Compute average H4 ATR from recent bars
-    const h4AtrsRecent = h4Hist
-      .map((c, idx) => {
-        const fullIdx = recentH4.length - config.rangeWidthBars + idx;
-        // Recompute ATR lookup from enriched data would be costly,
-        // so use the h4 ATR from the enriched H1 row as proxy
-        return row.atr_h4;
-      });
-    // Better: compute from h4 bars directly
     let avgAtrH4 = 0;
     let atrCount = 0;
     for (let j = Math.max(0, recentH4.length - 10); j < recentH4.length; j++) {
@@ -211,7 +232,6 @@ export function runBacktest(
     }
     avgAtrH4 = atrCount > 0 ? avgAtrH4 / atrCount : 0;
 
-    // ─── Classify regime ────────────────────────────────────────────
     const regime = classifyRegime(
       row,
       avgAtrH4,
@@ -223,14 +243,25 @@ export function runBacktest(
     );
     regimeCounts[regime]++;
 
-    if (regime === "no_trade") continue;
+    if (regime === "no_trade") {
+      const atrExpanding = row.atr_h4 > avgAtrH4 * config.expansionThreshold;
+      const priceInside = row.close >= rangeLow && row.close <= rangeHigh;
+      if (atrExpanding && priceInside) {
+        diagnostics.blockedByExpansion++;
+      } else if (!atrExpanding && priceInside) {
+        const compressed = !isNaN(row.bb_width_h4) && row.bb_width_h4 < config.compressionThreshold;
+        if (!compressed && row.atr_h4 > avgAtrH4) {
+          diagnostics.blockedByCompression++;
+        }
+      }
+      continue;
+    }
 
-    // ─── Pre-entry validations ──────────────────────────────────────
     const stopDistance = row.atr_h1 * config.atrStopMultiplier;
     if (stopDistance <= 0) continue;
 
-    // Hard midpoint block
     if (midpointBlock(row.close, rangeHigh, rangeLow, config.midpointBandPct)) {
+      diagnostics.blockedByMidpointBand++;
       continue;
     }
 
@@ -239,68 +270,99 @@ export function runBacktest(
     const prevClose = data[i - 1].close;
     const curr = row;
 
-    // ─── RANGE MODE ─────────────────────────────────────────────────
+    const body = Math.abs(curr.close - curr.open);
+    const upperWick = curr.high - Math.max(curr.open, curr.close);
+    const lowerWick = Math.min(curr.open, curr.close) - curr.low;
+
     if (regime === "range") {
       const nearResistance = curr.high >= rangeHigh - config.retestBuffer;
       const nearSupport = curr.low <= rangeLow + config.retestBuffer;
 
-      if (
-        nearResistance &&
-        (bearishBias || !bullishBias) &&
-        isBearishRejection(curr, config.wickRatio) &&
-        (!config.sessionORBEnabled || orbAligns(currentORB, "sell"))
-      ) {
-        const entry = curr.close;
-        const stop = entry + stopDistance;
-        const target = entry - stopDistance * config.rewardRatio;
-        openTrade = {
-          entryTime: ts,
-          side: "sell",
-          entry,
-          stop,
-          target,
-          regime: "range",
-          entryReason: "range_resistance_rejection",
-          entryIndex: i,
-        };
-        dailyTradeCounter[dayKey] = (dailyTradeCounter[dayKey] ?? 0) + 1;
-        continue;
+      if (nearResistance && (bearishBias || !bullishBias)) {
+        diagnostics.sellCandidates++;
+        if (!isBearishRejection(curr, config.wickRatio)) {
+          diagnostics.blockedByWickRatio++;
+        } else if (config.sessionORBEnabled && !orbAligns(currentORB, "sell")) {
+        } else {
+          const entry = curr.close;
+          const stop = entry + stopDistance;
+          const target = entry - stopDistance * config.rewardRatio;
+          openTrade = {
+            entryTime: ts,
+            side: "sell",
+            entry,
+            stop,
+            target,
+            regime: "range",
+            entryReason: "range_resistance_rejection",
+            entryIndex: i,
+            atrAtEntry: row.atr_h1,
+            rangeHigh,
+            rangeLow,
+            rangeMid,
+            wickSize: +upperWick.toFixed(2),
+            bodySize: +body.toFixed(2),
+            wickToBodyRatio: body > 0 ? +(upperWick / body).toFixed(2) : 0,
+            signalType: "range_sell",
+          };
+          diagnostics.acceptedSellTrades++;
+          dailyTradeCounter[dayKey] = (dailyTradeCounter[dayKey] ?? 0) + 1;
+          continue;
+        }
+      } else if (nearResistance) {
+      } else if (!nearResistance && !nearSupport) {
+        diagnostics.blockedByRetestDistance++;
       }
 
-      if (
-        nearSupport &&
-        (bullishBias || !bearishBias) &&
-        isBullishRejection(curr, config.wickRatio) &&
-        (!config.sessionORBEnabled || orbAligns(currentORB, "buy"))
-      ) {
-        const entry = curr.close;
-        const stop = entry - stopDistance;
-        const target = entry + stopDistance * config.rewardRatio;
-        openTrade = {
-          entryTime: ts,
-          side: "buy",
-          entry,
-          stop,
-          target,
-          regime: "range",
-          entryReason: "range_support_rejection",
-          entryIndex: i,
-        };
-        dailyTradeCounter[dayKey] = (dailyTradeCounter[dayKey] ?? 0) + 1;
-        continue;
+      if (nearSupport && (bullishBias || !bearishBias)) {
+        diagnostics.buyCandidates++;
+        if (!isBullishRejection(curr, config.wickRatio)) {
+          diagnostics.blockedByWickRatio++;
+        } else if (config.sessionORBEnabled && !orbAligns(currentORB, "buy")) {
+        } else {
+          const entry = curr.close;
+          const stop = entry - stopDistance;
+          const target = entry + stopDistance * config.rewardRatio;
+          openTrade = {
+            entryTime: ts,
+            side: "buy",
+            entry,
+            stop,
+            target,
+            regime: "range",
+            entryReason: "range_support_rejection",
+            entryIndex: i,
+            atrAtEntry: row.atr_h1,
+            rangeHigh,
+            rangeLow,
+            rangeMid,
+            wickSize: +lowerWick.toFixed(2),
+            bodySize: +body.toFixed(2),
+            wickToBodyRatio: body > 0 ? +(lowerWick / body).toFixed(2) : 0,
+            signalType: "range_buy",
+          };
+          diagnostics.acceptedBuyTrades++;
+          dailyTradeCounter[dayKey] = (dailyTradeCounter[dayKey] ?? 0) + 1;
+          continue;
+        }
+      } else if (nearSupport) {
+      } else if (!nearSupport && !nearResistance) {
       }
     }
 
-    // ─── TREND MODE ─────────────────────────────────────────────────
     if (regime === "trend") {
       const brokeAbove = prevClose <= rangeHigh && curr.close > rangeHigh;
       const brokeBelow = prevClose >= rangeLow && curr.close < rangeLow;
 
       if (bullishBias && brokeAbove) {
+        diagnostics.buyCandidates++;
         const accepted =
           curr.close > rangeHigh &&
           curr.low >= rangeHigh - config.retestBuffer;
-        if (accepted && (!config.sessionORBEnabled || orbAligns(currentORB, "buy"))) {
+        if (!accepted) {
+          diagnostics.blockedByRetestDistance++;
+        } else if (config.sessionORBEnabled && !orbAligns(currentORB, "buy")) {
+        } else {
           const entry = curr.close;
           const stop = entry - stopDistance;
           const target = entry + stopDistance * config.rewardRatio;
@@ -313,17 +375,30 @@ export function runBacktest(
             regime: "trend",
             entryReason: "trend_breakout_acceptance_long",
             entryIndex: i,
+            atrAtEntry: row.atr_h1,
+            rangeHigh,
+            rangeLow,
+            rangeMid,
+            wickSize: +lowerWick.toFixed(2),
+            bodySize: +body.toFixed(2),
+            wickToBodyRatio: body > 0 ? +(lowerWick / body).toFixed(2) : 0,
+            signalType: "trend_long",
           };
+          diagnostics.acceptedBuyTrades++;
           dailyTradeCounter[dayKey] = (dailyTradeCounter[dayKey] ?? 0) + 1;
           continue;
         }
       }
 
       if (bearishBias && brokeBelow) {
+        diagnostics.sellCandidates++;
         const accepted =
           curr.close < rangeLow &&
           curr.high <= rangeLow + config.retestBuffer;
-        if (accepted && (!config.sessionORBEnabled || orbAligns(currentORB, "sell"))) {
+        if (!accepted) {
+          diagnostics.blockedByRetestDistance++;
+        } else if (config.sessionORBEnabled && !orbAligns(currentORB, "sell")) {
+        } else {
           const entry = curr.close;
           const stop = entry + stopDistance;
           const target = entry - stopDistance * config.rewardRatio;
@@ -336,7 +411,16 @@ export function runBacktest(
             regime: "trend",
             entryReason: "trend_breakout_acceptance_short",
             entryIndex: i,
+            atrAtEntry: row.atr_h1,
+            rangeHigh,
+            rangeLow,
+            rangeMid,
+            wickSize: +upperWick.toFixed(2),
+            bodySize: +body.toFixed(2),
+            wickToBodyRatio: body > 0 ? +(upperWick / body).toFixed(2) : 0,
+            signalType: "trend_short",
           };
+          diagnostics.acceptedSellTrades++;
           dailyTradeCounter[dayKey] = (dailyTradeCounter[dayKey] ?? 0) + 1;
           continue;
         }
@@ -344,7 +428,6 @@ export function runBacktest(
     }
   }
 
-  // ─── Build equity curve ──────────────────────────────────────────────
   const equityCurve: EquityPoint[] = [];
   let runBal = config.startingBalance;
   let peak = config.startingBalance;
@@ -369,7 +452,6 @@ export function runBacktest(
     });
   }
 
-  // ─── Compute stats ──────────────────────────────────────────────────
   const wins = trades.filter((t) => t.pnl > 0);
   const losses = trades.filter((t) => t.pnl <= 0);
   const rangeTrades = trades.filter((t) => t.regime === "range");
@@ -391,7 +473,6 @@ export function runBacktest(
     else { cl++; cw = 0; maxConsecL = Math.max(maxConsecL, cl); }
   }
 
-  // Monthly returns
   const monthMap = new Map<string, { pnl: number; trades: number }>();
   for (const t of trades) {
     const month = t.exitTime.substring(0, 7);
@@ -448,6 +529,7 @@ export function runBacktest(
     equityCurve,
     regimeCounts,
     monthlyReturns,
+    diagnostics,
     dataSource,
     createdAt: new Date().toISOString(),
   };
