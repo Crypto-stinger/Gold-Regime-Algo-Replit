@@ -7,15 +7,15 @@ export const backtestConfigSchema = z.object({
   lotSize: z.number().min(0.01).max(100).default(1),
   atrPeriod: z.number().min(5).max(50).default(14),
   atrStopMultiplier: z.number().min(0.5).max(5).default(2.0),
-  rewardRatio: z.number().min(1).max(20).default(3.5),
+  rewardRatio: z.number().min(1).max(20).default(2.0),
   compressionThreshold: z.number().min(0.001).max(0.1).default(0.022),
-  expansionThreshold: z.number().min(1.01).max(3).default(1.2),
+  expansionThreshold: z.number().min(1.01).max(3).default(1.05),
   rangeWidthBars: z.number().min(5).max(50).default(8),
   midpointBandPct: z.number().min(0.01).max(0.5).default(0.10),
   retestBuffer: z.number().min(0.5).max(50).default(12.0),
   wickRatio: z.number().min(0.3).max(5).default(0.6),
   sessionMode: z.enum(["London+NewYork", "London", "NewYork", "All"]).default("London+NewYork"),
-  maxTradesPerDay: z.number().min(1).max(10).default(2),
+  maxTradesPerDay: z.number().min(1).max(10).default(5),
   newsBeforeMin: z.number().min(0).max(240).default(30),
   newsAfterMin: z.number().min(0).max(240).default(30),
   startDate: z.string().optional(),
@@ -26,7 +26,18 @@ export const backtestConfigSchema = z.object({
   sessionORBEnabled: z.boolean().default(true),
   trailingStopEnabled: z.boolean().default(false),
   trailingStopTriggerR: z.number().min(0.5).max(10).default(1.0),
-  riskPerTradePct: z.number().min(0.1).max(10).default(2.0),
+  riskPerTradePct: z.number().min(0.1).max(10).default(0.75),
+  leverage: z.number().min(1).max(200).default(1),
+  maxDrawdownPct: z.number().min(5).max(100).default(25),
+  maxDailyLossPct: z.number().min(0.5).max(20).default(2.0),
+  maxConsecutiveLosses: z.number().min(1).max(20).default(2),
+  postLossCooldownBars: z.number().min(0).max(20).default(2),
+  reduceSizeAfterLoss: z.boolean().default(true),
+  reducedRiskPerTradePct: z.number().min(0.1).max(10).default(0.50),
+  atrRiskScaleEnabled: z.boolean().default(true),
+  atrRiskScaleThreshold: z.number().min(1.01).max(5).default(1.25),
+  atrRiskScaleFactor: z.number().min(0.1).max(1).default(0.65),
+  secondTradeRiskFactor: z.number().min(0.1).max(1).default(0.75),
 });
 
 export type BacktestConfig = z.infer<typeof backtestConfigSchema>;
@@ -91,6 +102,12 @@ export type BacktestDiagnostics = {
   blockedByCompression: number;
   blockedByExpansion: number;
   blockedByMaxTradesPerDay: number;
+  blockedByMaxDrawdown: number;
+  blockedByDailyLossLimit: number;
+  blockedByConsecutiveLossLimit: number;
+  reducedSizeAfterLossCount: number;
+  atrScaledRiskCount: number;
+  secondTradeReducedRiskCount: number;
   buyCandidates: number;
   sellCandidates: number;
   acceptedBuyTrades: number;

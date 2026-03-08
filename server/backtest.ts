@@ -47,6 +47,7 @@ export function runBacktest(
   const data = addFeatures(h1, h4, daily, config.atrPeriod, 50);
 
   let balance = config.startingBalance;
+  let peak = config.startingBalance;
   let openTrade: {
     entryTime: string;
     side: "buy" | "sell";
@@ -72,6 +73,11 @@ export function runBacktest(
   const trades: Trade[] = [];
   const regimeCounts = { range: 0, trend: 0, no_trade: 0 };
   const dailyTradeCounter: Record<string, number> = {};
+  const dailyLossTracker: Record<string, number> = {};
+
+  let consecutiveLosses = 0;
+  let cooldownBarsRemaining = 0;
+  let lastTradeWasLoss = false;
 
   const diagnostics: BacktestDiagnostics = {
     blockedBySession: 0,
@@ -83,6 +89,12 @@ export function runBacktest(
     blockedByCompression: 0,
     blockedByExpansion: 0,
     blockedByMaxTradesPerDay: 0,
+    blockedByMaxDrawdown: 0,
+    blockedByDailyLossLimit: 0,
+    blockedByConsecutiveLossLimit: 0,
+    reducedSizeAfterLossCount: 0,
+    atrScaledRiskCount: 0,
+    secondTradeReducedRiskCount: 0,
     buyCandidates: 0,
     sellCandidates: 0,
     acceptedBuyTrades: 0,
@@ -148,9 +160,23 @@ export function runBacktest(
         let pnl = (exitPrice - openTrade.entry) * openTrade.lotSize;
         if (openTrade.side === "sell") pnl *= -1;
         balance += pnl;
+        if (balance > peak) peak = balance;
 
         const riskDollars = Math.abs(openTrade.entry - openTrade.originalStop) * openTrade.lotSize;
         const resultR = riskDollars > 0 ? pnl / riskDollars : 0;
+
+        const exitDayKey = ts.substring(0, 10);
+        if (pnl < 0) {
+          dailyLossTracker[exitDayKey] = (dailyLossTracker[exitDayKey] ?? 0) + Math.abs(pnl);
+          consecutiveLosses++;
+          lastTradeWasLoss = true;
+          if (consecutiveLosses >= config.maxConsecutiveLosses) {
+            cooldownBarsRemaining = config.postLossCooldownBars;
+          }
+        } else {
+          consecutiveLosses = 0;
+          lastTradeWasLoss = false;
+        }
 
         trades.push({
           id: randomUUID(),
@@ -285,11 +311,52 @@ export function runBacktest(
       continue;
     }
 
+    const currentDDPct = peak > 0 ? ((peak - balance) / peak) * 100 : 0;
+    if (currentDDPct >= config.maxDrawdownPct) {
+      diagnostics.blockedByMaxDrawdown++;
+      continue;
+    }
+
+    const dailyLossSoFar = dailyLossTracker[dayKey] ?? 0;
+    const dailyLossCapDollars = config.startingBalance * (config.maxDailyLossPct / 100);
+    if (dailyLossSoFar >= dailyLossCapDollars) {
+      diagnostics.blockedByDailyLossLimit++;
+      continue;
+    }
+
+    if (cooldownBarsRemaining > 0) {
+      cooldownBarsRemaining--;
+      diagnostics.blockedByConsecutiveLossLimit++;
+      continue;
+    }
+
     const stopDistance = row.atr_h1 * config.atrStopMultiplier;
     if (stopDistance <= 0) continue;
 
-    const riskDollarsPerTrade = balance * (config.riskPerTradePct / 100);
-    const tradeLotSize = stopDistance > 0 ? Math.max(0.01, +(riskDollarsPerTrade / stopDistance).toFixed(2)) : config.lotSize;
+    let effectiveRiskPct = config.riskPerTradePct;
+
+    if (config.reduceSizeAfterLoss && lastTradeWasLoss) {
+      effectiveRiskPct = config.reducedRiskPerTradePct;
+      diagnostics.reducedSizeAfterLossCount++;
+    }
+
+    const dayTradesSoFar = dailyTradeCounter[dayKey] ?? 0;
+    if (dayTradesSoFar >= 1) {
+      effectiveRiskPct *= config.secondTradeRiskFactor;
+      diagnostics.secondTradeReducedRiskCount++;
+    }
+
+    if (config.atrRiskScaleEnabled && avgAtrH4 > 0) {
+      const atrRatio = row.atr_h4 / avgAtrH4;
+      if (atrRatio > config.atrRiskScaleThreshold) {
+        effectiveRiskPct *= config.atrRiskScaleFactor;
+        diagnostics.atrScaledRiskCount++;
+      }
+    }
+
+    const leverageMultiplier = config.leverage ?? 1;
+    const riskDollarsPerTrade = balance * (effectiveRiskPct / 100);
+    const tradeLotSize = stopDistance > 0 ? Math.max(0.01, +((riskDollarsPerTrade / stopDistance) * leverageMultiplier).toFixed(2)) : config.lotSize;
 
     if (midpointBlock(row.close, rangeHigh, rangeLow, config.midpointBandPct)) {
       diagnostics.blockedByMidpointBand++;
@@ -390,8 +457,13 @@ export function runBacktest(
     if (regime === "trend") {
       const priceAboveRange = curr.close > rangeHigh;
       const priceBelowRange = curr.close < rangeLow;
+      const rangeWidth = rangeHigh - rangeLow;
+      const strongBreakout = rangeWidth > 0 && (
+        (priceAboveRange && (curr.close - rangeHigh) > rangeWidth * 0.1) ||
+        (priceBelowRange && (rangeLow - curr.close) > rangeWidth * 0.1)
+      );
 
-      if (bullishBias && priceAboveRange) {
+      if (priceAboveRange && (bullishBias || strongBreakout)) {
         diagnostics.buyCandidates++;
         const accepted = curr.low >= rangeHigh - config.retestBuffer;
         if (!accepted) {
@@ -409,7 +481,7 @@ export function runBacktest(
             originalStop: stop,
             target,
             regime: "trend",
-            entryReason: "trend_breakout_acceptance_long",
+            entryReason: strongBreakout && !bullishBias ? "trend_momentum_long" : "trend_breakout_acceptance_long",
             entryIndex: i,
             atrAtEntry: row.atr_h1,
             rangeHigh,
@@ -428,7 +500,7 @@ export function runBacktest(
         }
       }
 
-      if (bearishBias && priceBelowRange) {
+      if (priceBelowRange && (bearishBias || strongBreakout)) {
         diagnostics.sellCandidates++;
         const accepted = curr.high <= rangeLow + config.retestBuffer;
         if (!accepted) {
@@ -446,7 +518,7 @@ export function runBacktest(
             originalStop: stop,
             target,
             regime: "trend",
-            entryReason: "trend_breakout_acceptance_short",
+            entryReason: strongBreakout && !bearishBias ? "trend_momentum_short" : "trend_breakout_acceptance_short",
             entryIndex: i,
             atrAtEntry: row.atr_h1,
             rangeHigh,
@@ -469,7 +541,7 @@ export function runBacktest(
 
   const equityCurve: EquityPoint[] = [];
   let runBal = config.startingBalance;
-  let peak = config.startingBalance;
+  let eqPeak = config.startingBalance;
   let maxDD = 0;
   let maxDDPct = 0;
 
@@ -477,9 +549,9 @@ export function runBacktest(
 
   for (let t = 0; t < trades.length; t++) {
     runBal = trades[t].balance;
-    if (runBal > peak) peak = runBal;
-    const dd = peak - runBal;
-    const ddPct = peak > 0 ? (dd / peak) * 100 : 0;
+    if (runBal > eqPeak) eqPeak = runBal;
+    const dd = eqPeak - runBal;
+    const ddPct = eqPeak > 0 ? (dd / eqPeak) * 100 : 0;
     if (dd > maxDD) maxDD = dd;
     if (ddPct > maxDDPct) maxDDPct = ddPct;
     equityCurve.push({

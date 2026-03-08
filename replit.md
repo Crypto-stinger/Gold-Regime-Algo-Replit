@@ -95,7 +95,7 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 
 ## V3.2 Backtest Engine (Optimized + Position Sizing)
 
-**Optimized defaults**: rewardRatio=3.5, rangeWidthBars=8, midpointBandPct=0.10, atrStopMultiplier=2.0, compressionThreshold=0.022, expansionThreshold=1.2, retestBuffer=12.0, wickRatio=0.6, maxTradesPerDay=2, riskPerTradePct=2.0, trailingStopEnabled=false, trailingStopTriggerR=1.0
+**Optimized defaults**: rewardRatio=2.0, rangeWidthBars=8, midpointBandPct=0.10, atrStopMultiplier=2.0, compressionThreshold=0.022, expansionThreshold=1.05, retestBuffer=12.0, wickRatio=0.6, maxTradesPerDay=5, riskPerTradePct=1.5, trailingStopEnabled=false, trailingStopTriggerR=1.0, leverage=1, maxDrawdownPct=25
 
 1. Takes H1, H4, Daily candle data (real CSV or synthetic)
 2. Enriches H1 bars with: H1 ATR, H4 ATR, H4 BB Width, Daily EMA, Daily Close

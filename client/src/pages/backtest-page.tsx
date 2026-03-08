@@ -53,15 +53,15 @@ export default function BacktestPage() {
       lotSize: 1,
       atrPeriod: 14,
       atrStopMultiplier: 2.0,
-      rewardRatio: 3.5,
+      rewardRatio: 2.0,
       compressionThreshold: 0.022,
-      expansionThreshold: 1.2,
+      expansionThreshold: 1.05,
       rangeWidthBars: 8,
       midpointBandPct: 0.10,
       retestBuffer: 12.0,
       wickRatio: 0.6,
       sessionMode: "London+NewYork",
-      maxTradesPerDay: 2,
+      maxTradesPerDay: 5,
       newsBeforeMin: 30,
       newsAfterMin: 30,
       startDate: undefined,
@@ -72,7 +72,18 @@ export default function BacktestPage() {
       sessionORBEnabled: true,
       trailingStopEnabled: false,
       trailingStopTriggerR: 1.0,
-      riskPerTradePct: 2.0,
+      riskPerTradePct: 0.75,
+      leverage: 1,
+      maxDrawdownPct: 25,
+      maxDailyLossPct: 2.0,
+      maxConsecutiveLosses: 2,
+      postLossCooldownBars: 2,
+      reduceSizeAfterLoss: true,
+      reducedRiskPerTradePct: 0.50,
+      atrRiskScaleEnabled: true,
+      atrRiskScaleThreshold: 1.25,
+      atrRiskScaleFactor: 0.65,
+      secondTradeRiskFactor: 0.75,
     },
   });
 
@@ -793,6 +804,152 @@ export default function BacktestPage() {
                       <FormDescription className="text-xs">% of current balance risked per trade (position sizing)</FormDescription>
                     </FormItem>
                   )} />
+
+                  <FormField control={form.control} name="leverage" render={({ field }) => (
+                    <FormItem>
+                      <div className="flex items-center justify-between">
+                        <FormLabel className="text-sm">Leverage</FormLabel>
+                        <span className="text-sm font-semibold text-primary">{values.leverage}x</span>
+                      </div>
+                      <FormControl>
+                        <Slider min={1} max={100} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-leverage" />
+                      </FormControl>
+                      <FormDescription className="text-xs">Multiplies position size (e.g., 10x turns 1.5% risk into 15% effective exposure)</FormDescription>
+                    </FormItem>
+                  )} />
+
+                  <FormField control={form.control} name="maxDrawdownPct" render={({ field }) => (
+                    <FormItem>
+                      <div className="flex items-center justify-between">
+                        <FormLabel className="text-sm">Max Drawdown Circuit Breaker</FormLabel>
+                        <span className="text-sm font-semibold text-destructive">{values.maxDrawdownPct}%</span>
+                      </div>
+                      <FormControl>
+                        <Slider min={5} max={100} step={5} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-max-drawdown" />
+                      </FormControl>
+                      <FormDescription className="text-xs">Stop opening new trades when drawdown from peak exceeds this %</FormDescription>
+                    </FormItem>
+                  )} />
+
+                  <FormField control={form.control} name="maxDailyLossPct" render={({ field }) => (
+                    <FormItem>
+                      <div className="flex items-center justify-between">
+                        <FormLabel className="text-sm">Max Daily Loss</FormLabel>
+                        <span className="text-sm font-semibold text-destructive">{values.maxDailyLossPct}%</span>
+                      </div>
+                      <FormControl>
+                        <Slider min={0.5} max={10} step={0.5} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-max-daily-loss" />
+                      </FormControl>
+                      <FormDescription className="text-xs">Stop trading for the day when realized loss reaches this % of starting balance</FormDescription>
+                    </FormItem>
+                  )} />
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <FormField control={form.control} name="maxConsecutiveLosses" render={({ field }) => (
+                      <FormItem>
+                        <div className="flex items-center justify-between">
+                          <FormLabel className="text-sm">Max Consec Losses</FormLabel>
+                          <span className="text-sm font-semibold text-destructive">{values.maxConsecutiveLosses}</span>
+                        </div>
+                        <FormControl>
+                          <Slider min={1} max={10} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-max-consec-losses" />
+                        </FormControl>
+                      </FormItem>
+                    )} />
+
+                    <FormField control={form.control} name="postLossCooldownBars" render={({ field }) => (
+                      <FormItem>
+                        <div className="flex items-center justify-between">
+                          <FormLabel className="text-sm">Cooldown Bars</FormLabel>
+                          <span className="text-sm font-semibold text-primary">{values.postLossCooldownBars}</span>
+                        </div>
+                        <FormControl>
+                          <Slider min={0} max={10} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-cooldown-bars" />
+                        </FormControl>
+                      </FormItem>
+                    )} />
+                  </div>
+                  <FormDescription className="text-xs -mt-2">Pause entries for N bars after hitting consecutive loss limit</FormDescription>
+
+                  <FormField control={form.control} name="reduceSizeAfterLoss" render={({ field }) => (
+                    <FormItem className="flex items-center justify-between rounded-md border p-3">
+                      <div>
+                        <FormLabel className="text-sm font-medium">Reduce Size After Loss</FormLabel>
+                        <FormDescription className="text-xs">Use reduced risk % on the trade following a loss</FormDescription>
+                      </div>
+                      <FormControl>
+                        <input type="checkbox" checked={field.value} onChange={(e) => field.onChange(e.target.checked)} className="h-4 w-4 rounded border-gray-300 accent-primary" data-testid="checkbox-reduce-size" />
+                      </FormControl>
+                    </FormItem>
+                  )} />
+
+                  {values.reduceSizeAfterLoss && (
+                    <FormField control={form.control} name="reducedRiskPerTradePct" render={({ field }) => (
+                      <FormItem>
+                        <div className="flex items-center justify-between">
+                          <FormLabel className="text-sm">Reduced Risk %</FormLabel>
+                          <span className="text-sm font-semibold text-amber-600">{values.reducedRiskPerTradePct}%</span>
+                        </div>
+                        <FormControl>
+                          <Slider min={0.1} max={5} step={0.1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-reduced-risk" />
+                        </FormControl>
+                        <FormDescription className="text-xs">Risk % used on the first trade after a loss</FormDescription>
+                      </FormItem>
+                    )} />
+                  )}
+
+                  <FormField control={form.control} name="secondTradeRiskFactor" render={({ field }) => (
+                    <FormItem>
+                      <div className="flex items-center justify-between">
+                        <FormLabel className="text-sm">2nd Trade Risk Factor</FormLabel>
+                        <span className="text-sm font-semibold text-primary">{values.secondTradeRiskFactor}x</span>
+                      </div>
+                      <FormControl>
+                        <Slider min={0.1} max={1} step={0.05} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-second-trade-factor" />
+                      </FormControl>
+                      <FormDescription className="text-xs">Multiply risk by this on 2nd+ trade of the day</FormDescription>
+                    </FormItem>
+                  )} />
+
+                  <FormField control={form.control} name="atrRiskScaleEnabled" render={({ field }) => (
+                    <FormItem className="flex items-center justify-between rounded-md border p-3">
+                      <div>
+                        <FormLabel className="text-sm font-medium">ATR Risk Scaling</FormLabel>
+                        <FormDescription className="text-xs">Reduce risk when ATR is elevated above threshold</FormDescription>
+                      </div>
+                      <FormControl>
+                        <input type="checkbox" checked={field.value} onChange={(e) => field.onChange(e.target.checked)} className="h-4 w-4 rounded border-gray-300 accent-primary" data-testid="checkbox-atr-risk-scale" />
+                      </FormControl>
+                    </FormItem>
+                  )} />
+
+                  {values.atrRiskScaleEnabled && (
+                    <div className="grid grid-cols-2 gap-3">
+                      <FormField control={form.control} name="atrRiskScaleThreshold" render={({ field }) => (
+                        <FormItem>
+                          <div className="flex items-center justify-between">
+                            <FormLabel className="text-sm">ATR Threshold</FormLabel>
+                            <span className="text-sm font-semibold text-primary">{values.atrRiskScaleThreshold}x</span>
+                          </div>
+                          <FormControl>
+                            <Slider min={1.05} max={3} step={0.05} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-atr-threshold" />
+                          </FormControl>
+                        </FormItem>
+                      )} />
+
+                      <FormField control={form.control} name="atrRiskScaleFactor" render={({ field }) => (
+                        <FormItem>
+                          <div className="flex items-center justify-between">
+                            <FormLabel className="text-sm">Scale Factor</FormLabel>
+                            <span className="text-sm font-semibold text-primary">{values.atrRiskScaleFactor}x</span>
+                          </div>
+                          <FormControl>
+                            <Slider min={0.1} max={1} step={0.05} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-atr-scale-factor" />
+                          </FormControl>
+                        </FormItem>
+                      )} />
+                    </div>
+                  )}
                 </CardContent>
               </Card>
 
@@ -858,6 +1015,12 @@ export default function BacktestPage() {
                   ["Wick ratio", `${values.wickRatio}x`],
                   ["Session", `${values.sessionMode}`],
                   ["Max/day", `${values.maxTradesPerDay}`],
+                  ["Risk/trade", `${values.riskPerTradePct}%`],
+                  ["Leverage", `${values.leverage}x`],
+                  ["Max DD", `${values.maxDrawdownPct}%`],
+                  ["Daily loss cap", `${values.maxDailyLossPct}%`],
+                  ["Consec loss limit", `${values.maxConsecutiveLosses}`],
+                  ["2nd trade factor", `${values.secondTradeRiskFactor}x`],
                   ["Data source", dataMode === "auto" ? "Live API" : dataMode === "csv" ? "CSV Upload" : "Synthetic"],
                 ].map(([label, val]) => (
                   <div key={label} className="flex items-center justify-between gap-2">
