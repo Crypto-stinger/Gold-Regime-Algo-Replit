@@ -11,6 +11,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell,
 } from "recharts";
 import { Search, TrendingUp, TrendingDown, FlaskConical, ArrowRight } from "lucide-react";
+import { ExportMenu } from "@/components/export-menu";
 import type { BacktestResult } from "@shared/schema";
 
 type BacktestSummary = Omit<BacktestResult, "trades" | "equityCurve"> & { tradeCount: number };
@@ -66,10 +67,15 @@ export default function TradesPage() {
   return (
     <div className="flex flex-col h-full overflow-auto">
       <div className="p-6 border-b bg-background/80 backdrop-blur-sm sticky top-0 z-10">
-        <h1 className="text-xl font-semibold" data-testid="heading-trades">Trade Log</h1>
-        <p className="text-sm text-muted-foreground mt-0.5">
-          {hasData ? `${trades.length} trades from latest backtest` : "No backtest run yet"}
-        </p>
+        <div className="flex items-center justify-between gap-4 flex-wrap">
+          <div>
+            <h1 className="text-xl font-semibold" data-testid="heading-trades">Trade Log</h1>
+            <p className="text-sm text-muted-foreground mt-0.5">
+              {hasData ? `${trades.length} trades from latest backtest` : "No backtest run yet"}
+            </p>
+          </div>
+          {fullResult && <ExportMenu result={fullResult} />}
+        </div>
       </div>
 
       {!hasData && !isLoading && (

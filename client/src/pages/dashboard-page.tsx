@@ -9,6 +9,7 @@ import {
   PieChart, Pie, Cell, Legend,
 } from "recharts";
 import { TrendingUp, TrendingDown, Target, Activity, BarChart3, FlaskConical, ArrowRight, Trophy, AlertCircle } from "lucide-react";
+import { ExportMenu } from "@/components/export-menu";
 import type { BacktestResult } from "@shared/schema";
 
 type BacktestSummary = Omit<BacktestResult, "trades" | "equityCurve"> & { tradeCount: number };
@@ -100,12 +101,15 @@ export default function DashboardPage() {
                 : "No backtest results yet"}
             </p>
           </div>
-          <Button asChild data-testid="button-run-backtest">
-            <Link href="/backtest">
-              <FlaskConical className="w-4 h-4 mr-1.5" />
-              Run Backtest
-            </Link>
-          </Button>
+          <div className="flex items-center gap-2 flex-wrap">
+            {fullResult && <ExportMenu result={fullResult} />}
+            <Button asChild data-testid="button-run-backtest">
+              <Link href="/backtest">
+                <FlaskConical className="w-4 h-4 mr-1.5" />
+                Run Backtest
+              </Link>
+            </Button>
+          </div>
         </div>
       </div>
 
