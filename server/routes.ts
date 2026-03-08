@@ -4,6 +4,7 @@ import { storage } from "./storage";
 import { runBacktest } from "./backtest";
 import { backtestConfigSchema } from "../shared/schema";
 import { fetchXAUUSD, fetchEconomicEvents, fetchAsianMarkets, getCachedData, getDataStatus, hasApiKeys } from "./data-fetcher";
+import { getAdvisorAnalysis, analyzeRequestSchema, chatRequestSchema, checkRateLimit } from "./ai-advisor";
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
 
@@ -243,6 +244,91 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     res.setHeader("Content-Type", "text/plain");
     res.setHeader("Content-Disposition", `attachment; filename="gold_regime_report_${result.createdAt.substring(0, 10)}.txt"`);
     res.send(lines.join("\n"));
+  });
+
+  // ─── AI Advisor Endpoints ─────────────────────────────────────────
+  app.post("/api/ai/analyze", async (req, res) => {
+    try {
+      if (!checkRateLimit()) {
+        return res.status(429).json({ error: "Please wait a few seconds between AI requests" });
+      }
+
+      const parsed = analyzeRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid request", details: parsed.error.flatten() });
+      }
+
+      const { backtestId, userQuestion } = parsed.data;
+      const cached = getCachedData();
+
+      let result = null;
+      if (backtestId) {
+        result = await storage.getBacktestResult(backtestId);
+      }
+      if (!result) {
+        const all = await storage.listBacktestResults();
+        if (all.length > 0) result = all[0];
+      }
+
+      const analysis = await getAdvisorAnalysis({
+        backtestId: result?.id,
+        stats: result?.stats,
+        config: result?.config,
+        trades: result?.trades,
+        monthlyReturns: result?.monthlyReturns,
+        regimeCounts: result?.regimeCounts,
+        asianMarkets: cached.asian,
+        upcomingEvents: cached.events,
+        userQuestion,
+      });
+
+      res.json(analysis);
+    } catch (err: any) {
+      console.error("AI Advisor error:", err);
+      res.status(500).json({ error: err.message || "AI analysis failed" });
+    }
+  });
+
+  app.post("/api/ai/chat", async (req, res) => {
+    try {
+      if (!checkRateLimit()) {
+        return res.status(429).json({ error: "Please wait a few seconds between AI requests" });
+      }
+
+      const parsed = chatRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid request", details: parsed.error.flatten() });
+      }
+
+      const { message, context } = parsed.data;
+      const cached = getCachedData();
+
+      let result = null;
+      if (context?.backtestId) {
+        result = await storage.getBacktestResult(context.backtestId);
+      }
+      if (!result) {
+        const all = await storage.listBacktestResults();
+        if (all.length > 0) result = all[0];
+      }
+
+      const analysis = await getAdvisorAnalysis({
+        backtestId: result?.id,
+        stats: result?.stats,
+        config: result?.config,
+        trades: result?.trades,
+        monthlyReturns: result?.monthlyReturns,
+        regimeCounts: result?.regimeCounts,
+        asianMarkets: cached.asian,
+        upcomingEvents: cached.events,
+        userQuestion: message,
+      });
+
+      res.json(analysis);
+    } catch (err: any) {
+      console.error("AI Chat error:", err);
+      res.status(500).json({ error: err.message || "AI chat failed" });
+    }
   });
 
   return httpServer;

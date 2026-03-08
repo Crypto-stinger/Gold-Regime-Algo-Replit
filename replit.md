@@ -33,6 +33,7 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 | `/` | Dashboard | KPI cards (balance, return, win rate, PF, regime breakdown), equity curve, regime pie, monthly P&L, recent trades |
 | `/backtest` | Run Backtest | CSV upload or synthetic data, all V2 config sliders, session/news filters |
 | `/trades` | Trade Log | Full filterable trade table with regime/side/result filters, search, export |
+| `/advisor` | AI Advisor | LLM-powered strategy analysis with chat interface, parameter suggestions, risk warnings |
 | `/strategy` | Strategy Docs | V2 strategy documentation: 3-state regime, midpoint filter, entry rules, management |
 
 ## Key Files
@@ -41,6 +42,7 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 - `shared/schema.ts` — All types: BacktestConfig, Trade (V2: side, resultR, entryReason, exitReason), BacktestResult, BacktestStats, RegimeState, Candle, EnrichedCandle, UploadedData
 
 ### Server
+- `server/ai-advisor.ts` — OpenAI-powered strategy advisor (analyzes backtest results + market context, suggests parameter tweaks)
 - `server/backtest.ts` — Main V2 backtest engine
 - `server/regime-engine.ts` — ATR, EMA, BB Width calculators, 3-state regime classifier
 - `server/filters.ts` — Session filter, event blackout, midpoint block, wick/body rejection validators
@@ -58,6 +60,7 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 - `client/src/pages/dashboard-page.tsx` — Main dashboard with V2 stats
 - `client/src/pages/backtest-page.tsx` — Backtest config form with CSV upload + all V2 sliders
 - `client/src/pages/trades-page.tsx` — Trade log with filters (regime, side, result, search)
+- `client/src/pages/advisor-page.tsx` — AI Strategy Advisor with chat and full analysis UI
 - `client/src/pages/strategy-page.tsx` — Strategy documentation v2
 
 ## API Endpoints
@@ -77,6 +80,8 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 | GET | `/api/market/status` | API key status + cached data counts |
 | GET | `/api/market/asian` | Get cached Asian market snapshots |
 | GET | `/api/market/events` | Get cached economic events |
+| POST | `/api/ai/analyze` | Run AI analysis on latest backtest + market context |
+| POST | `/api/ai/chat` | Ask AI advisor a specific question about strategy |
 
 ## Environment Variables
 
@@ -85,6 +90,8 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 | `TWELVE_DATA_API_KEY` | Twelve Data | XAUUSD prices + Asian market quotes (free: 8 calls/min, 800/day) |
 | `FINNHUB_API_KEY` | Finnhub | Earnings calendar enrichment (optional — built-in events work without it) |
 | `SESSION_SECRET` | Internal | Express session secret |
+| `AI_INTEGRATIONS_OPENAI_API_KEY` | OpenAI (Replit AI Integrations) | Powers the AI Strategy Advisor |
+| `AI_INTEGRATIONS_OPENAI_BASE_URL` | OpenAI (Replit AI Integrations) | OpenAI API base URL |
 
 ## V2 Backtest Engine
 

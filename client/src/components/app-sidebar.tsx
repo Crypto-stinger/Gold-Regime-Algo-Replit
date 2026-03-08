@@ -11,12 +11,13 @@ import {
   SidebarMenuItem,
   SidebarFooter,
 } from "@/components/ui/sidebar";
-import { BarChart3, FlaskConical, List, BookOpen, TrendingUp } from "lucide-react";
+import { BarChart3, FlaskConical, List, BookOpen, TrendingUp, Brain } from "lucide-react";
 
 const navItems = [
   { title: "Dashboard", url: "/", icon: BarChart3 },
   { title: "Run Backtest", url: "/backtest", icon: FlaskConical },
   { title: "Trade Log", url: "/trades", icon: List },
+  { title: "AI Advisor", url: "/advisor", icon: Brain },
   { title: "Strategy", url: "/strategy", icon: BookOpen },
 ];
 

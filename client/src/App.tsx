@@ -9,6 +9,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import DashboardPage from "@/pages/dashboard-page";
 import BacktestPage from "@/pages/backtest-page";
 import TradesPage from "@/pages/trades-page";
+import AdvisorPage from "@/pages/advisor-page";
 import StrategyPage from "@/pages/strategy-page";
 import NotFound from "@/pages/not-found";
 
@@ -18,6 +19,7 @@ function Router() {
       <Route path="/" component={DashboardPage} />
       <Route path="/backtest" component={BacktestPage} />
       <Route path="/trades" component={TradesPage} />
+      <Route path="/advisor" component={AdvisorPage} />
       <Route path="/strategy" component={StrategyPage} />
       <Route component={NotFound} />
     </Switch>
