@@ -31,6 +31,19 @@ export function runBacktest(
     dataSource = "synthetic";
   }
 
+  if (config.startDate) {
+    const startMs = new Date(config.startDate).getTime();
+    h1 = h1.filter(c => new Date(c.timestamp).getTime() >= startMs);
+    h4 = h4.filter(c => new Date(c.timestamp).getTime() >= startMs);
+    daily = daily.filter(c => new Date(c.timestamp).getTime() >= startMs);
+  }
+  if (config.endDate) {
+    const endMs = new Date(config.endDate + "T23:59:59Z").getTime();
+    h1 = h1.filter(c => new Date(c.timestamp).getTime() <= endMs);
+    h4 = h4.filter(c => new Date(c.timestamp).getTime() <= endMs);
+    daily = daily.filter(c => new Date(c.timestamp).getTime() <= endMs);
+  }
+
   const data = addFeatures(h1, h4, daily, config.atrPeriod, 50);
 
   let balance = config.startingBalance;

@@ -18,6 +18,8 @@ export const backtestConfigSchema = z.object({
   maxTradesPerDay: z.number().min(1).max(10).default(1),
   newsBeforeMin: z.number().min(0).max(240).default(60),
   newsAfterMin: z.number().min(0).max(240).default(60),
+  startDate: z.string().optional(),
+  endDate: z.string().optional(),
 });
 
 export type BacktestConfig = z.infer<typeof backtestConfigSchema>;

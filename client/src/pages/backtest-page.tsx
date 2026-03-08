@@ -18,7 +18,7 @@ import { backtestConfigSchema, type BacktestConfig, type BacktestResult, type Ca
 import {
   FlaskConical, Loader2, TrendingUp, Target, AlertCircle, Upload,
   FileCheck, CheckCircle2, Shield, RefreshCw, Globe, Newspaper, BarChart3,
-  Wifi, WifiOff, Database
+  Wifi, WifiOff, Database, CalendarDays
 } from "lucide-react";
 
 type MarketStatus = {
@@ -64,6 +64,8 @@ export default function BacktestPage() {
       maxTradesPerDay: 1,
       newsBeforeMin: 60,
       newsAfterMin: 60,
+      startDate: undefined,
+      endDate: undefined,
     },
   });
 
@@ -363,6 +365,49 @@ export default function BacktestPage() {
                       </p>
                     </div>
                   )}
+                </CardContent>
+              </Card>
+
+              {/* Date Range */}
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                    <CalendarDays className="w-4 h-4 text-primary" />
+                    Date Range
+                  </CardTitle>
+                  <CardDescription className="text-xs">Optional — leave blank to use all available data</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-2 gap-4">
+                    <FormField control={form.control} name="startDate" render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Start Date</FormLabel>
+                        <FormControl>
+                          <Input
+                            type="date"
+                            value={field.value || ""}
+                            onChange={(e) => field.onChange(e.target.value || undefined)}
+                            data-testid="input-start-date"
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )} />
+                    <FormField control={form.control} name="endDate" render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>End Date</FormLabel>
+                        <FormControl>
+                          <Input
+                            type="date"
+                            value={field.value || ""}
+                            onChange={(e) => field.onChange(e.target.value || undefined)}
+                            data-testid="input-end-date"
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )} />
+                  </div>
                 </CardContent>
               </Card>
 
