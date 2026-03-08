@@ -24,6 +24,9 @@ export const backtestConfigSchema = z.object({
   gapThresholdAtr: z.number().min(0.1).max(5).default(0.5),
   gapCooldownBars: z.number().min(1).max(12).default(2),
   sessionORBEnabled: z.boolean().default(true),
+  trailingStopEnabled: z.boolean().default(false),
+  trailingStopTriggerR: z.number().min(0.5).max(10).default(1.0),
+  riskPerTradePct: z.number().min(0.1).max(10).default(2.0),
 });
 
 export type BacktestConfig = z.infer<typeof backtestConfigSchema>;

@@ -70,6 +70,9 @@ export default function BacktestPage() {
       gapThresholdAtr: 0.5,
       gapCooldownBars: 2,
       sessionORBEnabled: true,
+      trailingStopEnabled: false,
+      trailingStopTriggerR: 1.0,
+      riskPerTradePct: 2.0,
     },
   });
 
@@ -742,6 +745,52 @@ export default function BacktestPage() {
                           data-testid="checkbox-session-orb"
                         />
                       </FormControl>
+                    </FormItem>
+                  )} />
+
+                  <FormField control={form.control} name="trailingStopEnabled" render={({ field }) => (
+                    <FormItem className="flex items-center justify-between rounded-md border p-3">
+                      <div>
+                        <FormLabel className="text-sm font-medium">Trailing Stop to Breakeven</FormLabel>
+                        <FormDescription className="text-xs">Move stop to entry when trade reaches trigger R in profit</FormDescription>
+                      </div>
+                      <FormControl>
+                        <input
+                          type="checkbox"
+                          checked={field.value}
+                          onChange={(e) => field.onChange(e.target.checked)}
+                          className="h-4 w-4 rounded border-gray-300 accent-primary"
+                          data-testid="checkbox-trailing-stop"
+                        />
+                      </FormControl>
+                    </FormItem>
+                  )} />
+
+                  {values.trailingStopEnabled && (
+                    <FormField control={form.control} name="trailingStopTriggerR" render={({ field }) => (
+                      <FormItem>
+                        <div className="flex items-center justify-between">
+                          <FormLabel className="text-sm">Trailing Trigger (R)</FormLabel>
+                          <span className="text-sm font-semibold text-primary">{values.trailingStopTriggerR}R</span>
+                        </div>
+                        <FormControl>
+                          <Slider min={0.5} max={5} step={0.25} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-trailing-trigger" />
+                        </FormControl>
+                        <FormDescription className="text-xs">Move stop to breakeven when unrealized profit reaches this R-multiple</FormDescription>
+                      </FormItem>
+                    )} />
+                  )}
+
+                  <FormField control={form.control} name="riskPerTradePct" render={({ field }) => (
+                    <FormItem>
+                      <div className="flex items-center justify-between">
+                        <FormLabel className="text-sm">Risk Per Trade</FormLabel>
+                        <span className="text-sm font-semibold text-primary">{values.riskPerTradePct}%</span>
+                      </div>
+                      <FormControl>
+                        <Slider min={0.5} max={5} step={0.25} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-risk-per-trade" />
+                      </FormControl>
+                      <FormDescription className="text-xs">% of current balance risked per trade (position sizing)</FormDescription>
                     </FormItem>
                   )} />
                 </CardContent>

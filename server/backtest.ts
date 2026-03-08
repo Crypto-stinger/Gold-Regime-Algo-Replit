@@ -52,6 +52,7 @@ export function runBacktest(
     side: "buy" | "sell";
     entry: number;
     stop: number;
+    originalStop: number;
     target: number;
     regime: "range" | "trend";
     entryReason: string;
@@ -64,6 +65,8 @@ export function runBacktest(
     bodySize: number;
     wickToBodyRatio: number;
     signalType: string;
+    lotSize: number;
+    trailedToBreakeven: boolean;
   } | null = null;
 
   const trades: Trade[] = [];
@@ -104,6 +107,22 @@ export function runBacktest(
     const dayKey = ts.substring(0, 10);
 
     if (openTrade) {
+      if (config.trailingStopEnabled && !openTrade.trailedToBreakeven) {
+        const riskDistance = Math.abs(openTrade.entry - openTrade.originalStop);
+        const triggerDistance = riskDistance * config.trailingStopTriggerR;
+        if (openTrade.side === "buy") {
+          if (row.high >= openTrade.entry + triggerDistance) {
+            openTrade.stop = openTrade.entry;
+            openTrade.trailedToBreakeven = true;
+          }
+        } else {
+          if (row.low <= openTrade.entry - triggerDistance) {
+            openTrade.stop = openTrade.entry;
+            openTrade.trailedToBreakeven = true;
+          }
+        }
+      }
+
       let exitPrice: number | null = null;
       let reason: "stop" | "target" | null = null;
 
@@ -126,11 +145,11 @@ export function runBacktest(
       }
 
       if (exitPrice !== null && reason !== null) {
-        let pnl = (exitPrice - openTrade.entry) * config.lotSize;
+        let pnl = (exitPrice - openTrade.entry) * openTrade.lotSize;
         if (openTrade.side === "sell") pnl *= -1;
         balance += pnl;
 
-        const riskDollars = Math.abs(openTrade.entry - openTrade.stop) * config.lotSize;
+        const riskDollars = Math.abs(openTrade.entry - openTrade.originalStop) * openTrade.lotSize;
         const resultR = riskDollars > 0 ? pnl / riskDollars : 0;
 
         trades.push({
@@ -269,6 +288,9 @@ export function runBacktest(
     const stopDistance = row.atr_h1 * config.atrStopMultiplier;
     if (stopDistance <= 0) continue;
 
+    const riskDollarsPerTrade = balance * (config.riskPerTradePct / 100);
+    const tradeLotSize = stopDistance > 0 ? Math.max(0.01, +(riskDollarsPerTrade / stopDistance).toFixed(2)) : config.lotSize;
+
     if (midpointBlock(row.close, rangeHigh, rangeLow, config.midpointBandPct)) {
       diagnostics.blockedByMidpointBand++;
       continue;
@@ -301,6 +323,7 @@ export function runBacktest(
             side: "sell",
             entry,
             stop,
+            originalStop: stop,
             target,
             regime: "range",
             entryReason: "range_resistance_rejection",
@@ -313,6 +336,8 @@ export function runBacktest(
             bodySize: +body.toFixed(2),
             wickToBodyRatio: body > 0 ? +(upperWick / body).toFixed(2) : 0,
             signalType: "range_sell",
+            lotSize: tradeLotSize,
+            trailedToBreakeven: false,
           };
           diagnostics.acceptedSellTrades++;
           dailyTradeCounter[dayKey] = (dailyTradeCounter[dayKey] ?? 0) + 1;
@@ -337,6 +362,7 @@ export function runBacktest(
             side: "buy",
             entry,
             stop,
+            originalStop: stop,
             target,
             regime: "range",
             entryReason: "range_support_rejection",
@@ -349,6 +375,8 @@ export function runBacktest(
             bodySize: +body.toFixed(2),
             wickToBodyRatio: body > 0 ? +(lowerWick / body).toFixed(2) : 0,
             signalType: "range_buy",
+            lotSize: tradeLotSize,
+            trailedToBreakeven: false,
           };
           diagnostics.acceptedBuyTrades++;
           dailyTradeCounter[dayKey] = (dailyTradeCounter[dayKey] ?? 0) + 1;
@@ -378,6 +406,7 @@ export function runBacktest(
             side: "buy",
             entry,
             stop,
+            originalStop: stop,
             target,
             regime: "trend",
             entryReason: "trend_breakout_acceptance_long",
@@ -390,6 +419,8 @@ export function runBacktest(
             bodySize: +body.toFixed(2),
             wickToBodyRatio: body > 0 ? +(lowerWick / body).toFixed(2) : 0,
             signalType: "trend_long",
+            lotSize: tradeLotSize,
+            trailedToBreakeven: false,
           };
           diagnostics.acceptedBuyTrades++;
           dailyTradeCounter[dayKey] = (dailyTradeCounter[dayKey] ?? 0) + 1;
@@ -412,6 +443,7 @@ export function runBacktest(
             side: "sell",
             entry,
             stop,
+            originalStop: stop,
             target,
             regime: "trend",
             entryReason: "trend_breakout_acceptance_short",
@@ -424,6 +456,8 @@ export function runBacktest(
             bodySize: +body.toFixed(2),
             wickToBodyRatio: body > 0 ? +(upperWick / body).toFixed(2) : 0,
             signalType: "trend_short",
+            lotSize: tradeLotSize,
+            trailedToBreakeven: false,
           };
           diagnostics.acceptedSellTrades++;
           dailyTradeCounter[dayKey] = (dailyTradeCounter[dayKey] ?? 0) + 1;

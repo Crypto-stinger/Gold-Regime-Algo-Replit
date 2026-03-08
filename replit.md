@@ -93,9 +93,9 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 | `AI_INTEGRATIONS_OPENAI_API_KEY` | OpenAI (Replit AI Integrations) | Powers the AI Strategy Advisor |
 | `AI_INTEGRATIONS_OPENAI_BASE_URL` | OpenAI (Replit AI Integrations) | OpenAI API base URL |
 
-## V3 Backtest Engine (Optimized)
+## V3.2 Backtest Engine (Optimized + Position Sizing)
 
-**Optimized defaults**: rewardRatio=3.5, rangeWidthBars=8, midpointBandPct=0.10, atrStopMultiplier=2.0, compressionThreshold=0.022, expansionThreshold=1.2, retestBuffer=12.0, wickRatio=0.6, maxTradesPerDay=2
+**Optimized defaults**: rewardRatio=3.5, rangeWidthBars=8, midpointBandPct=0.10, atrStopMultiplier=2.0, compressionThreshold=0.022, expansionThreshold=1.2, retestBuffer=12.0, wickRatio=0.6, maxTradesPerDay=2, riskPerTradePct=2.0, trailingStopEnabled=false, trailingStopTriggerR=1.0
 
 1. Takes H1, H4, Daily candle data (real CSV or synthetic)
 2. Enriches H1 bars with: H1 ATR, H4 ATR, H4 BB Width, Daily EMA, Daily Close
@@ -106,11 +106,13 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 7. Range entries: rejection candle at H4 support/resistance with wick/body ratio validation
 8. Trend entries: price outside prior range with ATR expansion + acceptance (bar holds beyond level)
 9. ATR×multiplier stop loss, SL×rewardRatio take profit
-10. Max 2 trades/day, 1 position at a time
-11. Tracks balance, equity curve, drawdown, regime counts, monthly returns
-12. **Diagnostics** — blockedBySession/News/Gap/Midpoint/RetestDistance/WickRatio/Compression/Expansion/MaxTradesPerDay + buy/sell candidates + accepted counts (all 13 counters)
-13. **Enhanced trade records** — atrAtEntry, rangeHigh/Low/Mid, wickSize, bodySize, wickToBodyRatio, signalType
-14. **Persistent storage** — all backtests saved to PostgreSQL for AI learning across sessions
+10. **Position sizing**: Risk% of current balance per trade → lot size = (balance × riskPct) / stopDistance (compounds gains)
+11. **Trailing stop to breakeven**: Optional — when unrealized profit reaches triggerR × risk distance, stop moves to entry price
+12. Max 2 trades/day, 1 position at a time
+13. Tracks balance, equity curve, drawdown, regime counts, monthly returns
+14. **Diagnostics** — blockedBySession/News/Gap/Midpoint/RetestDistance/WickRatio/Compression/Expansion/MaxTradesPerDay + buy/sell candidates + accepted counts (all 13 counters)
+15. **Enhanced trade records** — atrAtEntry, rangeHigh/Low/Mid, wickSize, bodySize, wickToBodyRatio, signalType
+16. **Persistent storage** — all backtests saved to PostgreSQL for AI learning across sessions
 
 ## Design
 
