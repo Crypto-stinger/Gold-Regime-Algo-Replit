@@ -1,44 +1,59 @@
 import { z } from "zod";
 
+export type RegimeState = "range" | "trend" | "no_trade";
+
 export const backtestConfigSchema = z.object({
   startingBalance: z.number().min(100).max(1000000).default(1500),
-  rewardRatio: z.number().min(1).max(20).default(4),
+  lotSize: z.number().min(0.01).max(100).default(1),
   atrPeriod: z.number().min(5).max(50).default(14),
-  atrMultiplier: z.number().min(0.5).max(5).default(1.5),
-  regimeThreshold: z.number().min(1.05).max(2).default(1.2),
-  riskPercent: z.number().min(0.1).max(10).default(1),
-  fromDate: z.string().default("2023-01-01"),
-  toDate: z.string().default("2024-12-31"),
+  atrStopMultiplier: z.number().min(0.5).max(5).default(2.0),
+  rewardRatio: z.number().min(1).max(20).default(4.0),
+  compressionThreshold: z.number().min(0.001).max(0.1).default(0.012),
+  expansionThreshold: z.number().min(1.01).max(3).default(1.2),
+  rangeWidthBars: z.number().min(5).max(50).default(12),
+  midpointBandPct: z.number().min(0.01).max(0.5).default(0.15),
+  retestBuffer: z.number().min(0.1).max(20).default(2.0),
+  wickRatio: z.number().min(0.5).max(5).default(1.2),
+  sessionMode: z.enum(["London+NewYork", "London", "NewYork", "All"]).default("London+NewYork"),
+  maxTradesPerDay: z.number().min(1).max(10).default(1),
+  newsBeforeMin: z.number().min(0).max(240).default(60),
+  newsAfterMin: z.number().min(0).max(240).default(60),
 });
 
 export type BacktestConfig = z.infer<typeof backtestConfigSchema>;
 
 export type Candle = {
-  time: string;
+  timestamp: string;
   open: number;
   high: number;
   low: number;
   close: number;
-  atr?: number;
-  regime?: "trend" | "range" | "neutral";
+  volume?: number;
+};
+
+export type EnrichedCandle = Candle & {
+  atr_h1: number;
+  atr_h4: number;
+  ema_daily: number;
+  daily_close: number;
+  bb_width_h4: number;
 };
 
 export type Trade = {
   id: string;
   entryTime: string;
   exitTime: string;
-  direction: "long" | "short";
-  regime: "trend" | "range";
+  side: "buy" | "sell";
+  regime: RegimeState;
+  entryReason: string;
+  exitReason: "stop" | "target";
   entryPrice: number;
   exitPrice: number;
   stopLoss: number;
   takeProfit: number;
-  riskAmount: number;
   pnl: number;
-  pnlPercent: number;
-  result: "win" | "loss";
+  resultR: number;
   balance: number;
-  holdingHours: number;
 };
 
 export type EquityPoint = {
@@ -46,7 +61,7 @@ export type EquityPoint = {
   balance: number;
   drawdown: number;
   drawdownPct: number;
-  tradeCount: number;
+  tradeIndex: number;
 };
 
 export type BacktestStats = {
@@ -54,23 +69,25 @@ export type BacktestStats = {
   wins: number;
   losses: number;
   winRate: number;
-  totalPnl: number;
-  totalPnlPercent: number;
+  netPnl: number;
+  returnPct: number;
   profitFactor: number;
   maxDrawdown: number;
-  maxDrawdownPercent: number;
-  sharpeRatio: number;
-  finalBalance: number;
-  avgWin: number;
-  avgLoss: number;
-  bestTrade: number;
-  worstTrade: number;
-  avgHoldingHours: number;
-  trendTrades: number;
+  maxDrawdownPct: number;
+  avgR: number;
   rangeTrades: number;
-  trendWinRate: number;
+  trendTrades: number;
+  noTradeBarCount: number;
+  rangeWins: number;
+  rangeLosses: number;
+  trendWins: number;
+  trendLosses: number;
+  rangePnl: number;
+  trendPnl: number;
   rangeWinRate: number;
-  expectancy: number;
+  trendWinRate: number;
+  finalBalance: number;
+  avgHoldingBars: number;
   consecutiveWins: number;
   consecutiveLosses: number;
 };
@@ -81,7 +98,15 @@ export type BacktestResult = {
   trades: Trade[];
   stats: BacktestStats;
   equityCurve: EquityPoint[];
-  regimeDistribution: { trend: number; range: number; neutral: number };
+  regimeCounts: { range: number; trend: number; no_trade: number };
   monthlyReturns: { month: string; return: number; trades: number }[];
+  dataSource: "real" | "synthetic";
   createdAt: string;
+};
+
+export type UploadedData = {
+  h1: Candle[];
+  h4: Candle[];
+  daily: Candle[];
+  events?: { timestamp: string }[];
 };

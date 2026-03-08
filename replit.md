@@ -1,11 +1,17 @@
-# Gold Regime Lab — XAUUSD Backtest & Monitor
+# Gold Regime Lab v2 — XAUUSD Backtest & Monitor
 
 ## Overview
-A backtesting and monitoring application for the Gold Regime Playbook strategy, which trades XAUUSD (Spot Gold) using:
-- H4 timeframe for regime detection (Trend vs Range via ATR comparison)
+A backtesting and monitoring application for the Gold Regime Playbook v2 strategy, which trades XAUUSD (Spot Gold) using:
+- **3-state regime classifier**: Range / Trend / No-Trade
+- H4 timeframe for market structure and regime detection
 - H1 timeframe for trade execution
-- ATR-based stop losses
-- Configurable reward:risk ratio (default 4:1)
+- Midpoint no-trade band filter
+- Wick/body rejection validation for range entries
+- Trend acceptance confirmation for breakout entries
+- Session filter (London + New York hours)
+- Event blackout loader (suppress entries around news)
+- Real CSV data upload support (H1/H4/Daily) or synthetic data generation
+- ATR-based dynamic stop losses, configurable R:R (default 4:1)
 
 ## Architecture
 
@@ -19,34 +25,58 @@ A backtesting and monitoring application for the Gold Regime Playbook strategy, 
 
 | Route | Page | Description |
 |-------|------|-------------|
-| `/` | Dashboard | Shows latest backtest stats, equity curve, regime pie chart, recent trades |
-| `/backtest` | Run Backtest | Configure and run a XAUUSD simulation with sliders for all parameters |
-| `/trades` | Trade Log | Full filterable trade table, monthly P&L bar chart |
-| `/strategy` | Strategy Docs | Full strategy documentation with rules, tables, entry logic |
+| `/` | Dashboard | KPI cards (balance, return, win rate, PF, regime breakdown), equity curve, regime pie, monthly P&L, recent trades |
+| `/backtest` | Run Backtest | CSV upload or synthetic data, all V2 config sliders, session/news filters |
+| `/trades` | Trade Log | Full filterable trade table with regime/side/result filters, search, export |
+| `/strategy` | Strategy Docs | V2 strategy documentation: 3-state regime, midpoint filter, entry rules, management |
 
 ## Key Files
 
-- `shared/schema.ts` — All TypeScript types: BacktestConfig, Trade, BacktestResult, BacktestStats
-- `server/backtest.ts` — The backtest simulation engine (price generation, regime detection, strategy logic)
-- `server/routes.ts` — API endpoints: POST /api/backtest, GET /api/backtests, GET /api/backtest/:id, DELETE /api/backtest/:id
+### Shared
+- `shared/schema.ts` — All types: BacktestConfig, Trade (V2: side, resultR, entryReason, exitReason), BacktestResult, BacktestStats, RegimeState, Candle, EnrichedCandle, UploadedData
+
+### Server
+- `server/backtest.ts` — Main V2 backtest engine
+- `server/regime-engine.ts` — ATR, EMA, BB Width calculators, 3-state regime classifier
+- `server/filters.ts` — Session filter, event blackout, midpoint block, wick/body rejection validators
+- `server/synthetic-data.ts` — Synthetic H1 generator with regime switching, candle aggregation
+- `server/routes.ts` — API endpoints + export (CSV/JSON/TXT via server)
 - `server/storage.ts` — MemStorage implementation
+
+### Client
 - `client/src/App.tsx` — Root app with SidebarProvider and routing
 - `client/src/components/app-sidebar.tsx` — Navigation sidebar
+- `client/src/components/export-menu.tsx` — Export dropdown (CSV/JSON/TXT via window.open)
 - `client/src/components/theme-toggle.tsx` — Dark/light mode toggle
-- `client/src/pages/dashboard-page.tsx` — Main dashboard
-- `client/src/pages/backtest-page.tsx` — Backtest configuration form
-- `client/src/pages/trades-page.tsx` — Trade log with filters
-- `client/src/pages/strategy-page.tsx` — Strategy documentation
+- `client/src/lib/csv-parser.ts` — CSV file parser for real OHLC data upload
+- `client/src/pages/dashboard-page.tsx` — Main dashboard with V2 stats
+- `client/src/pages/backtest-page.tsx` — Backtest config form with CSV upload + all V2 sliders
+- `client/src/pages/trades-page.tsx` — Trade log with filters (regime, side, result, search)
+- `client/src/pages/strategy-page.tsx` — Strategy documentation v2
 
-## Backtest Engine
+## API Endpoints
 
-The simulation:
-1. Generates realistic H1 XAUUSD candles using GBM with regime-switching (trend/range/neutral)
-2. Builds H4 candles by grouping every 4 H1 candles
-3. Calculates ATR(14) on H4 and compares to 20-period rolling avg to classify regime
-4. On each H1 candle: checks current H4 regime, looks for breakout (trend) or mean-reversion (range) entries
-5. Uses ATR×multiplier for stop loss, SL×rewardRatio for take profit
-6. Tracks balance, equity curve, drawdown, monthly returns
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/api/backtest` | Run backtest, body: `{ config: BacktestConfig, data?: UploadedData }` |
+| GET | `/api/backtests` | List backtest summaries |
+| GET | `/api/backtest/:id` | Get full backtest result |
+| DELETE | `/api/backtest/:id` | Delete backtest |
+| GET | `/api/backtest/:id/export/csv` | Download trades as CSV |
+| GET | `/api/backtest/:id/export/json` | Download full result as JSON |
+| GET | `/api/backtest/:id/export/txt` | Download summary report as TXT |
+
+## V2 Backtest Engine
+
+1. Takes H1, H4, Daily candle data (real CSV or synthetic)
+2. Enriches H1 bars with: H1 ATR, H4 ATR, H4 BB Width, Daily EMA, Daily Close
+3. For each H1 bar: session filter → event blackout → regime classification
+4. Regime classifier uses: ATR expansion vs avg, BB compression, price vs H4 range, midpoint band
+5. Range entries: rejection candle at H4 support/resistance with wick/body ratio validation
+6. Trend entries: breakout + acceptance confirmation (close beyond level, retest holds)
+7. ATR×multiplier stop loss, SL×rewardRatio take profit
+8. Max 1 trade/day, 1 position at a time
+9. Tracks balance, equity curve, drawdown, regime counts, monthly returns
 
 ## Design
 

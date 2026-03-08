@@ -1,0 +1,66 @@
+import type { Candle } from "../shared/schema";
+
+export function inSession(timestamp: string, sessionMode: string): boolean {
+  const d = new Date(timestamp);
+  const hour = d.getUTCHours();
+
+  switch (sessionMode) {
+    case "London":
+      return hour >= 7 && hour < 16;
+    case "NewYork":
+      return hour >= 12 && hour < 21;
+    case "London+NewYork":
+      return hour >= 7 && hour < 21;
+    case "All":
+      return true;
+    default:
+      return hour >= 7 && hour < 21;
+  }
+}
+
+export function eventBlackout(
+  timestamp: string,
+  events: { timestamp: string }[] | undefined,
+  minutesBefore: number,
+  minutesAfter: number
+): boolean {
+  if (!events || events.length === 0) return false;
+
+  const t = new Date(timestamp).getTime();
+  for (const ev of events) {
+    const et = new Date(ev.timestamp).getTime();
+    const before = et - minutesBefore * 60 * 1000;
+    const after = et + minutesAfter * 60 * 1000;
+    if (t >= before && t <= after) return true;
+  }
+  return false;
+}
+
+export function midpointBlock(
+  price: number,
+  rangeHigh: number,
+  rangeLow: number,
+  midpointBandPct: number
+): boolean {
+  const rangeWidth = rangeHigh - rangeLow;
+  if (rangeWidth <= 0) return true;
+  const mid = (rangeHigh + rangeLow) / 2;
+  const band = rangeWidth * midpointBandPct;
+  return price >= mid - band && price <= mid + band;
+}
+
+export function isBearishRejection(candle: Candle, minRatio: number): boolean {
+  const body = Math.abs(candle.close - candle.open);
+  const upperWick = candle.high - Math.max(candle.open, candle.close);
+  if (body <= 0) return false;
+  if (upperWick / body < minRatio) return false;
+  return candle.close < candle.open;
+}
+
+export function isBullishRejection(candle: Candle, minRatio: number): boolean {
+  const body = Math.abs(candle.close - candle.open);
+  const lowerWick = Math.min(candle.open, candle.close) - candle.low;
+  if (body <= 0) return false;
+  if (lowerWick / body < minRatio) return false;
+  return candle.close > candle.open;
+}
