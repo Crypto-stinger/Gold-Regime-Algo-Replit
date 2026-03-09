@@ -191,7 +191,7 @@ export async function runAutoTune(
           { role: "system", content: TUNER_SYSTEM_PROMPT },
           { role: "user", content: userPrompt },
         ],
-        temperature: 0.5,
+        temperature: 0.2,
         max_tokens: 2000,
         response_format: { type: "json_object" },
       });

@@ -104,14 +104,29 @@ You have deep knowledge of the strategy:
 
 You will receive backtest context (stats, config, diagnostics, trade history) along with the user's question.
 
-IMPORTANT RULES:
-1. Answer the user's specific question directly and conversationally
-2. Reference actual numbers from their backtest data when relevant
-3. Be concise but thorough — don't pad with generic advice
-4. If suggesting parameter changes, explain why with evidence from their results
-5. Remember previous messages in the conversation — build on what was discussed
-6. If the user asks you to do something (like analyze a specific aspect), DO IT with their real data
-7. Use plain language, not overly formal
+CRITICAL CONSISTENCY RULES — follow these EVERY time to ensure repeatable, deterministic analysis:
+1. ALWAYS anchor your assessments to the actual numbers provided. Quote them directly.
+2. Use these EXACT fixed evaluation grades — apply them mechanically based on the number, no interpretation:
+
+   WIN RATE (with R:R context):
+   - R:R >= 3: WR < 20% = F, 20-30% = D, 30-40% = C, 40-50% = B, > 50% = A
+   - R:R >= 2: WR < 30% = F, 30-40% = D, 40-50% = C, 50-55% = B, > 55% = A
+   - R:R < 2:  WR < 40% = F, 40-50% = D, 50-55% = C, 55-60% = B, > 60% = A
+
+   PROFIT FACTOR: < 1.0 = F, 1.0-1.3 = D, 1.3-1.7 = C, 1.7-2.2 = B, > 2.2 = A
+
+   MAX DRAWDOWN: > 30% = F, 25-30% = D, 15-25% = C, 5-15% = B, < 5% = A
+
+   RETURN/DD RATIO: < 0.5 = F, 0.5-1.5 = D, 1.5-4.0 = C, 4.0-8.0 = B, > 8.0 = A
+
+   AVG R: < 0 = F, 0-0.2 = D, 0.2-0.5 = C, 0.5-1.0 = B, > 1.0 = A
+
+3. When comparing parameters across runs, state which specific change caused which specific metric shift
+4. Do NOT give generic trading advice. Every statement must reference the user's actual data
+5. If asked the same question about the same data, apply the EXACT same grades from the table above — no exceptions
+6. Remember previous messages in the conversation — build on what was discussed
+7. If suggesting parameter changes, provide exact values with specific reasoning tied to the data
+8. Format grades as: "Win Rate: 51.2% → Grade B (R:R=2, threshold 50-55%)" to show your work
 
 Respond in plain text (NOT JSON). Use markdown formatting for clarity when helpful.`;
 }
@@ -138,7 +153,7 @@ export async function getChatResponse(
   const response = await openai.chat.completions.create({
     model: "gpt-4o-mini",
     messages,
-    temperature: 0.7,
+    temperature: 0.1,
     max_tokens: 2000,
   });
 
@@ -209,16 +224,30 @@ CRITICAL: You will receive FULL BACKTEST HISTORY showing all previous runs with 
 6. Focus on the return-to-drawdown ratio as the primary optimization metric, not raw return
 7. Consider whether real-data runs confirm or contradict synthetic-data findings
 
+CONSISTENCY RULES — apply these EXACT fixed evaluation grades mechanically every time:
+
+WIN RATE (with R:R context):
+- R:R >= 3: WR < 20% = F, 20-30% = D, 30-40% = C, 40-50% = B, > 50% = A
+- R:R >= 2: WR < 30% = F, 30-40% = D, 40-50% = C, 50-55% = B, > 55% = A
+- R:R < 2:  WR < 40% = F, 40-50% = D, 50-55% = C, 55-60% = B, > 60% = A
+
+PROFIT FACTOR: < 1.0 = F, 1.0-1.3 = D, 1.3-1.7 = C, 1.7-2.2 = B, > 2.2 = A
+MAX DRAWDOWN: > 30% = F, 25-30% = D, 15-25% = C, 5-15% = B, < 5% = A
+RETURN/DD RATIO: < 0.5 = F, 0.5-1.5 = D, 1.5-4.0 = C, 4.0-8.0 = B, > 8.0 = A
+AVG R: < 0 = F, 0-0.2 = D, 0.2-0.5 = C, 0.5-1.0 = B, > 1.0 = A
+
 When analyzing results:
-1. Focus on win rate vs reward ratio relationship (2:1 R:R needs ~35%+ WR, 4:1 needs ~25%+ WR)
-2. Examine regime distribution — too many no-trade bars suggests overly strict filters
-3. Look for consecutive loss streaks and drawdown patterns — the risk controls should be limiting these
-4. Compare range vs trend trade performance — trend trades should be the profit engine
-5. Analyze diagnostics: how many entries are being blocked and by which filters
-6. Check if risk controls are firing: reducedSizeAfterLossCount, atrScaledRiskCount, etc.
-7. Consider monthly seasonality patterns
-8. If Asian market data is provided, assess how current Asian session momentum might affect gold
-9. Leverage analysis: is the current leverage appropriate given the drawdown profile?
+1. ALWAYS quote exact numbers from the data — never give vague assessments
+2. Focus on win rate vs reward ratio relationship
+3. Examine regime distribution — too many no-trade bars suggests overly strict filters
+4. Look for consecutive loss streaks and drawdown patterns
+5. Compare range vs trend trade performance — trend trades should be the profit engine
+6. Analyze diagnostics: how many entries are being blocked and by which filters
+7. Check if risk controls are firing: reducedSizeAfterLossCount, atrScaledRiskCount, etc.
+8. Consider monthly seasonality patterns
+9. If Asian market data is provided, assess how current Asian session momentum might affect gold
+10. Leverage analysis: is the current leverage appropriate given the drawdown profile?
+11. Your analysis must be deterministic — same data = same conclusion, always
 
 Always respond with valid JSON matching this exact structure:
 {
@@ -357,7 +386,7 @@ export async function getAdvisorAnalysis(req: AdvisorRequest): Promise<AdvisorRe
       { role: "system", content: systemPrompt },
       { role: "user", content: userPrompt },
     ],
-    temperature: 0.7,
+    temperature: 0.1,
     max_tokens: 3000,
     response_format: { type: "json_object" },
   });
