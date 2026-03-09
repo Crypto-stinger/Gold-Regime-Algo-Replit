@@ -15,6 +15,8 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 - **Gap filter**: Detects large open-vs-previous-close gaps (relative to ATR), blocks entries for configurable cooldown bars
 - **Session Opening Range Bias**: Uses first H1 candle of active session as directional filter — only allows trades aligned with ORB direction
 - **Live market data fetching**: Twelve Data API (XAUUSD H1/H4/Daily + Asian indices) and Finnhub (earnings calendar)
+- **Persistent price database**: All fetched candles stored in PostgreSQL, auto-loaded on startup, accumulates over time
+- **AI Auto-Tuner**: Automated parameter optimization — AI runs multiple backtests iteratively, adjusting params to maximize Return/DD ratio
 - **Built-in economic event calendar**: Auto-generates NFP, CPI, FOMC, PPI, Retail Sales schedules for event blackout filter
 - **Asian market context**: Dashboard banner showing Nikkei 225, Hang Seng, China Large-Cap ETF data
 

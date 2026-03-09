@@ -16,7 +16,7 @@ const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
 });
 
-async function initPriceDataTable() {
+const priceTableReady = (async () => {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS price_data (
       id SERIAL PRIMARY KEY,
@@ -29,14 +29,11 @@ async function initPriceDataTable() {
       UNIQUE (timeframe, timestamp)
     )
   `);
-}
-
-initPriceDataTable().catch((err) =>
-  console.error("Failed to create price_data table:", err)
-);
+})().catch((err) => console.error("Failed to create price_data table:", err));
 
 export class DatabaseStorage implements IStorage {
   async upsertCandles(timeframe: string, candles: Candle[]): Promise<number> {
+    await priceTableReady;
     if (candles.length === 0) return 0;
     const batchSize = 500;
     let inserted = 0;
@@ -63,6 +60,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getCandles(timeframe: string): Promise<Candle[]> {
+    await priceTableReady;
     const { rows } = await pool.query(
       `SELECT timestamp, open, high, low, close FROM price_data
        WHERE timeframe = $1 ORDER BY timestamp ASC`,
@@ -78,6 +76,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getCandleCount(timeframe: string): Promise<number> {
+    await priceTableReady;
     const { rows } = await pool.query(
       `SELECT COUNT(*)::int AS count FROM price_data WHERE timeframe = $1`,
       [timeframe]
@@ -86,6 +85,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getCandleDateRange(timeframe: string): Promise<{ from: string; to: string } | null> {
+    await priceTableReady;
     const { rows } = await pool.query(
       `SELECT MIN(timestamp) AS min_ts, MAX(timestamp) AS max_ts FROM price_data WHERE timeframe = $1`,
       [timeframe]

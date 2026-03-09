@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -15,10 +15,11 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { parseCSV, readFileAsText } from "@/lib/csv-parser";
 import { backtestConfigSchema, type BacktestConfig, type BacktestResult, type Candle } from "@shared/schema";
+import { Progress } from "@/components/ui/progress";
 import {
   FlaskConical, Loader2, TrendingUp, Target, AlertCircle, Upload,
   FileCheck, CheckCircle2, Shield, RefreshCw, Globe, Newspaper, BarChart3,
-  Wifi, WifiOff, Database, CalendarDays
+  Wifi, WifiOff, Database, CalendarDays, HardDrive, Zap, Brain
 } from "lucide-react";
 
 type MarketStatus = {
@@ -28,6 +29,35 @@ type MarketStatus = {
     events: { count: number; lastFetched: string | null };
     asian: { indices: string[]; lastFetched: string | null };
   };
+};
+
+type DbPriceStatus = {
+  h1: { count: number; range: { from: string; to: string } | null };
+  h4: { count: number; range: { from: string; to: string } | null };
+  daily: { count: number; range: { from: string; to: string } | null };
+};
+
+type AutoTuneIteration = {
+  iteration: number;
+  config: BacktestConfig;
+  stats: {
+    totalTrades: number;
+    winRate: number;
+    returnPct: number;
+    maxDrawdownPct: number;
+    profitFactor: number;
+    returnDDRatio: number;
+  };
+  changes: string[];
+  backtestId: string;
+};
+
+type AutoTuneProgress = {
+  running: boolean;
+  currentIteration: number;
+  maxIterations: number;
+  iterations: AutoTuneIteration[];
+  status: string;
 };
 
 type DataMode = "auto" | "csv" | "synthetic";
@@ -41,10 +71,33 @@ export default function BacktestPage() {
   const [h1Data, setH1Data] = useState<Candle[] | null>(null);
   const [h4Data, setH4Data] = useState<Candle[] | null>(null);
   const [dailyData, setDailyData] = useState<Candle[] | null>(null);
+  const [autoTuneMaxIter, setAutoTuneMaxIter] = useState(10);
+  const [autoTuneTargetReturn, setAutoTuneTargetReturn] = useState(100);
+  const [autoTuneMaxDD, setAutoTuneMaxDD] = useState(25);
+  const [autoTunePolling, setAutoTunePolling] = useState(false);
 
   const { data: marketStatus, refetch: refetchStatus } = useQuery<MarketStatus>({
     queryKey: ["/api/market/status"],
   });
+
+  const { data: dbPriceStatus, refetch: refetchDbStatus } = useQuery<DbPriceStatus>({
+    queryKey: ["/api/market/db-status"],
+  });
+
+  const { data: autoTuneStatus } = useQuery<AutoTuneProgress>({
+    queryKey: ["/api/ai/auto-tune/status"],
+    refetchInterval: autoTunePolling ? 3000 : false,
+  });
+
+  useEffect(() => {
+    if (autoTuneStatus?.running && !autoTunePolling) {
+      setAutoTunePolling(true);
+    }
+    if (autoTunePolling && autoTuneStatus && !autoTuneStatus.running) {
+      setAutoTunePolling(false);
+      queryClient.invalidateQueries({ queryKey: ["/api/backtests"] });
+    }
+  }, [autoTunePolling, autoTuneStatus, queryClient]);
 
   const form = useForm<BacktestConfig>({
     resolver: zodResolver(backtestConfigSchema),
@@ -94,8 +147,9 @@ export default function BacktestPage() {
     },
     onSuccess: (data) => {
       refetchStatus();
+      refetchDbStatus();
       if (data.success) {
-        toast({ title: "Market data fetched", description: `XAUUSD: ${data.results?.xauusd?.h1 ?? 0} H1 bars, ${data.results?.events?.count ?? 0} events loaded` });
+        toast({ title: "Market data fetched & saved", description: `XAUUSD: ${data.results?.xauusd?.h1 ?? 0} H1 bars, ${data.results?.events?.count ?? 0} events loaded. Data persisted to database.` });
       } else {
         const errMsg = data.errors?.join("; ") ?? "Partial failure";
         toast({ title: "Partial data fetch", description: errMsg, variant: "destructive" });
@@ -103,6 +157,41 @@ export default function BacktestPage() {
     },
     onError: (err: Error) => {
       toast({ title: "Fetch failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const loadFromDbMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/market/load-from-db");
+      return res.json();
+    },
+    onSuccess: (data) => {
+      refetchStatus();
+      refetchDbStatus();
+      toast({ title: "Data loaded from database", description: `${data.h1} H1, ${data.h4} H4, ${data.daily} Daily candles loaded` });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Load from DB failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const autoTuneMutation = useMutation({
+    mutationFn: async () => {
+      const config = form.getValues();
+      const res = await apiRequest("POST", "/api/ai/auto-tune", {
+        config,
+        maxIterations: autoTuneMaxIter,
+        targetReturnPct: autoTuneTargetReturn,
+        maxAllowedDD: autoTuneMaxDD,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      setAutoTunePolling(true);
+      toast({ title: "Auto-Tune started", description: `Running up to ${autoTuneMaxIter} iterations...` });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Auto-Tune failed", description: err.message, variant: "destructive" });
     },
   });
 
@@ -302,23 +391,71 @@ export default function BacktestPage() {
                       </div>
                       <p className="text-xs text-muted-foreground">Fetch XAUUSD first, then wait ~1 min before fetching Asian markets (free tier rate limit: 8 calls/min).</p>
 
-                      {/* Data Status */}
+                      {/* Data Status — In Memory */}
                       {hasCachedData && (
                         <div className="grid grid-cols-3 gap-2 text-xs">
                           <div className="bg-muted/40 rounded-md p-2">
                             <div className="text-muted-foreground">H1 Candles</div>
-                            <div className="font-semibold text-sm">{marketStatus?.data.xauusd.h1.toLocaleString()}</div>
+                            <div className="font-semibold text-sm" data-testid="text-h1-count">{marketStatus?.data.xauusd.h1.toLocaleString()}</div>
                           </div>
                           <div className="bg-muted/40 rounded-md p-2">
                             <div className="text-muted-foreground">H4 Candles</div>
-                            <div className="font-semibold text-sm">{marketStatus?.data.xauusd.h4.toLocaleString()}</div>
+                            <div className="font-semibold text-sm" data-testid="text-h4-count">{marketStatus?.data.xauusd.h4.toLocaleString()}</div>
                           </div>
                           <div className="bg-muted/40 rounded-md p-2">
                             <div className="text-muted-foreground">Daily Candles</div>
-                            <div className="font-semibold text-sm">{marketStatus?.data.xauusd.daily.toLocaleString()}</div>
+                            <div className="font-semibold text-sm" data-testid="text-daily-count">{marketStatus?.data.xauusd.daily.toLocaleString()}</div>
                           </div>
                         </div>
                       )}
+
+                      {/* Price Database Status */}
+                      {(dbPriceStatus?.h1.count || dbPriceStatus?.h4.count || dbPriceStatus?.daily.count) ? (
+                        <div className="border rounded-md p-3 space-y-2">
+                          <div className="flex items-center gap-2 text-xs font-medium">
+                            <HardDrive className="w-3.5 h-3.5 text-primary" />
+                            Price Database
+                          </div>
+                          <div className="grid grid-cols-3 gap-2 text-xs">
+                            {(["h1", "h4", "daily"] as const).map((tf) => {
+                              const d = dbPriceStatus?.[tf];
+                              return (
+                                <div key={tf} className="bg-primary/5 rounded-md p-2" data-testid={`text-db-${tf}`}>
+                                  <div className="text-muted-foreground uppercase text-[10px]">{tf}</div>
+                                  <div className="font-semibold text-sm">{(d?.count ?? 0).toLocaleString()}</div>
+                                  {d?.range && (
+                                    <div className="text-[10px] text-muted-foreground mt-0.5">
+                                      {d.range.from.substring(0, 10)} → {d.range.to.substring(0, 10)}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                          {!hasCachedData && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="w-full"
+                              onClick={() => loadFromDbMutation.mutate()}
+                              disabled={loadFromDbMutation.isPending}
+                              data-testid="button-load-from-db"
+                            >
+                              {loadFromDbMutation.isPending ? (
+                                <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Loading...</>
+                              ) : (
+                                <><HardDrive className="w-4 h-4 mr-2" />Load from Database</>
+                              )}
+                            </Button>
+                          )}
+                        </div>
+                      ) : !hasCachedData ? (
+                        <div className="flex items-center gap-2 p-2 rounded-md bg-muted/30 text-xs text-muted-foreground">
+                          <HardDrive className="w-3.5 h-3.5" />
+                          No price data stored yet. Fetch data to start building your database.
+                        </div>
+                      ) : null}
 
                       {(marketStatus?.data.events.count ?? 0) > 0 && (
                         <div className="flex items-center gap-2 text-xs">
@@ -995,6 +1132,145 @@ export default function BacktestPage() {
                   </div>
                 </div>
               ))}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                <Brain className="w-4 h-4 text-primary" />
+                AI Auto-Tune
+              </CardTitle>
+              <CardDescription className="text-xs">Let AI optimize parameters automatically</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-muted-foreground">Max Iterations</span>
+                  <Input
+                    type="number"
+                    min={2}
+                    max={25}
+                    value={autoTuneMaxIter}
+                    onChange={(e) => setAutoTuneMaxIter(parseInt(e.target.value) || 10)}
+                    className="w-16 h-7 text-xs text-right"
+                    data-testid="input-autotune-iterations"
+                  />
+                </div>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-muted-foreground">Target Return %</span>
+                  <Input
+                    type="number"
+                    min={10}
+                    max={500}
+                    value={autoTuneTargetReturn}
+                    onChange={(e) => setAutoTuneTargetReturn(parseInt(e.target.value) || 100)}
+                    className="w-16 h-7 text-xs text-right"
+                    data-testid="input-autotune-target"
+                  />
+                </div>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-muted-foreground">Max Drawdown %</span>
+                  <Input
+                    type="number"
+                    min={5}
+                    max={50}
+                    value={autoTuneMaxDD}
+                    onChange={(e) => setAutoTuneMaxDD(parseInt(e.target.value) || 25)}
+                    className="w-16 h-7 text-xs text-right"
+                    data-testid="input-autotune-maxdd"
+                  />
+                </div>
+              </div>
+
+              <Button
+                type="button"
+                className="w-full"
+                onClick={() => autoTuneMutation.mutate()}
+                disabled={autoTuneMutation.isPending || autoTunePolling || !hasCachedData}
+                data-testid="button-autotune-start"
+              >
+                {autoTunePolling ? (
+                  <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Running...</>
+                ) : (
+                  <><Zap className="w-4 h-4 mr-2" />Start Auto-Tune</>
+                )}
+              </Button>
+
+              {!hasCachedData && (
+                <p className="text-[10px] text-muted-foreground">Fetch or load market data first</p>
+              )}
+
+              {autoTuneStatus && autoTuneStatus.iterations && autoTuneStatus.iterations.length > 0 && (
+                <div className="space-y-2 pt-2 border-t">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium">{autoTuneStatus.status}</span>
+                    {autoTuneStatus.running && (
+                      <Badge variant="outline" className="text-[10px]">
+                        {autoTuneStatus.currentIteration}/{autoTuneStatus.maxIterations}
+                      </Badge>
+                    )}
+                  </div>
+                  {autoTuneStatus.running && (
+                    <Progress
+                      value={(autoTuneStatus.currentIteration / autoTuneStatus.maxIterations) * 100}
+                      className="h-1.5"
+                      data-testid="progress-autotune"
+                    />
+                  )}
+                  <div className="max-h-48 overflow-y-auto space-y-1">
+                    {autoTuneStatus.iterations.map((iter) => {
+                      const isLast = iter.iteration === autoTuneStatus.iterations.length - 1;
+                      const bestRDR = Math.max(...autoTuneStatus.iterations.map(i => i.stats.returnDDRatio));
+                      const isBest = iter.stats.returnDDRatio === bestRDR;
+                      return (
+                        <div
+                          key={iter.iteration}
+                          className={`text-[10px] p-1.5 rounded ${isBest ? "bg-emerald-500/10 border border-emerald-500/30" : "bg-muted/30"}`}
+                          data-testid={`text-autotune-iter-${iter.iteration}`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-medium">
+                              #{iter.iteration} {isBest && "★"}
+                            </span>
+                            <span className="font-mono">
+                              {iter.stats.returnPct}% / {iter.stats.maxDrawdownPct}% DD
+                            </span>
+                          </div>
+                          <div className="text-muted-foreground">
+                            {iter.stats.totalTrades}t {iter.stats.winRate}%WR PF{iter.stats.profitFactor} R/DD:{iter.stats.returnDDRatio}
+                          </div>
+                          {iter.changes.length > 0 && iter.iteration > 0 && (
+                            <div className="text-muted-foreground mt-0.5 truncate" title={iter.changes.join("; ")}>
+                              {iter.changes[0]}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {!autoTuneStatus.running && autoTuneStatus.iterations.length > 1 && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="w-full"
+                      onClick={() => {
+                        const best = autoTuneStatus.iterations.reduce((a, b) =>
+                          a.stats.returnDDRatio > b.stats.returnDDRatio ? a : b
+                        );
+                        form.reset(best.config);
+                        toast({ title: "Best config applied", description: `Iteration #${best.iteration} — ${best.stats.returnPct}% return, ${best.stats.maxDrawdownPct}% DD` });
+                      }}
+                      data-testid="button-apply-best-config"
+                    >
+                      <Target className="w-4 h-4 mr-2" />
+                      Apply Best Config
+                    </Button>
+                  )}
+                </div>
+              )}
             </CardContent>
           </Card>
 

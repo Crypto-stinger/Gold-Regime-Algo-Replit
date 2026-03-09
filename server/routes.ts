@@ -3,8 +3,9 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { runBacktest } from "./backtest";
 import { backtestConfigSchema } from "../shared/schema";
-import { fetchXAUUSD, fetchEconomicEvents, fetchAsianMarkets, getCachedData, getDataStatus, hasApiKeys } from "./data-fetcher";
+import { fetchXAUUSD, fetchEconomicEvents, fetchAsianMarkets, getCachedData, getDataStatus, hasApiKeys, loadCachedDataFromDB, getDbPriceStatus } from "./data-fetcher";
 import { getAdvisorAnalysis, analyzeRequestSchema, chatRequestSchema, checkRateLimit } from "./ai-advisor";
+import { runAutoTune, getAutoTuneProgress } from "./auto-tuner";
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
 
@@ -77,6 +78,24 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
 
     res.json({ success: errors.length === 0, results, errors: errors.length > 0 ? errors : undefined });
+  });
+
+  app.get("/api/market/db-status", async (req, res) => {
+    try {
+      const dbStatus = await getDbPriceStatus();
+      res.json(dbStatus);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post("/api/market/load-from-db", async (req, res) => {
+    try {
+      const counts = await loadCachedDataFromDB();
+      res.json({ success: true, ...counts });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
   });
 
   app.get("/api/market/cached", async (req, res) => {
@@ -355,6 +374,54 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       console.error("AI Chat error:", err);
       res.status(500).json({ error: err.message || "AI chat failed" });
     }
+  });
+
+  // ─── Auto-Tune Endpoints ─────────────────────────────────────────
+  app.post("/api/ai/auto-tune", async (req, res) => {
+    try {
+      const progress = getAutoTuneProgress();
+      if (progress?.running) {
+        return res.status(409).json({ error: "Auto-tune already running", progress });
+      }
+
+      const { config: rawConfig } = req.body;
+      const maxIterations = Math.max(1, Math.min(25, parseInt(req.body.maxIterations) || 10));
+      const targetReturnPct = Math.max(10, Math.min(500, parseInt(req.body.targetReturnPct) || 100));
+      const maxAllowedDD = Math.max(5, Math.min(50, parseInt(req.body.maxAllowedDD) || 25));
+      const parsed = backtestConfigSchema.safeParse(rawConfig);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid config", details: parsed.error.flatten() });
+      }
+
+      const cached = getCachedData();
+      if (cached.h1.length === 0 || cached.h4.length === 0 || cached.daily.length === 0) {
+        return res.status(400).json({ error: "No market data cached. Fetch or load data first." });
+      }
+
+      const data = {
+        h1: cached.h1,
+        h4: cached.h4,
+        daily: cached.daily,
+        events: cached.events.map((e) => ({ timestamp: e.timestamp })),
+      };
+
+      res.json({ started: true, message: "Auto-tune started. Poll /api/ai/auto-tune/status for progress." });
+
+      runAutoTune(parsed.data, data, maxIterations, targetReturnPct, maxAllowedDD).catch((err) => {
+        console.error("Auto-tune error:", err);
+      });
+    } catch (err: any) {
+      console.error("Auto-tune start error:", err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/ai/auto-tune/status", async (req, res) => {
+    const progress = getAutoTuneProgress();
+    if (!progress) {
+      return res.json({ running: false, status: "No auto-tune session active." });
+    }
+    res.json(progress);
   });
 
   return httpServer;

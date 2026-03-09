@@ -1,4 +1,5 @@
 import type { Candle } from "../shared/schema";
+import { storage } from "./storage";
 
 const TWELVE_DATA_BASE = "https://api.twelvedata.com";
 
@@ -63,12 +64,32 @@ export async function fetchXAUUSD(apiKey: string): Promise<{ h1: Candle[]; h4: C
     fetchInterval("1day", 500),
   ]);
 
-  cachedH1 = h1;
-  cachedH4 = h4;
-  cachedDaily = daily;
-  lastXauFetch = new Date().toISOString();
+  try {
+    await Promise.all([
+      storage.upsertCandles("1h", h1),
+      storage.upsertCandles("4h", h4),
+      storage.upsertCandles("1day", daily),
+    ]);
+    console.log(`Saved to DB: ${h1.length} H1, ${h4.length} H4, ${daily.length} Daily candles`);
 
-  return { h1, h4, daily };
+    const [dbH1, dbH4, dbDaily] = await Promise.all([
+      storage.getCandles("1h"),
+      storage.getCandles("4h"),
+      storage.getCandles("1day"),
+    ]);
+
+    cachedH1 = dbH1.length > h1.length ? dbH1 : h1;
+    cachedH4 = dbH4.length > h4.length ? dbH4 : h4;
+    cachedDaily = dbDaily.length > daily.length ? dbDaily : daily;
+  } catch (err) {
+    console.error("Failed to persist/reload candles from DB:", err);
+    cachedH1 = h1;
+    cachedH4 = h4;
+    cachedDaily = daily;
+  }
+
+  lastXauFetch = new Date().toISOString();
+  return { h1: cachedH1, h4: cachedH4, daily: cachedDaily };
 }
 
 function generateRecurringEvents(fromDate: Date, toDate: Date): EconomicEvent[] {
@@ -264,6 +285,47 @@ export async function fetchAsianMarkets(apiKey: string): Promise<AsianMarketSnap
   cachedAsian = results;
   lastAsianFetch = new Date().toISOString();
   return results;
+}
+
+export async function loadCachedDataFromDB(): Promise<{ h1: number; h4: number; daily: number }> {
+  try {
+    const [dbH1, dbH4, dbDaily] = await Promise.all([
+      storage.getCandles("1h"),
+      storage.getCandles("4h"),
+      storage.getCandles("1day"),
+    ]);
+    if (dbH1.length > cachedH1.length) cachedH1 = dbH1;
+    if (dbH4.length > cachedH4.length) cachedH4 = dbH4;
+    if (dbDaily.length > cachedDaily.length) cachedDaily = dbDaily;
+    if (dbH1.length > 0 || dbH4.length > 0 || dbDaily.length > 0) {
+      lastXauFetch = lastXauFetch || "loaded from database";
+    }
+    console.log(`Loaded from DB: ${cachedH1.length} H1, ${cachedH4.length} H4, ${cachedDaily.length} Daily candles`);
+    return { h1: cachedH1.length, h4: cachedH4.length, daily: cachedDaily.length };
+  } catch (err) {
+    console.error("Failed to load candles from DB:", err);
+    return { h1: 0, h4: 0, daily: 0 };
+  }
+}
+
+export async function getDbPriceStatus(): Promise<{
+  h1: { count: number; range: { from: string; to: string } | null };
+  h4: { count: number; range: { from: string; to: string } | null };
+  daily: { count: number; range: { from: string; to: string } | null };
+}> {
+  const [h1Count, h4Count, dailyCount, h1Range, h4Range, dailyRange] = await Promise.all([
+    storage.getCandleCount("1h"),
+    storage.getCandleCount("4h"),
+    storage.getCandleCount("1day"),
+    storage.getCandleDateRange("1h"),
+    storage.getCandleDateRange("4h"),
+    storage.getCandleDateRange("1day"),
+  ]);
+  return {
+    h1: { count: h1Count, range: h1Range },
+    h4: { count: h4Count, range: h4Range },
+    daily: { count: dailyCount, range: dailyRange },
+  };
 }
 
 export function getCachedData() {
