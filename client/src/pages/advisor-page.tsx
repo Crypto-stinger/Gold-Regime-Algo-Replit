@@ -43,14 +43,21 @@ type AdvisorResponse = {
 };
 
 type ChatMessage = { role: "user" | "assistant"; content: string };
-type ChatResponse = { reply: string; history: ChatMessage[] };
+type BacktestAction = { type: string; params: Record<string, any>; result: string };
+type ChatResponse = { reply: string; actions: BacktestAction[]; history: ChatMessage[] };
+
+type DisplayMessage = {
+  role: "user" | "assistant" | "action";
+  content: string;
+  actions?: BacktestAction[];
+};
 
 export default function AdvisorPage() {
   const { toast } = useToast();
   const [, navigate] = useLocation();
   const [chatInput, setChatInput] = useState("");
   const [analysis, setAnalysis] = useState<AdvisorResponse | null>(null);
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [displayMessages, setDisplayMessages] = useState<DisplayMessage[]>([]);
   const [activeTab, setActiveTab] = useState<"chat" | "analysis">("chat");
   const chatEndRef = useRef<HTMLDivElement>(null);
 
@@ -70,14 +77,14 @@ export default function AdvisorPage() {
   });
 
   useEffect(() => {
-    if (chatHistoryData?.history && chatHistoryData.history.length > 0 && chatMessages.length === 0) {
-      setChatMessages(chatHistoryData.history);
+    if (chatHistoryData?.history && chatHistoryData.history.length > 0 && displayMessages.length === 0) {
+      setDisplayMessages(chatHistoryData.history.map(m => ({ role: m.role, content: m.content })));
     }
   }, [chatHistoryData]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [chatMessages]);
+  }, [displayMessages]);
 
   const fetchAllMutation = useMutation({
     mutationFn: async () => {
@@ -123,10 +130,22 @@ export default function AdvisorPage() {
       return res.json() as Promise<ChatResponse>;
     },
     onSuccess: (data) => {
-      setChatMessages(data.history);
+      setDisplayMessages(prev => {
+        const updated = [...prev];
+        if (data.actions && data.actions.length > 0) {
+          updated.push({
+            role: "action",
+            content: `Ran ${data.actions.length} backtest${data.actions.length > 1 ? 's' : ''}`,
+            actions: data.actions,
+          });
+        }
+        updated.push({ role: "assistant", content: data.reply });
+        return updated;
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/backtests"] });
     },
     onError: (err: Error, sentMessage: string) => {
-      setChatMessages(prev => prev.slice(0, -1));
+      setDisplayMessages(prev => prev.filter((m, i) => !(i === prev.length - 1 && m.role === "user" && m.content === sentMessage)));
       setChatInput(sentMessage);
       toast({ title: "Chat Failed", description: err.message, variant: "destructive" });
     },
@@ -138,7 +157,7 @@ export default function AdvisorPage() {
       return res.json();
     },
     onSuccess: () => {
-      setChatMessages([]);
+      setDisplayMessages([]);
       queryClient.invalidateQueries({ queryKey: ["/api/ai/chat/history"] });
       toast({ title: "Chat cleared", description: "Conversation history has been reset." });
     },
@@ -159,7 +178,7 @@ export default function AdvisorPage() {
       return;
     }
     const userMsg = chatInput.trim();
-    setChatMessages(prev => [...prev, { role: "user", content: userMsg }]);
+    setDisplayMessages(prev => [...prev, { role: "user", content: userMsg }]);
     setChatInput("");
     chatMutation.mutate(userMsg);
   };
@@ -313,13 +332,13 @@ export default function AdvisorPage() {
                   <div className="flex items-center gap-2">
                     <MessageSquare className="w-4 h-4 text-primary" />
                     <CardTitle className="text-base">Strategy Chat</CardTitle>
-                    {chatMessages.length > 0 && (
+                    {displayMessages.length > 0 && (
                       <Badge variant="outline" className="text-[10px]">
-                        {chatMessages.filter(m => m.role === "user").length} messages
+                        {displayMessages.filter(m => m.role === "user").length} messages
                       </Badge>
                     )}
                   </div>
-                  {chatMessages.length > 0 && (
+                  {displayMessages.length > 0 && (
                     <Button
                       variant="ghost"
                       size="sm"
@@ -336,55 +355,98 @@ export default function AdvisorPage() {
               </CardHeader>
               <CardContent className="flex-1 pt-0">
                 {/* Messages */}
-                <div className="max-h-[400px] overflow-y-auto space-y-3 mb-3" data-testid="chat-messages">
-                  {chatMessages.length === 0 && !isLoading && (
+                <div className="max-h-[500px] overflow-y-auto space-y-3 mb-3" data-testid="chat-messages">
+                  {displayMessages.length === 0 && !isLoading && (
                     <div className="text-center py-8 text-muted-foreground">
                       <Brain className="w-8 h-8 mx-auto mb-2 opacity-30" />
                       <p className="text-sm">
                         {hasCachedData
-                          ? "Ask the AI about your strategy — it remembers the conversation."
+                          ? "Ask the AI to analyze, optimize, or run backtests — it can execute them directly."
                           : "Load market data first to start chatting."}
                       </p>
+                      {hasCachedData && (
+                        <p className="text-xs mt-2 opacity-60">
+                          Try: "Optimize my strategy" or "Run a backtest with RR=3 and find the best settings"
+                        </p>
+                      )}
                     </div>
                   )}
-                  {chatMessages.map((msg, i) => (
-                    <div
-                      key={i}
-                      className={`flex gap-2 ${msg.role === "user" ? "justify-end" : "justify-start"}`}
-                      data-testid={`chat-message-${msg.role}-${i}`}
-                    >
-                      {msg.role === "assistant" && (
-                        <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center shrink-0 mt-1">
-                          <Brain className="w-3.5 h-3.5 text-primary" />
+                  {displayMessages.map((msg, i) => {
+                    if (msg.role === "action" && msg.actions) {
+                      return (
+                        <div key={i} className="flex justify-center" data-testid={`chat-action-${i}`}>
+                          <div className="w-full max-w-[90%] border border-amber-500/30 bg-amber-500/5 rounded-lg p-3 space-y-2">
+                            <div className="flex items-center gap-2 text-xs font-medium text-amber-600 dark:text-amber-400">
+                              <Settings2 className="w-3.5 h-3.5" />
+                              {msg.content}
+                            </div>
+                            {msg.actions.map((action, j) => {
+                              const isError = action.result.startsWith('ERROR:');
+                              if (isError) {
+                                return (
+                                  <div key={j} className="border border-red-500/30 rounded p-2 bg-red-500/5 text-xs font-mono" data-testid={`action-result-${j}`}>
+                                    <span className="text-red-600 dark:text-red-400">{action.result}</span>
+                                  </div>
+                                );
+                              }
+                              const lines = action.result.split('\n');
+                              const statsLine = lines.find(l => l.startsWith('Trades:')) || '';
+                              const pnlLine = lines.find(l => l.startsWith('P&L:')) || '';
+                              const ddLine = lines.find(l => l.startsWith('Drawdown:')) || '';
+                              const configLine = lines.find(l => l.startsWith('Config:')) || '';
+                              return (
+                                <div key={j} className="border rounded p-2 bg-background/50 text-xs font-mono space-y-0.5" data-testid={`action-result-${j}`}>
+                                  <div className="text-[10px] text-muted-foreground mb-1">Run {j + 1}: {configLine}</div>
+                                  <div>{statsLine}</div>
+                                  <div>{pnlLine}</div>
+                                  <div>{ddLine}</div>
+                                </div>
+                              );
+                            })}
+                          </div>
                         </div>
-                      )}
+                      );
+                    }
+                    return (
                       <div
-                        className={`rounded-lg px-3 py-2 max-w-[80%] text-sm leading-relaxed ${
-                          msg.role === "user"
-                            ? "bg-primary text-primary-foreground"
-                            : "bg-muted"
-                        }`}
+                        key={i}
+                        className={`flex gap-2 ${msg.role === "user" ? "justify-end" : "justify-start"}`}
+                        data-testid={`chat-message-${msg.role}-${i}`}
                       >
-                        {msg.role === "assistant" ? (
-                          <div className="whitespace-pre-wrap">{msg.content}</div>
-                        ) : (
-                          msg.content
+                        {msg.role === "assistant" && (
+                          <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center shrink-0 mt-1">
+                            <Brain className="w-3.5 h-3.5 text-primary" />
+                          </div>
+                        )}
+                        <div
+                          className={`rounded-lg px-3 py-2 max-w-[85%] text-sm leading-relaxed ${
+                            msg.role === "user"
+                              ? "bg-primary text-primary-foreground"
+                              : "bg-muted"
+                          }`}
+                        >
+                          {msg.role === "assistant" ? (
+                            <div className="whitespace-pre-wrap">{msg.content}</div>
+                          ) : (
+                            msg.content
+                          )}
+                        </div>
+                        {msg.role === "user" && (
+                          <div className="w-6 h-6 rounded-full bg-muted flex items-center justify-center shrink-0 mt-1">
+                            <User className="w-3.5 h-3.5" />
+                          </div>
                         )}
                       </div>
-                      {msg.role === "user" && (
-                        <div className="w-6 h-6 rounded-full bg-muted flex items-center justify-center shrink-0 mt-1">
-                          <User className="w-3.5 h-3.5" />
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                   {chatMutation.isPending && (
                     <div className="flex gap-2 justify-start">
                       <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center shrink-0 mt-1">
                         <Brain className="w-3.5 h-3.5 text-primary" />
                       </div>
-                      <div className="bg-muted rounded-lg px-3 py-2 text-sm">
+                      <div className="bg-muted rounded-lg px-3 py-2 text-sm flex items-center gap-2">
                         <Loader2 className="w-4 h-4 animate-spin" />
+                        <span className="text-xs text-muted-foreground">Running backtests and analyzing...</span>
                       </div>
                     </div>
                   )}
@@ -396,7 +458,7 @@ export default function AdvisorPage() {
                   <Textarea
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
-                    placeholder={hasCachedData ? "Ask about your strategy..." : "Load market data first"}
+                    placeholder={hasCachedData ? "Ask to optimize, run backtests, or analyze..." : "Load market data first"}
                     className="min-h-[44px] max-h-[100px] resize-none text-sm"
                     disabled={!hasCachedData}
                     onKeyDown={(e) => {
@@ -421,17 +483,16 @@ export default function AdvisorPage() {
                 {/* Quick questions */}
                 <div className="flex gap-2 mt-3 flex-wrap">
                   {[
-                    "Why is my win rate low?",
-                    "Should I adjust the R:R ratio?",
-                    "Analyze my losing streaks",
-                    "What params should I change next?",
+                    "Optimize my strategy — run backtests and find better settings",
+                    "Run a backtest with RR=3 and compare to current",
+                    "What's wrong with my strategy? Analyze the diagnostics",
+                    "Try to get Return/DD ratio above 10",
                   ].map((q) => (
                     <button
                       key={q}
                       onClick={() => {
                         if (!hasCachedData) return;
-                        setChatInput(q);
-                        setChatMessages(prev => [...prev, { role: "user", content: q }]);
+                        setDisplayMessages(prev => [...prev, { role: "user", content: q }]);
                         chatMutation.mutate(q);
                       }}
                       disabled={isLoading || !hasCachedData}

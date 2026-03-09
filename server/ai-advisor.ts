@@ -1,7 +1,11 @@
 import { openai } from "./replit_integrations/audio/client";
 import { z } from "zod";
 import type { BacktestResult, BacktestConfig, BacktestStats, Trade } from "../shared/schema";
+import { backtestConfigSchema } from "../shared/schema";
 import type { AsianMarketSnapshot, EconomicEvent } from "./data-fetcher";
+import { runBacktest } from "./backtest";
+import { getCachedData } from "./data-fetcher";
+import { storage } from "./storage";
 
 export type HistoricalRunSummary = {
   id: string;
@@ -63,14 +67,14 @@ export const analyzeRequestSchema = z.object({
 });
 
 export const chatRequestSchema = z.object({
-  message: z.string().min(1).max(1000),
+  message: z.string().min(1).max(2000),
   context: z.object({
     backtestId: z.string().optional(),
   }).optional(),
 });
 
 let lastCallTimestamp = 0;
-const MIN_INTERVAL_MS = 3000;
+const MIN_INTERVAL_MS = 2000;
 
 export function checkRateLimit(): boolean {
   const now = Date.now();
@@ -83,7 +87,7 @@ export function checkRateLimit(): boolean {
 
 type ChatMessage = { role: "user" | "assistant"; content: string };
 let chatHistory: ChatMessage[] = [];
-const MAX_CHAT_HISTORY = 20;
+const MAX_CHAT_HISTORY = 30;
 
 export function getChatHistory(): ChatMessage[] {
   return chatHistory;
@@ -93,55 +97,165 @@ export function clearChatHistory(): void {
   chatHistory = [];
 }
 
-function buildChatSystemPrompt(): string {
-  return `You are an expert quantitative trading advisor for XAUUSD (Gold). The user is working with a 3-state regime classifier (Range/Trend/No-Trade) backtester.
+const BACKTEST_TOOL_DEFINITION = {
+  type: "function" as const,
+  function: {
+    name: "run_backtest",
+    description: "Run a backtest with specified parameters. Use this to test parameter changes, compare configs, or iterate toward optimal settings. The backtest runs against real XAUUSD market data and returns full stats. You can call this multiple times to iterate.",
+    parameters: {
+      type: "object",
+      properties: {
+        rewardRatio: { type: "number", description: "Take profit / stop loss ratio (1-20)" },
+        atrStopMultiplier: { type: "number", description: "Stop loss = ATR × this (0.5-5)" },
+        compressionThreshold: { type: "number", description: "BB width for range detection (0.001-0.1)" },
+        expansionThreshold: { type: "number", description: "ATR ratio for trend detection (1.01-3)" },
+        rangeWidthBars: { type: "number", description: "H4 range lookback bars (5-50)" },
+        midpointBandPct: { type: "number", description: "No-trade zone width (0.01-0.5)" },
+        retestBuffer: { type: "number", description: "Acceptance retest tolerance (0.5-50)" },
+        wickRatio: { type: "number", description: "Rejection candle wick ratio (0.3-5)" },
+        sessionMode: { type: "string", enum: ["London+NewYork", "London", "NewYork", "All"] },
+        maxTradesPerDay: { type: "number", description: "Max trades per day (1-10)" },
+        riskPerTradePct: { type: "number", description: "% of balance risked per trade (0.1-10)" },
+        leverage: { type: "number", description: "Position size multiplier (1-200)" },
+        maxDrawdownPct: { type: "number", description: "Circuit breaker DD threshold (5-100)" },
+        maxDailyLossPct: { type: "number", description: "Daily loss cap % (0.5-20)" },
+        maxConsecutiveLosses: { type: "number", description: "Pause after N consecutive losses (1-20)" },
+        postLossCooldownBars: { type: "number", description: "Bars to sit out after consec loss limit (0-20)" },
+        reduceSizeAfterLoss: { type: "boolean", description: "Use reduced risk after a loss" },
+        reducedRiskPerTradePct: { type: "number", description: "Risk % used after a loss (0.1-10)" },
+        atrRiskScaleEnabled: { type: "boolean", description: "Reduce risk when ATR elevated" },
+        atrRiskScaleThreshold: { type: "number", description: "ATR/avgATR ratio trigger (1.01-5)" },
+        atrRiskScaleFactor: { type: "number", description: "Multiply risk by this when ATR elevated (0.1-1)" },
+        secondTradeRiskFactor: { type: "number", description: "Multiply risk on 2nd+ trade of day (0.1-1)" },
+        atrPeriod: { type: "number", description: "ATR calculation period (5-50)" },
+      },
+      required: [],
+    },
+  },
+};
 
-You have deep knowledge of the strategy:
+function executeBacktest(params: Record<string, any>): { success: boolean; result?: string; error?: string; backtestId?: string } {
+  try {
+    const cached = getCachedData();
+    if (cached.h1.length === 0) {
+      return { success: false, error: "No market data loaded. Cannot run backtest." };
+    }
+
+    const defaults = backtestConfigSchema.parse({});
+    const config: any = { ...defaults };
+    for (const [key, value] of Object.entries(params)) {
+      if (key in config) {
+        config[key] = value;
+      }
+    }
+
+    const parsed = backtestConfigSchema.safeParse(config);
+    if (!parsed.success) {
+      return { success: false, error: `Invalid config: ${parsed.error.flatten().fieldErrors}` };
+    }
+
+    const result = runBacktest(parsed.data, {
+      h1: cached.h1,
+      h4: cached.h4,
+      daily: cached.daily,
+      events: cached.events.map(e => ({ timestamp: e.timestamp })),
+    });
+
+    storage.saveBacktestResult(result).catch(err => console.error("Failed to save backtest:", err));
+
+    const s = result.stats;
+    const rdr = s.maxDrawdownPct > 0 ? (s.returnPct / s.maxDrawdownPct).toFixed(2) : (s.returnPct > 0 ? "999" : "0");
+    const d = result.diagnostics;
+
+    const summary = [
+      `BACKTEST RESULTS (ID: ${result.id})`,
+      `Config: RR=${parsed.data.rewardRatio}, risk=${parsed.data.riskPerTradePct}%, lev=${parsed.data.leverage}x, ATR stop=${parsed.data.atrStopMultiplier}, expansion=${parsed.data.expansionThreshold}`,
+      `Risk controls: maxDD=${parsed.data.maxDrawdownPct}%, dailyLoss=${parsed.data.maxDailyLossPct}%, consecLimit=${parsed.data.maxConsecutiveLosses}, cooldown=${parsed.data.postLossCooldownBars}, reduceAfterLoss=${parsed.data.reduceSizeAfterLoss}`,
+      ``,
+      `Trades: ${s.totalTrades} total | ${s.wins}W / ${s.losses}L | Win Rate: ${s.winRate}%`,
+      `P&L: $${s.netPnl.toFixed(2)} | Return: ${s.returnPct}% | Profit Factor: ${s.profitFactor}`,
+      `Drawdown: $${s.maxDrawdown.toFixed(2)} (${s.maxDrawdownPct}%) | Return/DD Ratio: ${rdr}`,
+      `Avg R: ${s.avgR} | Consecutive: ${s.consecutiveWins}W / ${s.consecutiveLosses}L | Avg Hold: ${s.avgHoldingBars} bars`,
+      `Range: ${s.rangeTrades}t, ${s.rangeWinRate}%WR, $${s.rangePnl.toFixed(2)} | Trend: ${s.trendTrades}t, ${s.trendWinRate}%WR, $${s.trendPnl.toFixed(2)}`,
+      ``,
+      `Diagnostics: session=${d?.blockedBySession ?? 0}, news=${d?.blockedByNews ?? 0}, gap=${d?.blockedByGap ?? 0}, midpoint=${d?.blockedByMidpointBand ?? 0}`,
+      `  retest=${d?.blockedByRetestDistance ?? 0}, wick=${d?.blockedByWickRatio ?? 0}, compression=${d?.blockedByCompression ?? 0}, expansion=${d?.blockedByExpansion ?? 0}`,
+      `  maxTrades=${d?.blockedByMaxTradesPerDay ?? 0}, maxDD=${d?.blockedByMaxDrawdown ?? 0}, dailyLoss=${d?.blockedByDailyLossLimit ?? 0}, consecLimit=${d?.blockedByConsecutiveLossLimit ?? 0}`,
+      `  reducedSize=${d?.reducedSizeAfterLossCount ?? 0}, atrScaled=${d?.atrScaledRiskCount ?? 0}, 2ndTradeReduced=${d?.secondTradeReducedRiskCount ?? 0}`,
+      `  buyCandidates=${d?.buyCandidates ?? 0}, sellCandidates=${d?.sellCandidates ?? 0}, acceptedBuys=${d?.acceptedBuyTrades ?? 0}, acceptedSells=${d?.acceptedSellTrades ?? 0}`,
+    ];
+
+    if (result.monthlyReturns && result.monthlyReturns.length > 0) {
+      summary.push(``);
+      summary.push(`Monthly: ${result.monthlyReturns.map(m => `${m.month}: ${m.return >= 0 ? '+' : ''}${m.return.toFixed(1)}%`).join(', ')}`);
+    }
+
+    return { success: true, result: summary.join('\n'), backtestId: result.id };
+  } catch (err: any) {
+    return { success: false, error: err.message };
+  }
+}
+
+function buildChatSystemPrompt(): string {
+  return `You are an expert quantitative trading advisor and optimizer for XAUUSD (Gold). You have FULL CONTROL over a 3-state regime classifier backtester.
+
+YOU CAN AND SHOULD:
+- Run backtests by calling the run_backtest tool with any parameter combination
+- Analyze results, identify weaknesses, tweak parameters, and run again
+- Iterate multiple times in a single conversation turn to find optimal settings
+- Test hypotheses by running controlled experiments (change one thing at a time)
+- Push for maximum Return/DD ratio while keeping drawdown under control
+
+STRATEGY OVERVIEW:
 - ATR-based stop losses, configurable R:R ratio, risk-based position sizing
 - Range trading at H4 support/resistance, Trend trading on breakout acceptance
 - 10 risk management controls (drawdown circuit breaker, daily loss cap, consecutive loss pause, etc.)
 - 19 diagnostics counters tracking filter activity
+- lotSize is auto-calculated from riskPerTradePct — do NOT set lotSize directly
 
-You will receive backtest context (stats, config, diagnostics, trade history) along with the user's question.
+KEY PARAMETERS (with ranges):
+Entry/Structure: rewardRatio(1-20), atrStopMultiplier(0.5-5), compressionThreshold(0.001-0.1), expansionThreshold(1.01-3), rangeWidthBars(5-50), midpointBandPct(0.01-0.5), retestBuffer(0.5-50), wickRatio(0.3-5), sessionMode, maxTradesPerDay(1-10)
+Risk: riskPerTradePct(0.1-10), leverage(1-200), maxDrawdownPct(5-100), maxDailyLossPct(0.5-20), maxConsecutiveLosses(1-20), postLossCooldownBars(0-20), reduceSizeAfterLoss(bool), reducedRiskPerTradePct(0.1-10), atrRiskScaleEnabled(bool), atrRiskScaleThreshold(1.01-5), atrRiskScaleFactor(0.1-1), secondTradeRiskFactor(0.1-1)
 
-CRITICAL CONSISTENCY RULES — follow these EVERY time to ensure repeatable, deterministic analysis:
-1. ALWAYS anchor your assessments to the actual numbers provided. Quote them directly.
-2. Use these EXACT fixed evaluation grades — apply them mechanically based on the number, no interpretation:
+OPTIMIZATION APPROACH:
+1. When asked to optimize, start by running a baseline with current/default params
+2. Analyze what's working and what isn't — look at diagnostics to find bottlenecks
+3. Change 1-3 parameters at a time (controlled experimentation)
+4. Run the backtest and compare. If it improved, push further in that direction. If it worsened, revert and try something else.
+5. You can run up to 8 iterations per conversation turn
+6. Primary metric: Return/DD ratio. Secondary: absolute return, win rate, profit factor
+7. Target: maximize return while keeping drawdown under 25%
 
-   WIN RATE (with R:R context):
-   - R:R >= 3: WR < 20% = F, 20-30% = D, 30-40% = C, 40-50% = B, > 50% = A
-   - R:R >= 2: WR < 30% = F, 30-40% = D, 40-50% = C, 50-55% = B, > 55% = A
-   - R:R < 2:  WR < 40% = F, 40-50% = D, 50-55% = C, 55-60% = B, > 60% = A
+EVALUATION GRADES (apply mechanically):
+WIN RATE (R:R context): R:R>=3: <20%=F, 20-30%=D, 30-40%=C, 40-50%=B, >50%=A | R:R>=2: <30%=F, 30-40%=D, 40-50%=C, 50-55%=B, >55%=A
+PROFIT FACTOR: <1.0=F, 1.0-1.3=D, 1.3-1.7=C, 1.7-2.2=B, >2.2=A
+MAX DRAWDOWN: >30%=F, 25-30%=D, 15-25%=C, 5-15%=B, <5%=A
+RETURN/DD: <0.5=F, 0.5-1.5=D, 1.5-4.0=C, 4.0-8.0=B, >8.0=A
 
-   PROFIT FACTOR: < 1.0 = F, 1.0-1.3 = D, 1.3-1.7 = C, 1.7-2.2 = B, > 2.2 = A
+RULES:
+1. ALWAYS quote exact numbers from backtest results
+2. When the user asks you to optimize/tune/find settings, DO IT — run backtests, don't just suggest
+3. Explain what you changed and why after each run
+4. If the user asks a question, answer it directly with data
+5. Be concise in explanations between runs, detailed in final summaries
+6. Remember conversation history — build on previous findings
 
-   MAX DRAWDOWN: > 30% = F, 25-30% = D, 15-25% = C, 5-15% = B, < 5% = A
-
-   RETURN/DD RATIO: < 0.5 = F, 0.5-1.5 = D, 1.5-4.0 = C, 4.0-8.0 = B, > 8.0 = A
-
-   AVG R: < 0 = F, 0-0.2 = D, 0.2-0.5 = C, 0.5-1.0 = B, > 1.0 = A
-
-3. When comparing parameters across runs, state which specific change caused which specific metric shift
-4. Do NOT give generic trading advice. Every statement must reference the user's actual data
-5. If asked the same question about the same data, apply the EXACT same grades from the table above — no exceptions
-6. Remember previous messages in the conversation — build on what was discussed
-7. If suggesting parameter changes, provide exact values with specific reasoning tied to the data
-8. Format grades as: "Win Rate: 51.2% → Grade B (R:R=2, threshold 50-55%)" to show your work
-
-Respond in plain text (NOT JSON). Use markdown formatting for clarity when helpful.`;
+Respond in plain text with markdown formatting. Between backtest runs, briefly explain what you're changing and why. After your final run, give a comprehensive summary.`;
 }
+
+const MAX_TOOL_ITERATIONS = 8;
 
 export async function getChatResponse(
   message: string,
   contextData: string
-): Promise<string> {
-  const messages: Array<{role: "system" | "user" | "assistant"; content: string}> = [
+): Promise<{ reply: string; actions: Array<{ type: string; params: Record<string, any>; result: string }> }> {
+  const messages: Array<any> = [
     { role: "system", content: buildChatSystemPrompt() },
   ];
 
   if (contextData) {
-    messages.push({ role: "user", content: `[CONTEXT — current backtest data, do not respond to this directly]\n${contextData}` });
-    messages.push({ role: "assistant", content: "Understood. I have the backtest context loaded. What would you like to know?" });
+    messages.push({ role: "user", content: `[CONTEXT — current backtest data and history]\n${contextData}` });
+    messages.push({ role: "assistant", content: "I have the backtest context loaded. I can run backtests, analyze results, and optimize parameters. What would you like me to do?" });
   }
 
   for (const msg of chatHistory) {
@@ -150,26 +264,79 @@ export async function getChatResponse(
 
   messages.push({ role: "user", content: message });
 
-  const response = await openai.chat.completions.create({
-    model: "gpt-4o-mini",
-    messages,
-    temperature: 0.1,
-    max_tokens: 2000,
-  });
+  const actions: Array<{ type: string; params: Record<string, any>; result: string }> = [];
+  let finalReply = "";
 
-  const reply = response.choices[0]?.message?.content;
-  if (!reply) {
-    throw new Error("No response from AI advisor");
+  for (let iteration = 0; iteration < MAX_TOOL_ITERATIONS + 1; iteration++) {
+    const response = await openai.chat.completions.create({
+      model: "gpt-4o-mini",
+      messages,
+      temperature: 0.15,
+      max_tokens: 3000,
+      tools: [BACKTEST_TOOL_DEFINITION],
+      tool_choice: iteration >= MAX_TOOL_ITERATIONS ? "none" : "auto",
+    });
+
+    const choice = response.choices[0];
+
+    if (choice.finish_reason === "tool_calls" || (choice.message.tool_calls && choice.message.tool_calls.length > 0)) {
+      messages.push(choice.message);
+
+      for (const toolCall of choice.message.tool_calls || []) {
+        if (toolCall.function.name === "run_backtest") {
+          let params: Record<string, any> = {};
+          try {
+            params = JSON.parse(toolCall.function.arguments);
+          } catch {
+            params = {};
+          }
+
+          console.log(`[AI Chat] Running backtest with params:`, JSON.stringify(params));
+          const toolResult = executeBacktest(params);
+
+          const resultText = toolResult.success
+            ? toolResult.result!
+            : `ERROR: ${toolResult.error}`;
+
+          actions.push({ type: "run_backtest", params, result: resultText });
+
+          messages.push({
+            role: "tool",
+            tool_call_id: toolCall.id,
+            content: resultText,
+          });
+        }
+      }
+      continue;
+    }
+
+    finalReply = choice.message.content || "";
+    break;
   }
 
-  chatHistory.push({ role: "user", content: message });
-  chatHistory.push({ role: "assistant", content: reply });
+  if (!finalReply && actions.length > 0) {
+    finalReply = "I ran the backtests above. Check the results for details.";
+  }
+
+  const userSummary = message.length > 200 ? message.substring(0, 200) + "..." : message;
+  chatHistory.push({ role: "user", content: userSummary });
+
+  let assistantSummary = "";
+  if (actions.length > 0) {
+    const lastAction = actions[actions.length - 1];
+    const resultLines = lastAction.result.split('\n').slice(0, 8).join('\n');
+    assistantSummary = `[Ran ${actions.length} backtest(s)]\n\n${finalReply}\n\nLast backtest results:\n${resultLines}`;
+  } else {
+    assistantSummary = finalReply;
+  }
+
+  chatHistory.push({ role: "assistant", content: assistantSummary.length > 1500 ? assistantSummary.substring(0, 1500) + "..." : assistantSummary });
 
   if (chatHistory.length > MAX_CHAT_HISTORY * 2) {
     chatHistory = chatHistory.slice(-MAX_CHAT_HISTORY * 2);
   }
 
-  return reply;
+  return { reply: finalReply, actions };
 }
 
 function buildSystemPrompt(): string {

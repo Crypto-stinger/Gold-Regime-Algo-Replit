@@ -347,20 +347,27 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const contextParts: string[] = [];
       if (result) {
         const s = result.stats;
-        contextParts.push(`Latest backtest: ${s.totalTrades} trades, ${s.winRate}% WR, ${s.returnPct}% return, ${s.maxDrawdownPct}% DD, PF ${s.profitFactor}, R/DD ${s.maxDrawdownPct > 0 ? (s.returnPct / s.maxDrawdownPct).toFixed(2) : 'N/A'}`);
-        contextParts.push(`Config: RR=${result.config.rewardRatio}, risk=${result.config.riskPerTradePct}%, lev=${result.config.leverage}x, ATR stop=${result.config.atrStopMultiplier}`);
+        const rdr = s.maxDrawdownPct > 0 ? (s.returnPct / s.maxDrawdownPct).toFixed(2) : 'N/A';
+        contextParts.push(`Latest backtest: ${s.totalTrades} trades, ${s.winRate}% WR, ${s.returnPct}% return, ${s.maxDrawdownPct}% DD, PF ${s.profitFactor}, R/DD ${rdr}`);
+        contextParts.push(`Config: RR=${result.config.rewardRatio}, risk=${result.config.riskPerTradePct}%, lev=${result.config.leverage}x, ATR stop=${result.config.atrStopMultiplier}, expansion=${result.config.expansionThreshold}, compression=${result.config.compressionThreshold}`);
+        contextParts.push(`Full config: ${JSON.stringify(result.config)}`);
         if (result.diagnostics) {
           const d = result.diagnostics;
-          contextParts.push(`Diagnostics: session blocked=${d.blockedBySession}, wick blocked=${d.blockedByWickRatio}, retest blocked=${d.blockedByRetestDistance}, consec limit=${d.blockedByConsecutiveLossLimit}, reduced size=${d.reducedSizeAfterLossCount}`);
+          contextParts.push(`Diagnostics: session=${d.blockedBySession}, wick=${d.blockedByWickRatio}, retest=${d.blockedByRetestDistance}, consec=${d.blockedByConsecutiveLossLimit}, reduced=${d.reducedSizeAfterLossCount}, expansion=${d.blockedByExpansion}, compression=${d.blockedByCompression}`);
         }
         contextParts.push(`Range: ${s.rangeTrades}t ${s.rangeWinRate}%WR $${s.rangePnl.toFixed(0)} | Trend: ${s.trendTrades}t ${s.trendWinRate}%WR $${s.trendPnl.toFixed(0)}`);
       }
       if (allResults.length > 1) {
         contextParts.push(`Total saved backtests: ${allResults.length}`);
+        const top3 = allResults.slice(0, 3).map(r => {
+          const rdr = r.stats.maxDrawdownPct > 0 ? (r.stats.returnPct / r.stats.maxDrawdownPct).toFixed(2) : 'N/A';
+          return `  ${r.dataSource}: ${r.stats.totalTrades}t, ${r.stats.winRate}%WR, ${r.stats.returnPct}%ret, ${r.stats.maxDrawdownPct}%DD, R/DD=${rdr}, RR=${r.config.rewardRatio}`;
+        });
+        contextParts.push(`Recent runs:\n${top3.join('\n')}`);
       }
 
-      const reply = await getChatResponse(message, contextParts.join('\n'));
-      res.json({ reply, history: getChatHistory() });
+      const chatResult = await getChatResponse(message, contextParts.join('\n'));
+      res.json({ reply: chatResult.reply, actions: chatResult.actions, history: getChatHistory() });
     } catch (err: any) {
       console.error("AI Chat error:", err);
       res.status(500).json({ error: err.message || "AI chat failed" });

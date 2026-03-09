@@ -110,12 +110,17 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 ### Diagnostics (19 counters)
 blockedBySession, blockedByNews, blockedByGap, blockedByMidpointBand, blockedByRetestDistance, blockedByWickRatio, blockedByCompression, blockedByExpansion, blockedByMaxTradesPerDay, blockedByMaxDrawdown, blockedByDailyLossLimit, blockedByConsecutiveLossLimit, reducedSizeAfterLossCount, atrScaledRiskCount, secondTradeReducedRiskCount, buyCandidates, sellCandidates, acceptedBuyTrades, acceptedSellTrades
 
-### AI Advisor (Enhanced)
+### AI Advisor (Enhanced with Tool Calling)
+- **AI can run backtests directly**: Uses OpenAI function calling — the AI has a `run_backtest` tool it can call from the chat
+- **Iterative optimization**: AI can run up to 8 backtests per conversation turn, analyzing results and tweaking params each time
+- **Conversation history**: Server-side chat memory (30 message pairs), loads on page mount, clear button to reset
+- **Two modes**: Chat tab (conversational + tool calling) and Full Analysis tab (structured JSON breakdown)
 - Receives FULL backtest history (all saved runs with configs, stats, diagnostics, monthly returns)
 - Compares runs chronologically to identify which parameter changes improved/worsened performance
 - References specific past runs when making suggestions
 - Tracks Return/DD ratio as primary optimization metric
 - Knows all 10 risk control parameters and 19 diagnostics counters
+- **Consistency**: Temperature=0.1 with explicit A-F grading tables for deterministic assessments
 - **Data readiness gating**: All AI features (analysis, chat, quick prompts, auto-tune) are disabled when market data is not loaded; Advisor page shows clear data status banner with inline fetch button
 - **Auto-tune is synchronous**: POST /api/ai/auto-tune waits for all iterations to complete before responding (no more fire-and-forget + polling); results display immediately in the UI upon completion
 
