@@ -60,6 +60,15 @@ type AutoTuneProgress = {
   status: string;
 };
 
+type AutoTuneResult = {
+  iterations: AutoTuneIteration[];
+  bestIteration: number;
+  bestReturnDDRatio: number;
+  bestConfig: BacktestConfig;
+  status: string;
+  message: string;
+};
+
 type DataMode = "auto" | "csv" | "synthetic";
 
 export default function BacktestPage() {
@@ -75,6 +84,7 @@ export default function BacktestPage() {
   const [autoTuneTargetReturn, setAutoTuneTargetReturn] = useState(100);
   const [autoTuneMaxDD, setAutoTuneMaxDD] = useState(25);
   const [autoTunePolling, setAutoTunePolling] = useState(false);
+  const [autoTuneResult, setAutoTuneResult] = useState<AutoTuneResult | null>(null);
 
   const { data: marketStatus, refetch: refetchStatus } = useQuery<MarketStatus>({
     queryKey: ["/api/market/status"],
@@ -84,20 +94,21 @@ export default function BacktestPage() {
     queryKey: ["/api/market/db-status"],
   });
 
-  const { data: autoTuneStatus } = useQuery<AutoTuneProgress>({
+  const { data: autoTuneStatus, refetch: refetchAutoTuneStatus } = useQuery<AutoTuneProgress>({
     queryKey: ["/api/ai/auto-tune/status"],
-    refetchInterval: autoTunePolling ? 3000 : false,
+    refetchInterval: autoTunePolling ? 1500 : false,
   });
 
   useEffect(() => {
     if (autoTuneStatus?.running && !autoTunePolling) {
       setAutoTunePolling(true);
     }
-    if (autoTunePolling && autoTuneStatus && !autoTuneStatus.running) {
+    if (autoTunePolling && autoTuneStatus && !autoTuneStatus.running && autoTuneStatus.iterations && autoTuneStatus.iterations.length > 0) {
       setAutoTunePolling(false);
       queryClient.invalidateQueries({ queryKey: ["/api/backtests"] });
+      toast({ title: "Auto-Tune complete", description: `${autoTuneStatus.iterations.length} iterations finished. Best Return/DD: ${Math.max(...autoTuneStatus.iterations.map(i => i.stats.returnDDRatio))}` });
     }
-  }, [autoTunePolling, autoTuneStatus, queryClient]);
+  }, [autoTunePolling, autoTuneStatus, queryClient, toast]);
 
   const form = useForm<BacktestConfig>({
     resolver: zodResolver(backtestConfigSchema),
@@ -178,19 +189,32 @@ export default function BacktestPage() {
   const autoTuneMutation = useMutation({
     mutationFn: async () => {
       const config = form.getValues();
+      setAutoTuneResult(null);
+      setAutoTunePolling(true);
       const res = await apiRequest("POST", "/api/ai/auto-tune", {
         config,
         maxIterations: autoTuneMaxIter,
         targetReturnPct: autoTuneTargetReturn,
         maxAllowedDD: autoTuneMaxDD,
       });
-      return res.json();
+      return res.json() as Promise<AutoTuneResult>;
     },
-    onSuccess: () => {
-      setAutoTunePolling(true);
-      toast({ title: "Auto-Tune started", description: `Running up to ${autoTuneMaxIter} iterations...` });
+    onSuccess: (data: AutoTuneResult) => {
+      setAutoTunePolling(false);
+      setAutoTuneResult(data);
+      queryClient.invalidateQueries({ queryKey: ["/api/backtests"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/ai/auto-tune/status"] });
+      if (data.status === "error") {
+        toast({ title: "Auto-Tune error", description: data.message, variant: "destructive" });
+      } else if (data.iterations.length > 0) {
+        const bestRDR = Math.max(...data.iterations.map(i => i.stats.returnDDRatio));
+        toast({ title: "Auto-Tune complete", description: `${data.iterations.length} iterations. Best Return/DD: ${bestRDR.toFixed(2)}` });
+      } else {
+        toast({ title: "Auto-Tune finished", description: data.message });
+      }
     },
     onError: (err: Error) => {
+      setAutoTunePolling(false);
       toast({ title: "Auto-Tune failed", description: err.message, variant: "destructive" });
     },
   });
@@ -1187,11 +1211,11 @@ export default function BacktestPage() {
                 type="button"
                 className="w-full"
                 onClick={() => autoTuneMutation.mutate()}
-                disabled={autoTuneMutation.isPending || autoTunePolling || !hasCachedData}
+                disabled={autoTuneMutation.isPending || !hasCachedData}
                 data-testid="button-autotune-start"
               >
-                {autoTunePolling ? (
-                  <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Running...</>
+                {autoTuneMutation.isPending ? (
+                  <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Running ({autoTuneMaxIter} iterations)...</>
                 ) : (
                   <><Zap className="w-4 h-4 mr-2" />Start Auto-Tune</>
                 )}
@@ -1201,76 +1225,88 @@ export default function BacktestPage() {
                 <p className="text-[10px] text-muted-foreground">Fetch or load market data first</p>
               )}
 
-              {autoTuneStatus && autoTuneStatus.iterations && autoTuneStatus.iterations.length > 0 && (
-                <div className="space-y-2 pt-2 border-t">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium">{autoTuneStatus.status}</span>
-                    {autoTuneStatus.running && (
-                      <Badge variant="outline" className="text-[10px]">
-                        {autoTuneStatus.currentIteration}/{autoTuneStatus.maxIterations}
-                      </Badge>
-                    )}
-                  </div>
-                  {autoTuneStatus.running && (
-                    <Progress
-                      value={(autoTuneStatus.currentIteration / autoTuneStatus.maxIterations) * 100}
-                      className="h-1.5"
-                      data-testid="progress-autotune"
-                    />
-                  )}
-                  <div className="max-h-48 overflow-y-auto space-y-1">
-                    {autoTuneStatus.iterations.map((iter) => {
-                      const isLast = iter.iteration === autoTuneStatus.iterations.length - 1;
-                      const bestRDR = Math.max(...autoTuneStatus.iterations.map(i => i.stats.returnDDRatio));
-                      const isBest = iter.stats.returnDDRatio === bestRDR;
-                      return (
-                        <div
-                          key={iter.iteration}
-                          className={`text-[10px] p-1.5 rounded ${isBest ? "bg-emerald-500/10 border border-emerald-500/30" : "bg-muted/30"}`}
-                          data-testid={`text-autotune-iter-${iter.iteration}`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="font-medium">
-                              #{iter.iteration} {isBest && "★"}
-                            </span>
-                            <span className="font-mono">
-                              {iter.stats.returnPct}% / {iter.stats.maxDrawdownPct}% DD
-                            </span>
-                          </div>
-                          <div className="text-muted-foreground">
-                            {iter.stats.totalTrades}t {iter.stats.winRate}%WR PF{iter.stats.profitFactor} R/DD:{iter.stats.returnDDRatio}
-                          </div>
-                          {iter.changes.length > 0 && iter.iteration > 0 && (
-                            <div className="text-muted-foreground mt-0.5 truncate" title={iter.changes.join("; ")}>
-                              {iter.changes[0]}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {!autoTuneStatus.running && autoTuneStatus.iterations.length > 1 && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="w-full"
-                      onClick={() => {
-                        const best = autoTuneStatus.iterations.reduce((a, b) =>
-                          a.stats.returnDDRatio > b.stats.returnDDRatio ? a : b
-                        );
-                        form.reset(best.config);
-                        toast({ title: "Best config applied", description: `Iteration #${best.iteration} — ${best.stats.returnPct}% return, ${best.stats.maxDrawdownPct}% DD` });
-                      }}
-                      data-testid="button-apply-best-config"
-                    >
-                      <Target className="w-4 h-4 mr-2" />
-                      Apply Best Config
-                    </Button>
-                  )}
+              {autoTuneMutation.isPending && (
+                <div className="flex items-center gap-2 text-xs text-muted-foreground pt-2">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>AI is optimizing... this may take 30-60 seconds</span>
                 </div>
               )}
+
+              {(() => {
+                const displayIterations = autoTuneResult?.iterations ?? autoTuneStatus?.iterations ?? [];
+                const displayStatus = autoTuneResult?.message ?? autoTuneStatus?.status ?? "";
+                const isRunning = autoTuneStatus?.running ?? false;
+                if (displayIterations.length === 0) return null;
+                return (
+                  <div className="space-y-2 pt-2 border-t">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium">{displayStatus}</span>
+                      {isRunning && autoTuneStatus && (
+                        <Badge variant="outline" className="text-[10px]">
+                          {autoTuneStatus.currentIteration}/{autoTuneStatus.maxIterations}
+                        </Badge>
+                      )}
+                    </div>
+                    {isRunning && autoTuneStatus && (
+                      <Progress
+                        value={(autoTuneStatus.currentIteration / autoTuneStatus.maxIterations) * 100}
+                        className="h-1.5"
+                        data-testid="progress-autotune"
+                      />
+                    )}
+                    <div className="max-h-48 overflow-y-auto space-y-1">
+                      {displayIterations.map((iter) => {
+                        const bestRDR = Math.max(...displayIterations.map(i => i.stats.returnDDRatio));
+                        const isBest = iter.stats.returnDDRatio === bestRDR;
+                        return (
+                          <div
+                            key={iter.iteration}
+                            className={`text-[10px] p-1.5 rounded ${isBest ? "bg-emerald-500/10 border border-emerald-500/30" : "bg-muted/30"}`}
+                            data-testid={`text-autotune-iter-${iter.iteration}`}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="font-medium">
+                                #{iter.iteration} {isBest && "★"}
+                              </span>
+                              <span className="font-mono">
+                                {iter.stats.returnPct}% / {iter.stats.maxDrawdownPct}% DD
+                              </span>
+                            </div>
+                            <div className="text-muted-foreground">
+                              {iter.stats.totalTrades}t {iter.stats.winRate}%WR PF{iter.stats.profitFactor} R/DD:{iter.stats.returnDDRatio}
+                            </div>
+                            {iter.changes.length > 0 && iter.iteration > 0 && (
+                              <div className="text-muted-foreground mt-0.5 truncate" title={iter.changes.join("; ")}>
+                                {iter.changes[0]}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {!isRunning && !autoTuneMutation.isPending && displayIterations.length > 1 && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="w-full"
+                        onClick={() => {
+                          const best = displayIterations.reduce((a, b) =>
+                            a.stats.returnDDRatio > b.stats.returnDDRatio ? a : b
+                          );
+                          form.reset(best.config);
+                          toast({ title: "Best config applied", description: `Iteration #${best.iteration} — ${best.stats.returnPct}% return, ${best.stats.maxDrawdownPct}% DD` });
+                        }}
+                        data-testid="button-apply-best-config"
+                      >
+                        <Target className="w-4 h-4 mr-2" />
+                        Apply Best Config
+                      </Button>
+                    )}
+                  </div>
+                );
+              })()}
             </CardContent>
           </Card>
 

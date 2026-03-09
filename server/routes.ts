@@ -405,11 +405,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         events: cached.events.map((e) => ({ timestamp: e.timestamp })),
       };
 
-      res.json({ started: true, message: "Auto-tune started. Poll /api/ai/auto-tune/status for progress." });
-
-      runAutoTune(parsed.data, data, maxIterations, targetReturnPct, maxAllowedDD).catch((err) => {
-        console.error("Auto-tune error:", err);
-      });
+      try {
+        const result = await runAutoTune(parsed.data, data, maxIterations, targetReturnPct, maxAllowedDD);
+        res.json(result);
+      } catch (err: any) {
+        console.error("Auto-tune execution error:", err);
+        res.status(500).json({ error: err.message });
+      }
     } catch (err: any) {
       console.error("Auto-tune start error:", err);
       res.status(500).json({ error: err.message });
@@ -419,7 +421,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.get("/api/ai/auto-tune/status", async (req, res) => {
     const progress = getAutoTuneProgress();
     if (!progress) {
-      return res.json({ running: false, status: "No auto-tune session active." });
+      return res.json({ running: false, status: "No auto-tune session active.", iterations: [] });
     }
     res.json(progress);
   });

@@ -116,6 +116,8 @@ blockedBySession, blockedByNews, blockedByGap, blockedByMidpointBand, blockedByR
 - References specific past runs when making suggestions
 - Tracks Return/DD ratio as primary optimization metric
 - Knows all 10 risk control parameters and 19 diagnostics counters
+- **Data readiness gating**: All AI features (analysis, chat, quick prompts, auto-tune) are disabled when market data is not loaded; Advisor page shows clear data status banner with inline fetch button
+- **Auto-tune is synchronous**: POST /api/ai/auto-tune waits for all iterations to complete before responding (no more fire-and-forget + polling); results display immediately in the UI upon completion
 
 ### Dashboard
 - **Backtest History Log**: Clickable table of all saved results with key stats, delete capability, click-to-view
