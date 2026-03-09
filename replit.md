@@ -1,4 +1,4 @@
-# Gold Regime Lab v2 — XAUUSD Backtest & Monitor
+# Gold Regime Lab v3 — XAUUSD Backtest & Monitor
 
 ## Overview
 A backtesting and monitoring application for the Gold Regime Playbook v2 strategy, which trades XAUUSD (Spot Gold) using:
@@ -93,26 +93,43 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 | `AI_INTEGRATIONS_OPENAI_API_KEY` | OpenAI (Replit AI Integrations) | Powers the AI Strategy Advisor |
 | `AI_INTEGRATIONS_OPENAI_BASE_URL` | OpenAI (Replit AI Integrations) | OpenAI API base URL |
 
-## V3.2 Backtest Engine (Optimized + Position Sizing)
+## V3.3 Backtest Engine (Full Risk Management)
 
-**Optimized defaults**: rewardRatio=2.0, rangeWidthBars=8, midpointBandPct=0.10, atrStopMultiplier=2.0, compressionThreshold=0.022, expansionThreshold=1.05, retestBuffer=12.0, wickRatio=0.6, maxTradesPerDay=5, riskPerTradePct=1.5, trailingStopEnabled=false, trailingStopTriggerR=1.0, leverage=1, maxDrawdownPct=25
+**Optimized defaults**: rewardRatio=2.0, rangeWidthBars=8, midpointBandPct=0.10, atrStopMultiplier=2.0, compressionThreshold=0.022, expansionThreshold=1.05, retestBuffer=12.0, wickRatio=0.6, maxTradesPerDay=5, riskPerTradePct=0.75, trailingStopEnabled=false, leverage=1, maxDrawdownPct=25, maxDailyLossPct=2.0, maxConsecutiveLosses=2, postLossCooldownBars=2, reduceSizeAfterLoss=true, reducedRiskPerTradePct=0.50, atrRiskScaleEnabled=true, atrRiskScaleThreshold=1.25, atrRiskScaleFactor=0.65, secondTradeRiskFactor=0.75
 
+### Risk Management Controls (10 params)
+- **Max drawdown circuit breaker**: Stops all trading when DD exceeds maxDrawdownPct
+- **Daily loss cap**: Stops trading for the day when realized loss exceeds maxDailyLossPct% of starting balance
+- **Consecutive loss pause**: After maxConsecutiveLosses in a row, sits out postLossCooldownBars bars
+- **Reduced size after loss**: Uses reducedRiskPerTradePct instead of riskPerTradePct on the trade following a loss
+- **2nd trade risk factor**: Multiplies risk by secondTradeRiskFactor on 2nd+ trade of the day
+- **ATR risk scaling**: When current ATR > atrRiskScaleThreshold × avgATR, multiplies risk by atrRiskScaleFactor
+
+### Diagnostics (19 counters)
+blockedBySession, blockedByNews, blockedByGap, blockedByMidpointBand, blockedByRetestDistance, blockedByWickRatio, blockedByCompression, blockedByExpansion, blockedByMaxTradesPerDay, blockedByMaxDrawdown, blockedByDailyLossLimit, blockedByConsecutiveLossLimit, reducedSizeAfterLossCount, atrScaledRiskCount, secondTradeReducedRiskCount, buyCandidates, sellCandidates, acceptedBuyTrades, acceptedSellTrades
+
+### AI Advisor (Enhanced)
+- Receives FULL backtest history (all saved runs with configs, stats, diagnostics, monthly returns)
+- Compares runs chronologically to identify which parameter changes improved/worsened performance
+- References specific past runs when making suggestions
+- Tracks Return/DD ratio as primary optimization metric
+- Knows all 10 risk control parameters and 19 diagnostics counters
+
+### Dashboard
+- **Backtest History Log**: Clickable table of all saved results with key stats, delete capability, click-to-view
+- All charts/diagnostics update when a historical run is selected
+- Shows total saved count
+
+### Engine Flow
 1. Takes H1, H4, Daily candle data (real CSV or synthetic)
 2. Enriches H1 bars with: H1 ATR, H4 ATR, H4 BB Width, Daily EMA, Daily Close
 3. For each H1 bar: session filter → event blackout → regime classification
-4. Range computed from H4 bars offset by 2 (excludes current period to allow breakout detection)
-5. ATR baseline: 50-bar lookback for stable expansion detection
-6. Regime classifier: ATR expansion vs 50-bar avg, BB compression, price vs H4 range, midpoint band
-7. Range entries: rejection candle at H4 support/resistance with wick/body ratio validation
-8. Trend entries: price outside prior range with ATR expansion + acceptance (bar holds beyond level)
-9. ATR×multiplier stop loss, SL×rewardRatio take profit
-10. **Position sizing**: Risk% of current balance per trade → lot size = (balance × riskPct) / stopDistance (compounds gains)
-11. **Trailing stop to breakeven**: Optional — when unrealized profit reaches triggerR × risk distance, stop moves to entry price
-12. Max 2 trades/day, 1 position at a time
-13. Tracks balance, equity curve, drawdown, regime counts, monthly returns
-14. **Diagnostics** — blockedBySession/News/Gap/Midpoint/RetestDistance/WickRatio/Compression/Expansion/MaxTradesPerDay + buy/sell candidates + accepted counts (all 13 counters)
-15. **Enhanced trade records** — atrAtEntry, rangeHigh/Low/Mid, wickSize, bodySize, wickToBodyRatio, signalType
-16. **Persistent storage** — all backtests saved to PostgreSQL for AI learning across sessions
+4. Risk controls check: max drawdown → daily loss limit → consecutive loss cooldown
+5. Position sizing: base risk% adjusted by after-loss reduction, ATR scaling, 2nd trade factor
+6. Range entries: rejection candle at H4 support/resistance with wick/body ratio validation
+7. Trend entries: price outside prior range with ATR expansion + acceptance
+8. ATR×multiplier stop loss, SL×rewardRatio take profit
+9. **Persistent storage** — all backtests saved to PostgreSQL for AI learning across sessions
 
 ## Design
 

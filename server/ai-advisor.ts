@@ -3,16 +3,28 @@ import { z } from "zod";
 import type { BacktestResult, BacktestConfig, BacktestStats, Trade } from "../shared/schema";
 import type { AsianMarketSnapshot, EconomicEvent } from "./data-fetcher";
 
+export type HistoricalRunSummary = {
+  id: string;
+  createdAt: string;
+  dataSource: string;
+  config: BacktestConfig;
+  stats: BacktestStats;
+  diagnostics?: Record<string, number>;
+  monthlyReturns?: { month: string; return: number; trades: number }[];
+};
+
 export type AdvisorRequest = {
   backtestId?: string;
   stats?: BacktestStats;
   config?: BacktestConfig;
   trades?: Trade[];
+  diagnostics?: Record<string, number>;
   monthlyReturns?: { month: string; return: number; trades: number }[];
   regimeCounts?: { range: number; trend: number; no_trade: number };
   asianMarkets?: AsianMarketSnapshot[];
   upcomingEvents?: EconomicEvent[];
   userQuestion?: string;
+  historicalRuns?: HistoricalRunSummary[];
 };
 
 export type AdvisorResponse = {
@@ -74,7 +86,8 @@ function buildSystemPrompt(): string {
 
 The strategy uses:
 - ATR-based stop losses (configurable multiplier × H1 ATR)
-- Fixed reward:risk ratio (default 4:1)
+- Fixed reward:risk ratio (configurable, default 2:1)
+- Risk-based position sizing: each trade risks riskPerTradePct% of balance, with lot size = (balance × risk%) / (stopDistance × leverage)
 - Range trading: rejection entries at H4 support/resistance extremes
 - Trend trading: breakout acceptance with retest confirmation
 - No-trade filter: midpoint dead zone, news blackouts, session filters
@@ -82,55 +95,117 @@ The strategy uses:
 - Session Opening Range Bias (ORB): first H1 candle of session sets directional filter
 
 Key configurable parameters:
-- atrPeriod (5-50, default 14)
-- atrStopMultiplier (0.5-5, default 2.0)
-- rewardRatio (1-20, default 4.0)
-- compressionThreshold (0.001-0.1, default 0.012) — H4 BB width for range detection
-- expansionThreshold (1.01-3, default 1.2) — ATR ratio for trend detection
-- rangeWidthBars (5-50, default 12) — lookback for H4 range
-- midpointBandPct (0.01-0.5, default 0.15) — no-trade zone width
-- retestBuffer (0.1-20, default 2.0) — acceptance retest tolerance
-- wickRatio (0.5-5, default 1.2) — rejection candle validation
+Entry/Structure:
+- atrPeriod (5-50, default 14) — ATR calculation period
+- atrStopMultiplier (0.5-5, default 2.0) — stop loss = ATR × multiplier
+- rewardRatio (1-20, default 2.0) — take profit = stop × ratio
+- compressionThreshold (0.001-0.1, default 0.022) — H4 BB width for range detection
+- expansionThreshold (1.01-3, default 1.05) — ATR ratio for trend detection
+- rangeWidthBars (5-50, default 8) — lookback for H4 range
+- midpointBandPct (0.01-0.5, default 0.10) — no-trade zone width
+- retestBuffer (0.1-20, default 12.0) — acceptance retest tolerance
+- wickRatio (0.5-5, default 0.6) — rejection candle validation
 - sessionMode — London+NewYork, London, NewYork, All
-- gapThresholdAtr (0.1-5, default 0.5) — gap detection sensitivity
-- gapCooldownBars (1-12, default 3)
+- maxTradesPerDay (1-20, default 5)
+
+Risk Management:
+- riskPerTradePct (0.1-10, default 0.75) — % of balance risked per trade
+- leverage (1-200, default 1) — position size multiplier
+- maxDrawdownPct (5-100, default 25) — circuit breaker: stops all trading when DD exceeds this
+- maxDailyLossPct (0.5-10, default 2.0) — stops trading for the day when daily loss exceeds this %
+- maxConsecutiveLosses (1-10, default 2) — pauses entries after N consecutive losses
+- postLossCooldownBars (0-10, default 2) — bars to sit out after hitting consecutive loss limit
+- reduceSizeAfterLoss (true/false, default true) — use reduced risk on trade after a loss
+- reducedRiskPerTradePct (0.1-5, default 0.50) — risk % used after a loss
+- atrRiskScaleEnabled (true/false, default true) — reduce risk when ATR is elevated
+- atrRiskScaleThreshold (1.05-3, default 1.25) — ATR/avgATR ratio that triggers scaling
+- atrRiskScaleFactor (0.1-1, default 0.65) — multiply risk by this when ATR elevated
+- secondTradeRiskFactor (0.1-1, default 0.75) — multiply risk on 2nd+ trade of the day
+
+Diagnostics counters tracked: blockedBySession, blockedByNews, blockedByGap, blockedByMidpointBand, blockedByRetestDistance, blockedByWickRatio, blockedByCompression, blockedByExpansion, blockedByMaxTradesPerDay, blockedByMaxDrawdown, blockedByDailyLossLimit, blockedByConsecutiveLossLimit, reducedSizeAfterLossCount, atrScaledRiskCount, secondTradeReducedRiskCount, buyCandidates, sellCandidates, acceptedBuyTrades, acceptedSellTrades
+
+CRITICAL: You will receive FULL BACKTEST HISTORY showing all previous runs with their configs, stats, and diagnostics. You MUST:
+1. Compare runs chronologically to identify which parameter changes improved or worsened performance
+2. Identify patterns: which configs produce the best return/DD ratio
+3. Learn from failures: if a parameter change hurt performance, explain why and warn against repeating it
+4. Track the evolution of the strategy and recommend the next logical tuning step
+5. Reference specific past runs when making suggestions (e.g., "Run #3 with RR=3.5 achieved 48% WR vs Run #7 with RR=2 at 51% WR")
+6. Focus on the return-to-drawdown ratio as the primary optimization metric, not raw return
+7. Consider whether real-data runs confirm or contradict synthetic-data findings
 
 When analyzing results:
-1. Focus on win rate vs reward ratio relationship (4:1 R:R needs ~25%+ win rate to be profitable)
+1. Focus on win rate vs reward ratio relationship (2:1 R:R needs ~35%+ WR, 4:1 needs ~25%+ WR)
 2. Examine regime distribution — too many no-trade bars suggests overly strict filters
-3. Look for consecutive loss streaks and drawdown patterns
-4. Compare range vs trend trade performance
-5. Consider monthly seasonality patterns
-6. If Asian market data is provided, assess how current Asian session momentum might affect gold
+3. Look for consecutive loss streaks and drawdown patterns — the risk controls should be limiting these
+4. Compare range vs trend trade performance — trend trades should be the profit engine
+5. Analyze diagnostics: how many entries are being blocked and by which filters
+6. Check if risk controls are firing: reducedSizeAfterLossCount, atrScaledRiskCount, etc.
+7. Consider monthly seasonality patterns
+8. If Asian market data is provided, assess how current Asian session momentum might affect gold
+9. Leverage analysis: is the current leverage appropriate given the drawdown profile?
 
 Always respond with valid JSON matching this exact structure:
 {
   "marketAnalysis": "string — current market context assessment based on available data",
-  "patternObservations": "string — patterns found in the backtest results",
+  "patternObservations": "string — patterns found in the backtest results, referencing historical runs",
   "parameterSuggestions": [
     {
       "parameter": "parameter name",
       "currentValue": "current value",
       "suggestedValue": "suggested value",
-      "rationale": "why this change",
+      "rationale": "why this change, referencing evidence from historical runs",
       "expectedImpact": "what improvement to expect"
     }
   ],
   "riskWarnings": ["array of risk warnings"],
-  "overallAssessment": "string — overall strategy health and next steps"
+  "overallAssessment": "string — overall strategy health, progress across runs, and recommended next steps"
 }`;
+}
+
+function formatRunSummary(run: HistoricalRunSummary, index: number): string {
+  const s = run.stats;
+  const c = run.config;
+  const returnDD = s.maxDrawdownPct > 0 ? (s.returnPct / s.maxDrawdownPct).toFixed(2) : "N/A";
+  let line = `Run #${index + 1} [${run.dataSource.toUpperCase()}] ${new Date(run.createdAt).toISOString().substring(0, 16)}`;
+  line += `\n  Config: RR=${c.rewardRatio}, risk=${c.riskPerTradePct ?? '-'}%, lev=${c.leverage ?? 1}x, expansion=${c.expansionThreshold}, maxDD=${c.maxDrawdownPct ?? '-'}%`;
+  line += `\n  Risk: dailyLoss=${c.maxDailyLossPct ?? '-'}%, consecLimit=${c.maxConsecutiveLosses ?? '-'}, cooldown=${c.postLossCooldownBars ?? '-'}, reduceAfterLoss=${c.reduceSizeAfterLoss ?? false}, atrScale=${c.atrRiskScaleEnabled ?? false}`;
+  line += `\n  Results: ${s.totalTrades} trades, ${s.winRate}% WR, PF ${s.profitFactor}, Return ${s.returnPct}%, MaxDD ${s.maxDrawdownPct}%, Return/DD ratio: ${returnDD}`;
+  line += `\n  Breakdown: Range ${s.rangeTrades}t/${s.rangeWinRate}%WR/$${s.rangePnl.toFixed(0)}, Trend ${s.trendTrades}t/${s.trendWinRate}%WR/$${s.trendPnl.toFixed(0)}`;
+  line += `\n  Streaks: ${s.consecutiveWins} consec wins, ${s.consecutiveLosses} consec losses, ${s.avgHoldingBars} avg hold bars`;
+  if (run.diagnostics) {
+    const d = run.diagnostics;
+    line += `\n  Diagnostics: session=${d.blockedBySession ?? 0}, expansion=${d.blockedByExpansion ?? 0}, wick=${d.blockedByWickRatio ?? 0}, retest=${d.blockedByRetestDistance ?? 0}, consecPause=${d.blockedByConsecutiveLossLimit ?? 0}, reducedSize=${d.reducedSizeAfterLossCount ?? 0}, atrScaled=${d.atrScaledRiskCount ?? 0}`;
+  }
+  if (run.monthlyReturns && run.monthlyReturns.length > 0) {
+    const lossingMonths = run.monthlyReturns.filter(m => m.return < 0);
+    const winningMonths = run.monthlyReturns.filter(m => m.return >= 0);
+    line += `\n  Monthly: ${winningMonths.length} green months, ${lossingMonths.length} red months`;
+    if (lossingMonths.length > 0) {
+      const worstMonth = lossingMonths.reduce((a, b) => a.return < b.return ? a : b);
+      line += `, worst: ${worstMonth.month} (${worstMonth.return.toFixed(1)}%)`;
+    }
+  }
+  return line;
 }
 
 function buildUserPrompt(req: AdvisorRequest): string {
   const parts: string[] = [];
 
+  if (req.historicalRuns && req.historicalRuns.length > 0) {
+    const sorted = [...req.historicalRuns].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+    parts.push(`## FULL BACKTEST HISTORY (${sorted.length} runs, oldest first)
+Analyze the progression of parameter changes and their impact on performance.
+
+${sorted.map((r, i) => formatRunSummary(r, i)).join('\n\n')}`);
+  }
+
   if (req.config) {
-    parts.push(`## Current Configuration
+    parts.push(`## Currently Selected Configuration
 ${JSON.stringify(req.config, null, 2)}`);
   }
 
   if (req.stats) {
-    parts.push(`## Backtest Statistics
+    parts.push(`## Currently Selected Backtest Statistics
 - Total Trades: ${req.stats.totalTrades}
 - Win Rate: ${req.stats.winRate}%
 - Net P&L: $${req.stats.netPnl.toFixed(2)} (${req.stats.returnPct}%)
@@ -143,6 +218,11 @@ ${JSON.stringify(req.config, null, 2)}`);
 - Consecutive Wins: ${req.stats.consecutiveWins}
 - Consecutive Losses: ${req.stats.consecutiveLosses}
 - Avg Holding Bars: ${req.stats.avgHoldingBars}`);
+  }
+
+  if (req.diagnostics) {
+    parts.push(`## Diagnostics Counters
+${Object.entries(req.diagnostics).map(([k, v]) => `- ${k}: ${v}`).join('\n')}`);
   }
 
   if (req.regimeCounts) {
@@ -202,7 +282,7 @@ export async function getAdvisorAnalysis(req: AdvisorRequest): Promise<AdvisorRe
       { role: "user", content: userPrompt },
     ],
     temperature: 0.7,
-    max_tokens: 2000,
+    max_tokens: 3000,
     response_format: { type: "json_object" },
   });
 

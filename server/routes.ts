@@ -261,25 +261,38 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const { backtestId, userQuestion } = parsed.data;
       const cached = getCachedData();
 
+      const allResults = await storage.listBacktestResults();
+
       let result = null;
       if (backtestId) {
-        result = await storage.getBacktestResult(backtestId);
+        result = allResults.find(r => r.id === backtestId) ?? null;
       }
-      if (!result) {
-        const all = await storage.listBacktestResults();
-        if (all.length > 0) result = all[0];
+      if (!result && allResults.length > 0) {
+        result = allResults[0];
       }
+
+      const historicalRuns = allResults.map(r => ({
+        id: r.id,
+        createdAt: r.createdAt,
+        dataSource: r.dataSource,
+        config: r.config,
+        stats: r.stats,
+        diagnostics: r.diagnostics,
+        monthlyReturns: r.monthlyReturns,
+      }));
 
       const analysis = await getAdvisorAnalysis({
         backtestId: result?.id,
         stats: result?.stats,
         config: result?.config,
         trades: result?.trades,
+        diagnostics: result?.diagnostics,
         monthlyReturns: result?.monthlyReturns,
         regimeCounts: result?.regimeCounts,
         asianMarkets: cached.asian,
         upcomingEvents: cached.events,
         userQuestion,
+        historicalRuns,
       });
 
       res.json(analysis);
@@ -303,25 +316,38 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const { message, context } = parsed.data;
       const cached = getCachedData();
 
+      const allResults = await storage.listBacktestResults();
+
       let result = null;
       if (context?.backtestId) {
-        result = await storage.getBacktestResult(context.backtestId);
+        result = allResults.find(r => r.id === context.backtestId) ?? null;
       }
-      if (!result) {
-        const all = await storage.listBacktestResults();
-        if (all.length > 0) result = all[0];
+      if (!result && allResults.length > 0) {
+        result = allResults[0];
       }
+
+      const historicalRuns = allResults.map(r => ({
+        id: r.id,
+        createdAt: r.createdAt,
+        dataSource: r.dataSource,
+        config: r.config,
+        stats: r.stats,
+        diagnostics: r.diagnostics,
+        monthlyReturns: r.monthlyReturns,
+      }));
 
       const analysis = await getAdvisorAnalysis({
         backtestId: result?.id,
         stats: result?.stats,
         config: result?.config,
         trades: result?.trades,
+        diagnostics: result?.diagnostics,
         monthlyReturns: result?.monthlyReturns,
         regimeCounts: result?.regimeCounts,
         asianMarkets: cached.asian,
         upcomingEvents: cached.events,
         userQuestion: message,
+        historicalRuns,
       });
 
       res.json(analysis);
