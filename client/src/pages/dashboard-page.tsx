@@ -8,8 +8,11 @@ import {
   Area, AreaChart, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend, BarChart, Bar,
 } from "recharts";
-import { TrendingUp, TrendingDown, Target, Activity, BarChart3, FlaskConical, ArrowRight, Trophy, Ban, Globe, Search } from "lucide-react";
+import { TrendingUp, TrendingDown, Target, Activity, BarChart3, FlaskConical, ArrowRight, Trophy, Ban, Globe, Search, Trash2, Clock, Eye } from "lucide-react";
 import { ExportMenu } from "@/components/export-menu";
+import { useMutation } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useState } from "react";
 import type { BacktestResult } from "@shared/schema";
 
 type BacktestSummary = Omit<BacktestResult, "trades" | "equityCurve"> & { tradeCount: number };
@@ -52,12 +55,23 @@ function StatCard({ label, value, sub, positive, icon: Icon, loading }: {
 }
 
 export default function DashboardPage() {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const { data: backtests, isLoading } = useQuery<BacktestSummary[]>({ queryKey: ["/api/backtests"] });
-  const latest = backtests?.[0];
+  const activeId = selectedId ?? backtests?.[0]?.id ?? null;
 
   const { data: fullResult, isLoading: loadingFull } = useQuery<BacktestResult>({
-    queryKey: ["/api/backtest", latest?.id],
-    enabled: !!latest?.id,
+    queryKey: ["/api/backtest", activeId],
+    enabled: !!activeId,
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      await apiRequest("DELETE", `/api/backtest/${id}`);
+    },
+    onSuccess: (_data, deletedId) => {
+      if (selectedId === deletedId) setSelectedId(null);
+      queryClient.invalidateQueries({ queryKey: ["/api/backtests"] });
+    },
   });
 
   const { data: asianMarkets } = useQuery<AsianMarketSnapshot[]>({
@@ -90,13 +104,14 @@ export default function DashboardPage() {
             <div className="text-sm text-muted-foreground mt-0.5 flex items-center gap-2 flex-wrap">
               {hasData ? (
                 <>
-                  <span>Latest backtest</span>
+                  <span>{selectedId ? "Viewing saved backtest" : "Latest backtest"}</span>
                   {fullResult.dataSource === "synthetic" && (
                     <Badge variant="outline" className="text-xs border-amber-500/40 text-amber-600 dark:text-amber-400">Synthetic Data</Badge>
                   )}
                   {fullResult.dataSource === "real" && (
                     <Badge variant="outline" className="text-xs border-emerald-500/40 text-emerald-600 dark:text-emerald-400">Real Data</Badge>
                   )}
+                  <span className="text-xs text-muted-foreground">({backtests?.length ?? 0} total saved)</span>
                 </>
               ) : <span>No backtest results yet</span>}
             </div>
@@ -340,6 +355,98 @@ export default function DashboardPage() {
               </CardContent>
             </Card>
           </div>
+
+          {/* Backtest History Log */}
+          {backtests && backtests.length > 0 && (
+            <Card>
+              <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <Clock className="w-4 h-4" />
+                    Backtest History
+                  </CardTitle>
+                  <CardDescription className="text-xs">{backtests.length} saved results — click to view, compare, or delete</CardDescription>
+                </div>
+                {selectedId && (
+                  <Button variant="outline" size="sm" onClick={() => setSelectedId(null)} data-testid="button-view-latest">
+                    View Latest
+                  </Button>
+                )}
+              </CardHeader>
+              <CardContent>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b text-xs text-muted-foreground">
+                        <th className="text-left pb-2 font-medium">Date</th>
+                        <th className="text-left pb-2 font-medium">Source</th>
+                        <th className="text-right pb-2 font-medium">Trades</th>
+                        <th className="text-right pb-2 font-medium">Win%</th>
+                        <th className="text-right pb-2 font-medium">PF</th>
+                        <th className="text-right pb-2 font-medium">Return</th>
+                        <th className="text-right pb-2 font-medium">Max DD</th>
+                        <th className="text-right pb-2 font-medium">RR</th>
+                        <th className="text-right pb-2 font-medium">Risk%</th>
+                        <th className="text-center pb-2 font-medium">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {backtests.map((bt) => {
+                        const isActive = bt.id === activeId;
+                        return (
+                          <tr
+                            key={bt.id}
+                            className={`border-b last:border-0 cursor-pointer transition-colors ${isActive ? "bg-primary/5 border-primary/20" : "hover:bg-muted/50"}`}
+                            onClick={() => setSelectedId(bt.id)}
+                            data-testid={`row-backtest-${bt.id.slice(0, 8)}`}
+                          >
+                            <td className="py-2 text-muted-foreground text-xs font-mono">
+                              {new Date(bt.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                            </td>
+                            <td className="py-2">
+                              <Badge variant="outline" className={`text-xs ${bt.dataSource === "real" ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400" : "border-amber-500/40 text-amber-600 dark:text-amber-400"}`}>
+                                {bt.dataSource === "real" ? "Real" : "Synth"}
+                              </Badge>
+                            </td>
+                            <td className="py-2 text-right font-mono text-xs">{bt.tradeCount}</td>
+                            <td className="py-2 text-right font-mono text-xs">{bt.stats.winRate}%</td>
+                            <td className="py-2 text-right font-mono text-xs">{bt.stats.profitFactor}</td>
+                            <td className={`py-2 text-right font-mono text-xs font-medium ${bt.stats.returnPct >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`}>
+                              {bt.stats.returnPct >= 0 ? "+" : ""}{bt.stats.returnPct}%
+                            </td>
+                            <td className={`py-2 text-right font-mono text-xs ${bt.stats.maxDrawdownPct <= 20 ? "text-emerald-600 dark:text-emerald-400" : bt.stats.maxDrawdownPct <= 40 ? "text-amber-600 dark:text-amber-400" : "text-red-500 dark:text-red-400"}`}>
+                              {bt.stats.maxDrawdownPct}%
+                            </td>
+                            <td className="py-2 text-right font-mono text-xs">{bt.config.rewardRatio}:1</td>
+                            <td className="py-2 text-right font-mono text-xs">{bt.config.riskPerTradePct ?? "-"}%</td>
+                            <td className="py-2 text-center">
+                              <div className="flex items-center justify-center gap-1">
+                                {isActive && <Eye className="w-3.5 h-3.5 text-primary" />}
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (confirm("Delete this backtest result?")) {
+                                      deleteMutation.mutate(bt.id);
+                                    }
+                                  }}
+                                  data-testid={`button-delete-${bt.id.slice(0, 8)}`}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
+          )}
 
           {/* Recent Trades */}
           <Card>
