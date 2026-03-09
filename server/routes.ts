@@ -4,7 +4,7 @@ import { storage } from "./storage";
 import { runBacktest } from "./backtest";
 import { backtestConfigSchema } from "../shared/schema";
 import { fetchXAUUSD, fetchEconomicEvents, fetchAsianMarkets, getCachedData, getDataStatus, hasApiKeys, loadCachedDataFromDB, getDbPriceStatus } from "./data-fetcher";
-import { getAdvisorAnalysis, analyzeRequestSchema, chatRequestSchema, checkRateLimit } from "./ai-advisor";
+import { getAdvisorAnalysis, analyzeRequestSchema, chatRequestSchema, checkRateLimit, getChatResponse, getChatHistory, clearChatHistory } from "./ai-advisor";
 import { runAutoTune, getAutoTuneProgress } from "./auto-tuner";
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
@@ -334,7 +334,6 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
       const { message, context } = parsed.data;
       const cached = getCachedData();
-
       const allResults = await storage.listBacktestResults();
 
       let result = null;
@@ -345,35 +344,36 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         result = allResults[0];
       }
 
-      const historicalRuns = allResults.map(r => ({
-        id: r.id,
-        createdAt: r.createdAt,
-        dataSource: r.dataSource,
-        config: r.config,
-        stats: r.stats,
-        diagnostics: r.diagnostics,
-        monthlyReturns: r.monthlyReturns,
-      }));
+      const contextParts: string[] = [];
+      if (result) {
+        const s = result.stats;
+        contextParts.push(`Latest backtest: ${s.totalTrades} trades, ${s.winRate}% WR, ${s.returnPct}% return, ${s.maxDrawdownPct}% DD, PF ${s.profitFactor}, R/DD ${s.maxDrawdownPct > 0 ? (s.returnPct / s.maxDrawdownPct).toFixed(2) : 'N/A'}`);
+        contextParts.push(`Config: RR=${result.config.rewardRatio}, risk=${result.config.riskPerTradePct}%, lev=${result.config.leverage}x, ATR stop=${result.config.atrStopMultiplier}`);
+        if (result.diagnostics) {
+          const d = result.diagnostics;
+          contextParts.push(`Diagnostics: session blocked=${d.blockedBySession}, wick blocked=${d.blockedByWickRatio}, retest blocked=${d.blockedByRetestDistance}, consec limit=${d.blockedByConsecutiveLossLimit}, reduced size=${d.reducedSizeAfterLossCount}`);
+        }
+        contextParts.push(`Range: ${s.rangeTrades}t ${s.rangeWinRate}%WR $${s.rangePnl.toFixed(0)} | Trend: ${s.trendTrades}t ${s.trendWinRate}%WR $${s.trendPnl.toFixed(0)}`);
+      }
+      if (allResults.length > 1) {
+        contextParts.push(`Total saved backtests: ${allResults.length}`);
+      }
 
-      const analysis = await getAdvisorAnalysis({
-        backtestId: result?.id,
-        stats: result?.stats,
-        config: result?.config,
-        trades: result?.trades,
-        diagnostics: result?.diagnostics,
-        monthlyReturns: result?.monthlyReturns,
-        regimeCounts: result?.regimeCounts,
-        asianMarkets: cached.asian,
-        upcomingEvents: cached.events,
-        userQuestion: message,
-        historicalRuns,
-      });
-
-      res.json(analysis);
+      const reply = await getChatResponse(message, contextParts.join('\n'));
+      res.json({ reply, history: getChatHistory() });
     } catch (err: any) {
       console.error("AI Chat error:", err);
       res.status(500).json({ error: err.message || "AI chat failed" });
     }
+  });
+
+  app.get("/api/ai/chat/history", (req, res) => {
+    res.json({ history: getChatHistory() });
+  });
+
+  app.post("/api/ai/chat/clear", (req, res) => {
+    clearChatHistory();
+    res.json({ cleared: true });
   });
 
   // ─── Auto-Tune Endpoints ─────────────────────────────────────────

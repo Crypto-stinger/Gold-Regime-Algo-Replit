@@ -81,6 +81,82 @@ export function checkRateLimit(): boolean {
   return true;
 }
 
+type ChatMessage = { role: "user" | "assistant"; content: string };
+let chatHistory: ChatMessage[] = [];
+const MAX_CHAT_HISTORY = 20;
+
+export function getChatHistory(): ChatMessage[] {
+  return chatHistory;
+}
+
+export function clearChatHistory(): void {
+  chatHistory = [];
+}
+
+function buildChatSystemPrompt(): string {
+  return `You are an expert quantitative trading advisor for XAUUSD (Gold). The user is working with a 3-state regime classifier (Range/Trend/No-Trade) backtester.
+
+You have deep knowledge of the strategy:
+- ATR-based stop losses, configurable R:R ratio, risk-based position sizing
+- Range trading at H4 support/resistance, Trend trading on breakout acceptance
+- 10 risk management controls (drawdown circuit breaker, daily loss cap, consecutive loss pause, etc.)
+- 19 diagnostics counters tracking filter activity
+
+You will receive backtest context (stats, config, diagnostics, trade history) along with the user's question.
+
+IMPORTANT RULES:
+1. Answer the user's specific question directly and conversationally
+2. Reference actual numbers from their backtest data when relevant
+3. Be concise but thorough — don't pad with generic advice
+4. If suggesting parameter changes, explain why with evidence from their results
+5. Remember previous messages in the conversation — build on what was discussed
+6. If the user asks you to do something (like analyze a specific aspect), DO IT with their real data
+7. Use plain language, not overly formal
+
+Respond in plain text (NOT JSON). Use markdown formatting for clarity when helpful.`;
+}
+
+export async function getChatResponse(
+  message: string,
+  contextData: string
+): Promise<string> {
+  const messages: Array<{role: "system" | "user" | "assistant"; content: string}> = [
+    { role: "system", content: buildChatSystemPrompt() },
+  ];
+
+  if (contextData) {
+    messages.push({ role: "user", content: `[CONTEXT — current backtest data, do not respond to this directly]\n${contextData}` });
+    messages.push({ role: "assistant", content: "Understood. I have the backtest context loaded. What would you like to know?" });
+  }
+
+  for (const msg of chatHistory) {
+    messages.push({ role: msg.role, content: msg.content });
+  }
+
+  messages.push({ role: "user", content: message });
+
+  const response = await openai.chat.completions.create({
+    model: "gpt-4o-mini",
+    messages,
+    temperature: 0.7,
+    max_tokens: 2000,
+  });
+
+  const reply = response.choices[0]?.message?.content;
+  if (!reply) {
+    throw new Error("No response from AI advisor");
+  }
+
+  chatHistory.push({ role: "user", content: message });
+  chatHistory.push({ role: "assistant", content: reply });
+
+  if (chatHistory.length > MAX_CHAT_HISTORY * 2) {
+    chatHistory = chatHistory.slice(-MAX_CHAT_HISTORY * 2);
+  }
+
+  return reply;
+}
+
 function buildSystemPrompt(): string {
   return `You are an expert quantitative trading advisor specializing in XAUUSD (Gold) strategies. You analyze backtest results from a 3-state regime classifier (Range/Trend/No-Trade) that trades gold using H4 structure detection and H1 execution.
 

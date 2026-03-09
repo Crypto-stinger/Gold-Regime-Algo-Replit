@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -11,7 +11,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import {
   Brain, Sparkles, AlertTriangle, TrendingUp, Settings2,
   MessageSquare, Send, Loader2, RefreshCw, ChevronRight,
-  Database, Download, CheckCircle2, XCircle,
+  Database, Download, CheckCircle2, XCircle, Trash2, User,
 } from "lucide-react";
 import type { BacktestResult } from "@shared/schema";
 
@@ -42,11 +42,17 @@ type AdvisorResponse = {
   overallAssessment: string;
 };
 
+type ChatMessage = { role: "user" | "assistant"; content: string };
+type ChatResponse = { reply: string; history: ChatMessage[] };
+
 export default function AdvisorPage() {
   const { toast } = useToast();
   const [, navigate] = useLocation();
   const [chatInput, setChatInput] = useState("");
   const [analysis, setAnalysis] = useState<AdvisorResponse | null>(null);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [activeTab, setActiveTab] = useState<"chat" | "analysis">("chat");
+  const chatEndRef = useRef<HTMLDivElement>(null);
 
   const { data: marketStatus } = useQuery<MarketStatus>({
     queryKey: ["/api/market/status"],
@@ -57,6 +63,21 @@ export default function AdvisorPage() {
 
   const hasCachedData = (marketStatus?.data.xauusd.h1 ?? 0) > 0;
   const hasBacktests = (backtests?.length ?? 0) > 0;
+
+  const { data: chatHistoryData } = useQuery<{ history: ChatMessage[] }>({
+    queryKey: ["/api/ai/chat/history"],
+    enabled: hasCachedData,
+  });
+
+  useEffect(() => {
+    if (chatHistoryData?.history && chatHistoryData.history.length > 0 && chatMessages.length === 0) {
+      setChatMessages(chatHistoryData.history);
+    }
+  }, [chatHistoryData]);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [chatMessages]);
 
   const fetchAllMutation = useMutation({
     mutationFn: async () => {
@@ -86,13 +107,10 @@ export default function AdvisorPage() {
     },
     onSuccess: (data) => {
       setAnalysis(data);
+      setActiveTab("analysis");
     },
     onError: (err: Error) => {
-      toast({
-        title: "Analysis Failed",
-        description: err.message,
-        variant: "destructive",
-      });
+      toast({ title: "Analysis Failed", description: err.message, variant: "destructive" });
     },
   });
 
@@ -102,18 +120,27 @@ export default function AdvisorPage() {
         message,
         context: { backtestId: latestBacktest?.id },
       });
-      return res.json() as Promise<AdvisorResponse>;
+      return res.json() as Promise<ChatResponse>;
     },
     onSuccess: (data) => {
-      setAnalysis(data);
-      setChatInput("");
+      setChatMessages(data.history);
     },
-    onError: (err: Error) => {
-      toast({
-        title: "Chat Failed",
-        description: err.message,
-        variant: "destructive",
-      });
+    onError: (err: Error, sentMessage: string) => {
+      setChatMessages(prev => prev.slice(0, -1));
+      setChatInput(sentMessage);
+      toast({ title: "Chat Failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const clearChatMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/ai/chat/clear");
+      return res.json();
+    },
+    onSuccess: () => {
+      setChatMessages([]);
+      queryClient.invalidateQueries({ queryKey: ["/api/ai/chat/history"] });
+      toast({ title: "Chat cleared", description: "Conversation history has been reset." });
     },
   });
 
@@ -124,19 +151,23 @@ export default function AdvisorPage() {
     }
     analyzeMutation.mutate(undefined);
   };
+
   const handleChat = () => {
     if (!chatInput.trim()) return;
     if (!hasCachedData) {
-      toast({ title: "No data available", description: "Fetch market data first before chatting with the advisor.", variant: "destructive" });
+      toast({ title: "No data available", description: "Fetch market data first.", variant: "destructive" });
       return;
     }
-    chatMutation.mutate(chatInput.trim());
+    const userMsg = chatInput.trim();
+    setChatMessages(prev => [...prev, { role: "user", content: userMsg }]);
+    setChatInput("");
+    chatMutation.mutate(userMsg);
   };
 
   const isLoading = analyzeMutation.isPending || chatMutation.isPending;
 
   return (
-    <div className="flex flex-col h-full overflow-auto">
+    <div className="flex flex-col h-full overflow-hidden">
       <div className="p-6 border-b bg-background/80 backdrop-blur-sm sticky top-0 z-10">
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div>
@@ -145,25 +176,37 @@ export default function AdvisorPage() {
               AI Strategy Advisor
             </h1>
             <p className="text-sm text-muted-foreground mt-0.5">
-              LLM-powered analysis of your backtest results and market context
+              Chat with the AI about your strategy, or run a full structured analysis
             </p>
           </div>
-          <Button
-            onClick={handleAnalyze}
-            disabled={isLoading || !hasCachedData}
-            data-testid="button-run-analysis"
-          >
-            {isLoading ? (
-              <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
-            ) : (
+          <div className="flex gap-2">
+            <Button
+              variant={activeTab === "chat" ? "default" : "outline"}
+              size="sm"
+              onClick={() => setActiveTab("chat")}
+              data-testid="button-tab-chat"
+            >
+              <MessageSquare className="w-4 h-4 mr-1.5" />
+              Chat
+            </Button>
+            <Button
+              variant={activeTab === "analysis" ? "default" : "outline"}
+              size="sm"
+              onClick={() => {
+                setActiveTab("analysis");
+                if (!analysis) handleAnalyze();
+              }}
+              disabled={!hasCachedData}
+              data-testid="button-tab-analysis"
+            >
               <Sparkles className="w-4 h-4 mr-1.5" />
-            )}
-            {isLoading ? "Analyzing..." : "Run Full Analysis"}
-          </Button>
+              Full Analysis
+            </Button>
+          </div>
         </div>
       </div>
 
-      <div className="p-6 space-y-5">
+      <div className="flex-1 overflow-auto p-6 space-y-5">
         {/* Data Readiness Banner */}
         <Card className={!hasCachedData ? "border-amber-500/50 bg-amber-500/5" : ""}>
           <CardContent className="py-3 px-5">
@@ -255,290 +298,355 @@ export default function AdvisorPage() {
                 <Badge variant="outline" className="text-xs">
                   {latestBacktest.stats.winRate}% win rate
                 </Badge>
-                <Badge variant="outline" className="text-xs">
-                  {latestBacktest.dataSource} data
-                </Badge>
               </div>
             )}
           </CardContent>
         </Card>
 
-        {/* Chat Input */}
-        <Card>
-          <CardHeader className="pb-3">
-            <div className="flex items-center gap-2">
-              <MessageSquare className="w-4 h-4 text-primary" />
-              <CardTitle className="text-base">Ask the Advisor</CardTitle>
-            </div>
-            <CardDescription className="text-xs">
-              Ask about strategy parameters, market conditions, or trade patterns
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="flex gap-2">
-              <Textarea
-                value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
-                placeholder="e.g., Why is my win rate so low? Should I widen the midpoint band? What do Asian markets suggest for today?"
-                className="min-h-[60px] resize-none text-sm"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    handleChat();
-                  }
-                }}
-                data-testid="input-advisor-chat"
-              />
-              <Button
-                onClick={handleChat}
-                disabled={isLoading || !chatInput.trim() || !hasCachedData}
-                size="icon"
-                className="shrink-0 self-end"
-                data-testid="button-send-chat"
-              >
-                {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-              </Button>
-            </div>
-            <div className="flex gap-2 mt-3 flex-wrap">
-              {[
-                "Why is my win rate low?",
-                "Should I adjust ATR multiplier?",
-                "Is 4:1 R:R optimal for gold?",
-                "Analyze my losing streaks",
-              ].map((q) => (
-                <button
-                  key={q}
-                  onClick={() => {
-                    setChatInput(q);
-                    chatMutation.mutate(q);
-                  }}
-                  disabled={isLoading || !hasCachedData}
-                  className="text-xs px-2.5 py-1 rounded-full border bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors disabled:opacity-50"
-                  data-testid={`button-quick-${q.slice(0, 15).replace(/\s/g, "-").toLowerCase()}`}
-                >
-                  {q}
-                </button>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Loading State */}
-        {isLoading && (
+        {/* Chat Tab */}
+        {activeTab === "chat" && (
           <div className="space-y-4">
-            <Card>
-              <CardContent className="py-6">
-                <div className="flex items-center gap-3">
-                  <Loader2 className="w-5 h-5 animate-spin text-primary" />
-                  <div>
-                    <div className="text-sm font-medium">Analyzing your strategy...</div>
-                    <div className="text-xs text-muted-foreground">The AI is reviewing your backtest results, market context, and trade patterns</div>
+            {/* Chat Thread */}
+            <Card className="flex flex-col">
+              <CardHeader className="pb-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <MessageSquare className="w-4 h-4 text-primary" />
+                    <CardTitle className="text-base">Strategy Chat</CardTitle>
+                    {chatMessages.length > 0 && (
+                      <Badge variant="outline" className="text-[10px]">
+                        {chatMessages.filter(m => m.role === "user").length} messages
+                      </Badge>
+                    )}
                   </div>
-                </div>
-              </CardContent>
-            </Card>
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <Skeleton className="h-48" />
-              <Skeleton className="h-48" />
-            </div>
-          </div>
-        )}
-
-        {/* Analysis Results */}
-        {analysis && !isLoading && (
-          <div className="space-y-4">
-            {/* Overall Assessment */}
-            <Card data-testid="card-overall-assessment">
-              <CardHeader className="pb-3">
-                <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-md bg-primary/10 flex items-center justify-center">
-                    <Brain className="w-3.5 h-3.5 text-primary" />
-                  </div>
-                  <CardTitle className="text-base">Overall Assessment</CardTitle>
+                  {chatMessages.length > 0 && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 text-xs text-muted-foreground"
+                      onClick={() => clearChatMutation.mutate()}
+                      disabled={clearChatMutation.isPending}
+                      data-testid="button-clear-chat"
+                    >
+                      <Trash2 className="w-3 h-3 mr-1" />
+                      Clear
+                    </Button>
+                  )}
                 </div>
               </CardHeader>
-              <CardContent>
-                <p className="text-sm text-muted-foreground leading-relaxed" data-testid="text-overall-assessment">
-                  {analysis.overallAssessment}
-                </p>
+              <CardContent className="flex-1 pt-0">
+                {/* Messages */}
+                <div className="max-h-[400px] overflow-y-auto space-y-3 mb-3" data-testid="chat-messages">
+                  {chatMessages.length === 0 && !isLoading && (
+                    <div className="text-center py-8 text-muted-foreground">
+                      <Brain className="w-8 h-8 mx-auto mb-2 opacity-30" />
+                      <p className="text-sm">
+                        {hasCachedData
+                          ? "Ask the AI about your strategy — it remembers the conversation."
+                          : "Load market data first to start chatting."}
+                      </p>
+                    </div>
+                  )}
+                  {chatMessages.map((msg, i) => (
+                    <div
+                      key={i}
+                      className={`flex gap-2 ${msg.role === "user" ? "justify-end" : "justify-start"}`}
+                      data-testid={`chat-message-${msg.role}-${i}`}
+                    >
+                      {msg.role === "assistant" && (
+                        <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center shrink-0 mt-1">
+                          <Brain className="w-3.5 h-3.5 text-primary" />
+                        </div>
+                      )}
+                      <div
+                        className={`rounded-lg px-3 py-2 max-w-[80%] text-sm leading-relaxed ${
+                          msg.role === "user"
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-muted"
+                        }`}
+                      >
+                        {msg.role === "assistant" ? (
+                          <div className="whitespace-pre-wrap">{msg.content}</div>
+                        ) : (
+                          msg.content
+                        )}
+                      </div>
+                      {msg.role === "user" && (
+                        <div className="w-6 h-6 rounded-full bg-muted flex items-center justify-center shrink-0 mt-1">
+                          <User className="w-3.5 h-3.5" />
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  {chatMutation.isPending && (
+                    <div className="flex gap-2 justify-start">
+                      <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center shrink-0 mt-1">
+                        <Brain className="w-3.5 h-3.5 text-primary" />
+                      </div>
+                      <div className="bg-muted rounded-lg px-3 py-2 text-sm">
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      </div>
+                    </div>
+                  )}
+                  <div ref={chatEndRef} />
+                </div>
+
+                {/* Input */}
+                <div className="flex gap-2">
+                  <Textarea
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    placeholder={hasCachedData ? "Ask about your strategy..." : "Load market data first"}
+                    className="min-h-[44px] max-h-[100px] resize-none text-sm"
+                    disabled={!hasCachedData}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        handleChat();
+                      }
+                    }}
+                    data-testid="input-advisor-chat"
+                  />
+                  <Button
+                    onClick={handleChat}
+                    disabled={isLoading || !chatInput.trim() || !hasCachedData}
+                    size="icon"
+                    className="shrink-0 self-end"
+                    data-testid="button-send-chat"
+                  >
+                    {chatMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  </Button>
+                </div>
+
+                {/* Quick questions */}
+                <div className="flex gap-2 mt-3 flex-wrap">
+                  {[
+                    "Why is my win rate low?",
+                    "Should I adjust the R:R ratio?",
+                    "Analyze my losing streaks",
+                    "What params should I change next?",
+                  ].map((q) => (
+                    <button
+                      key={q}
+                      onClick={() => {
+                        if (!hasCachedData) return;
+                        setChatInput(q);
+                        setChatMessages(prev => [...prev, { role: "user", content: q }]);
+                        chatMutation.mutate(q);
+                      }}
+                      disabled={isLoading || !hasCachedData}
+                      className="text-xs px-2.5 py-1 rounded-full border bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors disabled:opacity-50"
+                      data-testid={`button-quick-${q.slice(0, 15).replace(/\s/g, "-").toLowerCase()}`}
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
               </CardContent>
             </Card>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {/* Market Analysis */}
-              <Card data-testid="card-market-analysis">
-                <CardHeader className="pb-3">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-md bg-emerald-500/10 flex items-center justify-center">
-                      <TrendingUp className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    </div>
-                    <CardTitle className="text-base">Market Analysis</CardTitle>
-                  </div>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-sm text-muted-foreground leading-relaxed" data-testid="text-market-analysis">
-                    {analysis.marketAnalysis}
-                  </p>
-                </CardContent>
-              </Card>
-
-              {/* Pattern Observations */}
-              <Card data-testid="card-pattern-observations">
-                <CardHeader className="pb-3">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-md bg-blue-500/10 flex items-center justify-center">
-                      <Sparkles className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                    </div>
-                    <CardTitle className="text-base">Pattern Observations</CardTitle>
-                  </div>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-sm text-muted-foreground leading-relaxed" data-testid="text-pattern-observations">
-                    {analysis.patternObservations}
-                  </p>
-                </CardContent>
-              </Card>
-            </div>
-
-            {/* Parameter Suggestions */}
-            {analysis.parameterSuggestions.length > 0 && (
-              <Card data-testid="card-parameter-suggestions">
-                <CardHeader className="pb-3">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-md bg-amber-500/10 flex items-center justify-center">
-                      <Settings2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                    </div>
-                    <CardTitle className="text-base">Suggested Parameter Tweaks</CardTitle>
-                  </div>
-                  <CardDescription className="text-xs">
-                    AI-recommended adjustments based on your backtest performance
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-3">
-                    {analysis.parameterSuggestions.map((sug, i) => (
-                      <div
-                        key={i}
-                        className="border rounded-lg p-3 space-y-2"
-                        data-testid={`suggestion-${sug.parameter}`}
-                      >
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-medium">{sug.parameter}</span>
-                            <div className="flex items-center gap-1.5 text-xs">
-                              <Badge variant="outline" className="font-mono">
-                                {String(sug.currentValue)}
-                              </Badge>
-                              <ChevronRight className="w-3 h-3 text-muted-foreground" />
-                              <Badge className="font-mono bg-primary/10 text-primary border-primary/20">
-                                {String(sug.suggestedValue)}
-                              </Badge>
-                            </div>
-                          </div>
-                        </div>
-                        <p className="text-xs text-muted-foreground leading-relaxed">
-                          <strong className="text-foreground/80">Why:</strong> {sug.rationale}
-                        </p>
-                        <p className="text-xs text-muted-foreground leading-relaxed">
-                          <strong className="text-foreground/80">Expected:</strong> {sug.expectedImpact}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                </CardContent>
-              </Card>
-            )}
-
-            {/* Risk Warnings */}
-            {analysis.riskWarnings.length > 0 && (
-              <Card data-testid="card-risk-warnings">
-                <CardHeader className="pb-3">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-md bg-red-500/10 flex items-center justify-center">
-                      <AlertTriangle className="w-3.5 h-3.5 text-red-600 dark:text-red-400" />
-                    </div>
-                    <CardTitle className="text-base">Risk Warnings</CardTitle>
-                  </div>
-                </CardHeader>
-                <CardContent>
-                  <ul className="space-y-2">
-                    {analysis.riskWarnings.map((warning, i) => (
-                      <li key={i} className="flex items-start gap-2 text-sm" data-testid={`warning-${i}`}>
-                        <AlertTriangle className="w-3.5 h-3.5 text-red-500 shrink-0 mt-0.5" />
-                        <span className="text-muted-foreground leading-relaxed">{warning}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </CardContent>
-              </Card>
-            )}
-
-            {/* Re-analyze button */}
-            <div className="flex justify-center pt-2">
-              <Button
-                variant="outline"
-                onClick={handleAnalyze}
-                disabled={isLoading}
-                data-testid="button-reanalyze"
-              >
-                <RefreshCw className="w-4 h-4 mr-1.5" />
-                Re-analyze with Latest Data
-              </Button>
-            </div>
           </div>
         )}
 
-        {/* Empty State */}
-        {!analysis && !isLoading && (
-          <div className="flex items-center justify-center py-16">
-            <div className="text-center max-w-sm">
-              <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-4">
-                <Brain className="w-8 h-8 text-primary" />
+        {/* Analysis Tab */}
+        {activeTab === "analysis" && (
+          <div className="space-y-4">
+            {/* Loading State */}
+            {analyzeMutation.isPending && (
+              <div className="space-y-4">
+                <Card>
+                  <CardContent className="py-6">
+                    <div className="flex items-center gap-3">
+                      <Loader2 className="w-5 h-5 animate-spin text-primary" />
+                      <div>
+                        <div className="text-sm font-medium">Running full analysis...</div>
+                        <div className="text-xs text-muted-foreground">The AI is reviewing your backtest results, market context, and trade patterns</div>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <Skeleton className="h-48" />
+                  <Skeleton className="h-48" />
+                </div>
               </div>
-              {!hasCachedData ? (
-                <>
-                  <h2 className="text-lg font-semibold mb-2">Data Required</h2>
-                  <p className="text-sm text-muted-foreground mb-4">
-                    The AI advisor needs market data to analyze. Fetch price data first, then run a backtest so the AI has something meaningful to work with.
-                  </p>
-                  <div className="flex gap-2 justify-center">
-                    <Button
-                      onClick={() => fetchAllMutation.mutate()}
-                      disabled={fetchAllMutation.isPending}
-                      data-testid="button-fetch-data-empty"
-                    >
-                      {fetchAllMutation.isPending ? (
-                        <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
-                      ) : (
-                        <Download className="w-4 h-4 mr-1.5" />
-                      )}
-                      Fetch Market Data
-                    </Button>
+            )}
+
+            {/* Analysis Results */}
+            {analysis && !analyzeMutation.isPending && (
+              <div className="space-y-4">
+                <Card data-testid="card-overall-assessment">
+                  <CardHeader className="pb-3">
+                    <div className="flex items-center gap-2">
+                      <div className="w-7 h-7 rounded-md bg-primary/10 flex items-center justify-center">
+                        <Brain className="w-3.5 h-3.5 text-primary" />
+                      </div>
+                      <CardTitle className="text-base">Overall Assessment</CardTitle>
+                    </div>
+                  </CardHeader>
+                  <CardContent>
+                    <p className="text-sm text-muted-foreground leading-relaxed" data-testid="text-overall-assessment">
+                      {analysis.overallAssessment}
+                    </p>
+                  </CardContent>
+                </Card>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <Card data-testid="card-market-analysis">
+                    <CardHeader className="pb-3">
+                      <div className="flex items-center gap-2">
+                        <div className="w-7 h-7 rounded-md bg-emerald-500/10 flex items-center justify-center">
+                          <TrendingUp className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        </div>
+                        <CardTitle className="text-base">Market Analysis</CardTitle>
+                      </div>
+                    </CardHeader>
+                    <CardContent>
+                      <p className="text-sm text-muted-foreground leading-relaxed" data-testid="text-market-analysis">
+                        {analysis.marketAnalysis}
+                      </p>
+                    </CardContent>
+                  </Card>
+
+                  <Card data-testid="card-pattern-observations">
+                    <CardHeader className="pb-3">
+                      <div className="flex items-center gap-2">
+                        <div className="w-7 h-7 rounded-md bg-blue-500/10 flex items-center justify-center">
+                          <Sparkles className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                        </div>
+                        <CardTitle className="text-base">Pattern Observations</CardTitle>
+                      </div>
+                    </CardHeader>
+                    <CardContent>
+                      <p className="text-sm text-muted-foreground leading-relaxed" data-testid="text-pattern-observations">
+                        {analysis.patternObservations}
+                      </p>
+                    </CardContent>
+                  </Card>
+                </div>
+
+                {analysis.parameterSuggestions.length > 0 && (
+                  <Card data-testid="card-parameter-suggestions">
+                    <CardHeader className="pb-3">
+                      <div className="flex items-center gap-2">
+                        <div className="w-7 h-7 rounded-md bg-amber-500/10 flex items-center justify-center">
+                          <Settings2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                        </div>
+                        <CardTitle className="text-base">Suggested Parameter Tweaks</CardTitle>
+                      </div>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="space-y-3">
+                        {analysis.parameterSuggestions.map((sug, i) => (
+                          <div
+                            key={i}
+                            className="border rounded-lg p-3 space-y-2"
+                            data-testid={`suggestion-${sug.parameter}`}
+                          >
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <div className="flex items-center gap-2">
+                                <span className="text-sm font-medium">{sug.parameter}</span>
+                                <div className="flex items-center gap-1.5 text-xs">
+                                  <Badge variant="outline" className="font-mono">
+                                    {String(sug.currentValue)}
+                                  </Badge>
+                                  <ChevronRight className="w-3 h-3 text-muted-foreground" />
+                                  <Badge className="font-mono bg-primary/10 text-primary border-primary/20">
+                                    {String(sug.suggestedValue)}
+                                  </Badge>
+                                </div>
+                              </div>
+                            </div>
+                            <p className="text-xs text-muted-foreground leading-relaxed">
+                              <strong className="text-foreground/80">Why:</strong> {sug.rationale}
+                            </p>
+                            <p className="text-xs text-muted-foreground leading-relaxed">
+                              <strong className="text-foreground/80">Expected:</strong> {sug.expectedImpact}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+
+                {analysis.riskWarnings.length > 0 && (
+                  <Card data-testid="card-risk-warnings">
+                    <CardHeader className="pb-3">
+                      <div className="flex items-center gap-2">
+                        <div className="w-7 h-7 rounded-md bg-red-500/10 flex items-center justify-center">
+                          <AlertTriangle className="w-3.5 h-3.5 text-red-600 dark:text-red-400" />
+                        </div>
+                        <CardTitle className="text-base">Risk Warnings</CardTitle>
+                      </div>
+                    </CardHeader>
+                    <CardContent>
+                      <ul className="space-y-2">
+                        {analysis.riskWarnings.map((warning, i) => (
+                          <li key={i} className="flex items-start gap-2 text-sm" data-testid={`warning-${i}`}>
+                            <AlertTriangle className="w-3.5 h-3.5 text-red-500 shrink-0 mt-0.5" />
+                            <span className="text-muted-foreground leading-relaxed">{warning}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </CardContent>
+                  </Card>
+                )}
+
+                <div className="flex justify-center pt-2">
+                  <Button
+                    variant="outline"
+                    onClick={handleAnalyze}
+                    disabled={analyzeMutation.isPending}
+                    data-testid="button-reanalyze"
+                  >
+                    <RefreshCw className="w-4 h-4 mr-1.5" />
+                    Re-analyze with Latest Data
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {/* Empty state for analysis */}
+            {!analysis && !analyzeMutation.isPending && (
+              <div className="flex items-center justify-center py-16">
+                <div className="text-center max-w-sm">
+                  <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-4">
+                    <Sparkles className="w-8 h-8 text-primary" />
                   </div>
-                </>
-              ) : !hasBacktests ? (
-                <>
-                  <h2 className="text-lg font-semibold mb-2">Run a Backtest First</h2>
-                  <p className="text-sm text-muted-foreground mb-4">
-                    Market data is loaded ({marketStatus!.data.xauusd.h1} candles). Run a backtest so the AI can analyze your strategy's real performance.
-                  </p>
-                  <Button onClick={() => navigate("/backtest")} data-testid="button-go-backtest-empty">
-                    Go to Backtest
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <h2 className="text-lg font-semibold mb-2">Ready to Analyze</h2>
-                  <p className="text-sm text-muted-foreground mb-6">
-                    Click "Run Full Analysis" to get AI-powered insights on your strategy performance, or ask a specific question above.
-                  </p>
-                  <Button onClick={handleAnalyze} disabled={isLoading} data-testid="button-start-analysis">
-                    <Sparkles className="w-4 h-4 mr-1.5" />
-                    Run Full Analysis
-                  </Button>
-                </>
-              )}
-            </div>
+                  {!hasCachedData ? (
+                    <>
+                      <h2 className="text-lg font-semibold mb-2">Data Required</h2>
+                      <p className="text-sm text-muted-foreground mb-4">
+                        Fetch market data first for a structured analysis.
+                      </p>
+                      <Button
+                        onClick={() => fetchAllMutation.mutate()}
+                        disabled={fetchAllMutation.isPending}
+                        data-testid="button-fetch-data-empty"
+                      >
+                        {fetchAllMutation.isPending ? (
+                          <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+                        ) : (
+                          <Download className="w-4 h-4 mr-1.5" />
+                        )}
+                        Fetch Market Data
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <h2 className="text-lg font-semibold mb-2">Run Full Analysis</h2>
+                      <p className="text-sm text-muted-foreground mb-6">
+                        Get a structured breakdown of market context, patterns, parameter suggestions, and risk warnings.
+                      </p>
+                      <Button onClick={handleAnalyze} data-testid="button-start-analysis">
+                        <Sparkles className="w-4 h-4 mr-1.5" />
+                        Run Full Analysis
+                      </Button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
