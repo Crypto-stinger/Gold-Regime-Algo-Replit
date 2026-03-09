@@ -1,18 +1,100 @@
 import pg from "pg";
-import type { BacktestResult } from "../shared/schema";
+import type { BacktestResult, Candle } from "../shared/schema";
 
 export interface IStorage {
   saveBacktestResult(result: BacktestResult): Promise<BacktestResult>;
   getBacktestResult(id: string): Promise<BacktestResult | undefined>;
   listBacktestResults(): Promise<BacktestResult[]>;
   deleteBacktestResult(id: string): Promise<void>;
+  upsertCandles(timeframe: string, candles: Candle[]): Promise<number>;
+  getCandles(timeframe: string): Promise<Candle[]>;
+  getCandleCount(timeframe: string): Promise<number>;
+  getCandleDateRange(timeframe: string): Promise<{ from: string; to: string } | null>;
 }
 
 const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
 });
 
+async function initPriceDataTable() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS price_data (
+      id SERIAL PRIMARY KEY,
+      timeframe TEXT NOT NULL,
+      timestamp TIMESTAMPTZ NOT NULL,
+      open NUMERIC NOT NULL,
+      high NUMERIC NOT NULL,
+      low NUMERIC NOT NULL,
+      close NUMERIC NOT NULL,
+      UNIQUE (timeframe, timestamp)
+    )
+  `);
+}
+
+initPriceDataTable().catch((err) =>
+  console.error("Failed to create price_data table:", err)
+);
+
 export class DatabaseStorage implements IStorage {
+  async upsertCandles(timeframe: string, candles: Candle[]): Promise<number> {
+    if (candles.length === 0) return 0;
+    const batchSize = 500;
+    let inserted = 0;
+    for (let i = 0; i < candles.length; i += batchSize) {
+      const batch = candles.slice(i, i + batchSize);
+      const values: any[] = [];
+      const placeholders: string[] = [];
+      batch.forEach((c, idx) => {
+        const offset = idx * 6;
+        placeholders.push(
+          `($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5}, $${offset + 6})`
+        );
+        values.push(timeframe, c.timestamp, c.open, c.high, c.low, c.close);
+      });
+      const result = await pool.query(
+        `INSERT INTO price_data (timeframe, timestamp, open, high, low, close)
+         VALUES ${placeholders.join(", ")}
+         ON CONFLICT (timeframe, timestamp) DO NOTHING`,
+        values
+      );
+      inserted += result.rowCount ?? 0;
+    }
+    return inserted;
+  }
+
+  async getCandles(timeframe: string): Promise<Candle[]> {
+    const { rows } = await pool.query(
+      `SELECT timestamp, open, high, low, close FROM price_data
+       WHERE timeframe = $1 ORDER BY timestamp ASC`,
+      [timeframe]
+    );
+    return rows.map((r: any) => ({
+      timestamp: r.timestamp instanceof Date ? r.timestamp.toISOString() : r.timestamp,
+      open: Number(r.open),
+      high: Number(r.high),
+      low: Number(r.low),
+      close: Number(r.close),
+    }));
+  }
+
+  async getCandleCount(timeframe: string): Promise<number> {
+    const { rows } = await pool.query(
+      `SELECT COUNT(*)::int AS count FROM price_data WHERE timeframe = $1`,
+      [timeframe]
+    );
+    return rows[0].count;
+  }
+
+  async getCandleDateRange(timeframe: string): Promise<{ from: string; to: string } | null> {
+    const { rows } = await pool.query(
+      `SELECT MIN(timestamp) AS min_ts, MAX(timestamp) AS max_ts FROM price_data WHERE timeframe = $1`,
+      [timeframe]
+    );
+    if (!rows[0].min_ts) return null;
+    const fmt = (v: any) => (v instanceof Date ? v.toISOString() : v);
+    return { from: fmt(rows[0].min_ts), to: fmt(rows[0].max_ts) };
+  }
+
   async saveBacktestResult(result: BacktestResult): Promise<BacktestResult> {
     await pool.query(
       `INSERT INTO backtest_results (id, config, trades, stats, equity_curve, regime_counts, monthly_returns, diagnostics, data_source, created_at)
