@@ -8,7 +8,7 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 - Midpoint no-trade band filter
 - Wick/body rejection validation for range entries
 - Trend acceptance confirmation for breakout entries
-- Session filter (London + New York hours)
+- Session filter (Asian, London, NewYork, Asian+London, London+NewYork, Asian+London+NewYork, All)
 - Event blackout loader (suppress entries around news)
 - Real CSV data upload support (H1/H4/Daily) or synthetic data generation
 - ATR-based dynamic stop losses, configurable R:R (default 4:1)
@@ -18,6 +18,7 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 - **Persistent price database**: All fetched candles stored in PostgreSQL, auto-loaded on startup, accumulates over time
 - **AI Auto-Tuner**: Automated parameter optimization — AI runs multiple backtests iteratively, adjusting params to maximize Return/DD ratio
 - **Live Market Analysis**: AI can analyze current gold market conditions — regime state, ATR, key S/R levels, daily trend, upcoming events, entry suggestions with exact SL/TP levels
+- **Time-of-day analysis**: Every backtest includes hourly and day-of-week performance breakdown; market snapshot includes historical volatility by hour/session/day
 - **Built-in economic event calendar**: Auto-generates NFP, CPI, FOMC, PPI, Retail Sales schedules for event blackout filter
 - **Asian market context**: Dashboard banner showing Nikkei 225, Hang Seng, China Large-Cap ETF data
 

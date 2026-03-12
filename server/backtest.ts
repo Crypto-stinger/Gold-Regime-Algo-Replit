@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import type {
   BacktestConfig, BacktestResult, BacktestStats, BacktestDiagnostics,
   Candle, EquityPoint, Trade, UploadedData,
+  HourlyPerformance, DayOfWeekPerformance,
 } from "../shared/schema";
 import { addFeatures, classifyRegime } from "./regime-engine";
 import { inSession, eventBlackout, midpointBlock, isBearishRejection, isBullishRejection, isGapBar, isSessionOpenCandle, buildORB, orbAligns, type SessionORB } from "./filters";
@@ -632,6 +633,57 @@ export function runBacktest(
     consecutiveLosses: maxConsecL,
   };
 
+  const hourlyMap = new Map<number, { trades: number; wins: number; losses: number; pnl: number; totalR: number; rangeTrades: number; trendTrades: number }>();
+  for (let h = 0; h < 24; h++) hourlyMap.set(h, { trades: 0, wins: 0, losses: 0, pnl: 0, totalR: 0, rangeTrades: 0, trendTrades: 0 });
+  for (const t of trades) {
+    const entryHour = new Date(t.entryTime).getUTCHours();
+    const bucket = hourlyMap.get(entryHour)!;
+    bucket.trades++;
+    if (t.pnl > 0) bucket.wins++; else bucket.losses++;
+    bucket.pnl += t.pnl;
+    bucket.totalR += t.resultR;
+    if (t.regime === "range") bucket.rangeTrades++; else if (t.regime === "trend") bucket.trendTrades++;
+  }
+  const hourlyPerformance: HourlyPerformance[] = Array.from(hourlyMap.entries())
+    .filter(([_, d]) => d.trades > 0)
+    .map(([hour, d]) => ({
+      hour,
+      trades: d.trades,
+      wins: d.wins,
+      losses: d.losses,
+      winRate: +(d.wins / d.trades * 100).toFixed(1),
+      pnl: +d.pnl.toFixed(2),
+      avgR: +(d.totalR / d.trades).toFixed(2),
+      rangeTrades: d.rangeTrades,
+      trendTrades: d.trendTrades,
+    }))
+    .sort((a, b) => a.hour - b.hour);
+
+  const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const dowMap = new Map<number, { trades: number; wins: number; losses: number; pnl: number; totalR: number }>();
+  for (let d = 0; d < 7; d++) dowMap.set(d, { trades: 0, wins: 0, losses: 0, pnl: 0, totalR: 0 });
+  for (const t of trades) {
+    const dow = new Date(t.entryTime).getUTCDay();
+    const bucket = dowMap.get(dow)!;
+    bucket.trades++;
+    if (t.pnl > 0) bucket.wins++; else bucket.losses++;
+    bucket.pnl += t.pnl;
+    bucket.totalR += t.resultR;
+  }
+  const dayOfWeekPerformance: DayOfWeekPerformance[] = Array.from(dowMap.entries())
+    .filter(([_, d]) => d.trades > 0)
+    .map(([day, d]) => ({
+      day,
+      dayName: dayNames[day],
+      trades: d.trades,
+      wins: d.wins,
+      losses: d.losses,
+      winRate: +(d.wins / d.trades * 100).toFixed(1),
+      pnl: +d.pnl.toFixed(2),
+      avgR: +(d.totalR / d.trades).toFixed(2),
+    }))
+    .sort((a, b) => a.day - b.day);
+
   return {
     id: randomUUID(),
     config,
@@ -640,6 +692,8 @@ export function runBacktest(
     equityCurve,
     regimeCounts,
     monthlyReturns,
+    hourlyPerformance,
+    dayOfWeekPerformance,
     diagnostics,
     dataSource,
     createdAt: new Date().toISOString(),

@@ -5,12 +5,18 @@ export function inSession(timestamp: string, sessionMode: string): boolean {
   const hour = d.getUTCHours();
 
   switch (sessionMode) {
+    case "Asian":
+      return hour >= 0 && hour < 7;
+    case "Asian+London":
+      return hour >= 0 && hour < 16;
     case "London":
       return hour >= 7 && hour < 16;
     case "NewYork":
       return hour >= 12 && hour < 21;
     case "London+NewYork":
       return hour >= 7 && hour < 21;
+    case "Asian+London+NewYork":
+      return hour >= 0 && hour < 21;
     case "All":
       return true;
     default:
@@ -84,6 +90,9 @@ export type SessionORB = {
 
 export function getSessionOpenHour(sessionMode: string): number {
   switch (sessionMode) {
+    case "Asian": return 0;
+    case "Asian+London": return 0;
+    case "Asian+London+NewYork": return 0;
     case "London": return 7;
     case "NewYork": return 12;
     case "London+NewYork": return 7;

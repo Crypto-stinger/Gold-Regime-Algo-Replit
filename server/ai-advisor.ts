@@ -128,7 +128,7 @@ const BACKTEST_TOOL_DEFINITION = {
         midpointBandPct: { type: "number", description: "No-trade zone width (0.01-0.5)" },
         retestBuffer: { type: "number", description: "Acceptance retest tolerance (0.5-50)" },
         wickRatio: { type: "number", description: "Rejection candle wick ratio (0.3-5)" },
-        sessionMode: { type: "string", enum: ["London+NewYork", "London", "NewYork", "All"] },
+        sessionMode: { type: "string", enum: ["London+NewYork", "London", "NewYork", "Asian", "Asian+London", "Asian+London+NewYork", "All"] },
         maxTradesPerDay: { type: "number", description: "Max trades per day (1-10)" },
         riskPerTradePct: { type: "number", description: "% of balance risked per trade (0.1-10)" },
         leverage: { type: "number", description: "Position size multiplier (1-200)" },
@@ -385,6 +385,76 @@ export function getMarketSnapshot(): string {
     parts.push(`Overall Asian sentiment: ${avgChange >= 0.5 ? 'RISK-ON (bearish gold)' : avgChange <= -0.5 ? 'RISK-OFF (bullish gold)' : 'NEUTRAL'} (avg: ${avgChange >= 0 ? '+' : ''}${avgChange.toFixed(2)}%)`);
   }
 
+  if (h1.length > 100) {
+    parts.push(`\n=== HISTORICAL TIME-OF-DAY ANALYSIS ===`);
+    parts.push(`Based on ${h1.length} H1 candles in database:`);
+    const hourlyVolatility = new Map<number, { totalRange: number; totalBody: number; count: number; bullish: number; bearish: number }>();
+    for (let h = 0; h < 24; h++) hourlyVolatility.set(h, { totalRange: 0, totalBody: 0, count: 0, bullish: 0, bearish: 0 });
+    for (const c of h1) {
+      const hour = new Date(c.timestamp).getUTCHours();
+      const bucket = hourlyVolatility.get(hour)!;
+      bucket.totalRange += c.high - c.low;
+      bucket.totalBody += Math.abs(c.close - c.open);
+      bucket.count++;
+      if (c.close > c.open) bucket.bullish++;
+      else if (c.close < c.open) bucket.bearish++;
+    }
+
+    const hourlyStats = Array.from(hourlyVolatility.entries())
+      .filter(([_, d]) => d.count > 5)
+      .map(([hour, d]) => ({
+        hour,
+        avgRange: d.totalRange / d.count,
+        avgBody: d.totalBody / d.count,
+        bullishPct: (d.bullish / d.count) * 100,
+        count: d.count,
+      }))
+      .sort((a, b) => b.avgRange - a.avgRange);
+
+    const topVolatile = hourlyStats.slice(0, 5);
+    const lowVolatile = hourlyStats.slice(-3);
+    const asianHours = hourlyStats.filter(h => h.hour >= 0 && h.hour < 7);
+    const londonHours = hourlyStats.filter(h => h.hour >= 7 && h.hour < 16);
+    const nyHours = hourlyStats.filter(h => h.hour >= 12 && h.hour < 21);
+
+    parts.push(`\nMost volatile hours (UTC): ${topVolatile.map(h => `${h.hour}:00 (avg range: ${h.avgRange.toFixed(2)}, body: ${h.avgBody.toFixed(2)}, ${h.bullishPct.toFixed(0)}% bullish)`).join(' | ')}`);
+    parts.push(`Quietest hours (UTC): ${lowVolatile.map(h => `${h.hour}:00 (avg range: ${h.avgRange.toFixed(2)})`).join(' | ')}`);
+
+    if (asianHours.length > 0) {
+      const asianAvgRange = asianHours.reduce((s, h) => s + h.avgRange, 0) / asianHours.length;
+      const asianBullish = asianHours.reduce((s, h) => s + h.bullishPct, 0) / asianHours.length;
+      parts.push(`\nAsian session (00-07 UTC): avg range ${asianAvgRange.toFixed(2)}, ${asianBullish.toFixed(0)}% bullish`);
+      const bestAsian = asianHours.sort((a, b) => b.avgRange - a.avgRange)[0];
+      if (bestAsian) parts.push(`Best Asian hour: ${bestAsian.hour}:00 UTC (range ${bestAsian.avgRange.toFixed(2)}, ${bestAsian.bullishPct.toFixed(0)}% bullish)`);
+    }
+    if (londonHours.length > 0) {
+      const londonAvgRange = londonHours.reduce((s, h) => s + h.avgRange, 0) / londonHours.length;
+      parts.push(`London session (07-16 UTC): avg range ${londonAvgRange.toFixed(2)}`);
+    }
+    if (nyHours.length > 0) {
+      const nyAvgRange = nyHours.reduce((s, h) => s + h.avgRange, 0) / nyHours.length;
+      parts.push(`New York session (12-21 UTC): avg range ${nyAvgRange.toFixed(2)}`);
+    }
+
+    const dayVolatility = new Map<number, { totalRange: number; count: number; bullish: number }>();
+    const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    for (let d = 0; d < 7; d++) dayVolatility.set(d, { totalRange: 0, count: 0, bullish: 0 });
+    for (const c of h1) {
+      const dow = new Date(c.timestamp).getUTCDay();
+      const bucket = dayVolatility.get(dow)!;
+      bucket.totalRange += c.high - c.low;
+      bucket.count++;
+      if (c.close > c.open) bucket.bullish++;
+    }
+    parts.push(`\nDay-of-week volatility:`);
+    Array.from(dayVolatility.entries())
+      .filter(([_, d]) => d.count > 5)
+      .sort((a, b) => a[0] - b[0])
+      .forEach(([day, d]) => {
+        parts.push(`  ${dayNames[day]}: avg range ${(d.totalRange / d.count).toFixed(2)} (${d.count} candles, ${((d.bullish / d.count) * 100).toFixed(0)}% bullish)`);
+      });
+  }
+
   return parts.join('\n');
 }
 
@@ -444,6 +514,24 @@ function executeBacktest(params: Record<string, any>): { success: boolean; resul
       summary.push(`Monthly: ${result.monthlyReturns.map(m => `${m.month}: ${m.return >= 0 ? '+' : ''}${m.return.toFixed(1)}%`).join(', ')}`);
     }
 
+    if (result.hourlyPerformance && result.hourlyPerformance.length > 0) {
+      summary.push(``);
+      summary.push(`HOURLY PERFORMANCE (by entry hour UTC):`);
+      const profitable = result.hourlyPerformance.filter(h => h.pnl > 0).sort((a, b) => b.pnl - a.pnl);
+      const losing = result.hourlyPerformance.filter(h => h.pnl <= 0).sort((a, b) => a.pnl - b.pnl);
+      if (profitable.length > 0) {
+        summary.push(`  Best hours: ${profitable.slice(0, 5).map(h => `${h.hour}:00 (${h.trades}t, ${h.winRate}%WR, $${h.pnl.toFixed(0)}, avgR ${h.avgR})`).join(' | ')}`);
+      }
+      if (losing.length > 0) {
+        summary.push(`  Worst hours: ${losing.slice(0, 3).map(h => `${h.hour}:00 (${h.trades}t, ${h.winRate}%WR, $${h.pnl.toFixed(0)}, avgR ${h.avgR})`).join(' | ')}`);
+      }
+      summary.push(`  All hours: ${result.hourlyPerformance.map(h => `${h.hour}h:${h.trades}t/${h.winRate}%/$${h.pnl.toFixed(0)}`).join(', ')}`);
+    }
+
+    if (result.dayOfWeekPerformance && result.dayOfWeekPerformance.length > 0) {
+      summary.push(`DAY-OF-WEEK: ${result.dayOfWeekPerformance.map(d => `${d.dayName.substring(0, 3)}:${d.trades}t/${d.winRate}%/$${d.pnl.toFixed(0)}`).join(', ')}`);
+    }
+
     return { success: true, result: summary.join('\n'), backtestId: result.id, fullConfig: parsed.data as Record<string, any> };
   } catch (err: any) {
     return { success: false, error: err.message };
@@ -463,6 +551,17 @@ YOU CAN AND SHOULD:
 - RETRIEVE saved strategies using the list_strategies tool when user asks to compare, recall, or review saved configs
 - When saving strategies, always include the FULL config object and stats from the most recent backtest run
 
+CURRENT GOLD MARKET CONTEXT (2025-2026):
+- Gold is in an unprecedented bull run driven by geopolitical conflicts, wars, and economic uncertainty
+- Heavy bullish momentum with violent retracements — NOT a normal range-bound market
+- Entry point is CRUCIAL: buy at the bottom of retracement ranges, sell at the top, and ride trends
+- Be cautious of breakouts — many are false breakouts in this volatile environment
+- Asian session (00:00-07:00 UTC) often sets the day's direction for gold — use it as a leading indicator
+- The right TIME OF DAY to trade is critical for edge — backtest data reveals which hours perform best
+- Every backtest now includes HOURLY PERFORMANCE data — analyze it to find optimal trading windows
+- When recommending strategies, always highlight the best and worst hours from the data
+- Asian session overlap with early London (06:00-09:00 UTC) and London-NY overlap (12:00-16:00 UTC) are historically significant
+
 STRATEGY OVERVIEW:
 - ATR-based stop losses, configurable R:R ratio, risk-based position sizing
 - Range trading at H4 support/resistance, Trend trading on breakout acceptance
@@ -471,7 +570,7 @@ STRATEGY OVERVIEW:
 - lotSize is auto-calculated from riskPerTradePct — do NOT set lotSize directly
 
 KEY PARAMETERS (with ranges):
-Entry/Structure: rewardRatio(1-20), atrStopMultiplier(0.5-5), compressionThreshold(0.001-0.1), expansionThreshold(1.01-3), rangeWidthBars(5-50), midpointBandPct(0.01-0.5), retestBuffer(0.5-50), wickRatio(0.3-5), sessionMode, maxTradesPerDay(1-10)
+Entry/Structure: rewardRatio(1-20), atrStopMultiplier(0.5-5), compressionThreshold(0.001-0.1), expansionThreshold(1.01-3), rangeWidthBars(5-50), midpointBandPct(0.01-0.5), retestBuffer(0.5-50), wickRatio(0.3-5), sessionMode(London+NewYork|London|NewYork|Asian|Asian+London|Asian+London+NewYork|All), maxTradesPerDay(1-10)
 Risk: riskPerTradePct(0.1-10), leverage(1-200), maxDrawdownPct(5-100), maxDailyLossPct(0.5-20), maxConsecutiveLosses(1-20), postLossCooldownBars(0-20), reduceSizeAfterLoss(bool), reducedRiskPerTradePct(0.1-10), atrRiskScaleEnabled(bool), atrRiskScaleThreshold(1.01-5), atrRiskScaleFactor(0.1-1), secondTradeRiskFactor(0.1-1)
 
 OPTIMIZATION APPROACH:
@@ -744,7 +843,7 @@ Entry/Structure:
 - midpointBandPct (0.01-0.5, default 0.10) — no-trade zone width
 - retestBuffer (0.1-20, default 12.0) — acceptance retest tolerance
 - wickRatio (0.5-5, default 0.6) — rejection candle validation
-- sessionMode — London+NewYork, London, NewYork, All
+- sessionMode — Asian, Asian+London, London, NewYork, London+NewYork, Asian+London+NewYork, All
 - maxTradesPerDay (1-20, default 5)
 
 Risk Management:

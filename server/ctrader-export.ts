@@ -541,9 +541,12 @@ namespace cAlgo.Robots
         {
             switch (SessionMode)
             {
+                case "Asian": return utcHour >= 0 && utcHour < 7;
+                case "Asian+London": return utcHour >= 0 && utcHour < 16;
                 case "London": return utcHour >= 7 && utcHour < 16;
                 case "NewYork": return utcHour >= 12 && utcHour < 21;
                 case "London+NewYork": return utcHour >= 7 && utcHour < 21;
+                case "Asian+London+NewYork": return utcHour >= 0 && utcHour < 21;
                 case "All": return true;
                 default: return utcHour >= 7 && utcHour < 21;
             }
@@ -553,9 +556,12 @@ namespace cAlgo.Robots
         {
             switch (SessionMode)
             {
+                case "Asian": return utcHour == 0;
+                case "Asian+London": return utcHour == 0;
                 case "London": return utcHour == 7;
                 case "NewYork": return utcHour == 12;
                 case "London+NewYork": return utcHour == 7;
+                case "Asian+London+NewYork": return utcHour == 0;
                 case "All": return utcHour == 0;
                 default: return utcHour == 7;
             }

@@ -682,10 +682,13 @@ export default function BacktestPage() {
                             </SelectTrigger>
                           </FormControl>
                           <SelectContent>
-                            <SelectItem value="London+NewYork">London + New York</SelectItem>
-                            <SelectItem value="London">London Only</SelectItem>
-                            <SelectItem value="NewYork">New York Only</SelectItem>
-                            <SelectItem value="All">All Sessions</SelectItem>
+                            <SelectItem value="Asian">Asian Only (00-07 UTC)</SelectItem>
+                            <SelectItem value="Asian+London">Asian + London (00-16 UTC)</SelectItem>
+                            <SelectItem value="London">London Only (07-16 UTC)</SelectItem>
+                            <SelectItem value="NewYork">New York Only (12-21 UTC)</SelectItem>
+                            <SelectItem value="London+NewYork">London + New York (07-21 UTC)</SelectItem>
+                            <SelectItem value="Asian+London+NewYork">All Major Sessions (00-21 UTC)</SelectItem>
+                            <SelectItem value="All">All Sessions (24h)</SelectItem>
                           </SelectContent>
                         </Select>
                         <FormMessage />

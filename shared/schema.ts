@@ -14,7 +14,7 @@ export const backtestConfigSchema = z.object({
   midpointBandPct: z.number().min(0.01).max(0.5).default(0.10),
   retestBuffer: z.number().min(0.5).max(50).default(12.0),
   wickRatio: z.number().min(0.3).max(5).default(0.6),
-  sessionMode: z.enum(["London+NewYork", "London", "NewYork", "All"]).default("London+NewYork"),
+  sessionMode: z.enum(["London+NewYork", "London", "NewYork", "Asian", "Asian+London", "Asian+London+NewYork", "All"]).default("London+NewYork"),
   maxTradesPerDay: z.number().min(1).max(10).default(5),
   newsBeforeMin: z.number().min(0).max(240).default(30),
   newsAfterMin: z.number().min(0).max(240).default(30),
@@ -142,6 +142,29 @@ export type BacktestStats = {
   consecutiveLosses: number;
 };
 
+export type HourlyPerformance = {
+  hour: number;
+  trades: number;
+  wins: number;
+  losses: number;
+  winRate: number;
+  pnl: number;
+  avgR: number;
+  rangeTrades: number;
+  trendTrades: number;
+};
+
+export type DayOfWeekPerformance = {
+  day: number;
+  dayName: string;
+  trades: number;
+  wins: number;
+  losses: number;
+  winRate: number;
+  pnl: number;
+  avgR: number;
+};
+
 export type BacktestResult = {
   id: string;
   config: BacktestConfig;
@@ -150,6 +173,8 @@ export type BacktestResult = {
   equityCurve: EquityPoint[];
   regimeCounts: { range: number; trend: number; no_trade: number };
   monthlyReturns: { month: string; return: number; trades: number }[];
+  hourlyPerformance?: HourlyPerformance[];
+  dayOfWeekPerformance?: DayOfWeekPerformance[];
   diagnostics: BacktestDiagnostics;
   dataSource: "real" | "synthetic";
   createdAt: string;
