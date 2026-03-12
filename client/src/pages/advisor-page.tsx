@@ -161,9 +161,14 @@ export default function AdvisorPage() {
       setDisplayMessages(prev => {
         const updated = [...prev];
         if (data.actions && data.actions.length > 0) {
+          const btCount = data.actions.filter((a: any) => a.type === "run_backtest").length;
+          const snapCount = data.actions.filter((a: any) => a.type === "get_market_snapshot").length;
+          const parts: string[] = [];
+          if (btCount > 0) parts.push(`Ran ${btCount} backtest${btCount > 1 ? 's' : ''}`);
+          if (snapCount > 0) parts.push(`Analyzed live market`);
           updated.push({
             role: "action",
-            content: `Ran ${data.actions.length} backtest${data.actions.length > 1 ? 's' : ''}`,
+            content: parts.join(' + ') || `${data.actions.length} action${data.actions.length > 1 ? 's' : ''}`,
             actions: data.actions,
           });
         }
@@ -588,17 +593,54 @@ export default function AdvisorPage() {
                   )}
                   {displayMessages.map((msg, i) => {
                     if (msg.role === "action" && msg.actions) {
-                      const validActions = msg.actions.filter(a => a.params && Object.keys(a.params).length > 0 && !a.result.startsWith('ERROR:'));
+                      const snapshotActions = msg.actions.filter(a => a.type === "get_market_snapshot");
+                      const backtestActions = msg.actions.filter(a => a.type !== "get_market_snapshot");
+                      const validActions = backtestActions.filter(a => a.params && Object.keys(a.params).length > 0 && !a.result.startsWith('ERROR:'));
                       const bestAction = validActions.length > 0 ? validActions.reduce((best, cur) => {
                         const getReturnDD = (r: string) => {
-                          const m = r.match(/Return\/DD:\s*([\d.]+)/);
+                          const m = r.match(/Return\/DD(?:\s+Ratio)?:\s*([\d.]+)/);
                           return m ? parseFloat(m[1]) : 0;
                         };
                         return getReturnDD(cur.result) > getReturnDD(best.result) ? cur : best;
                       }, validActions[0]) : null;
                       return (
-                        <div key={i} className="flex justify-center" data-testid={`chat-action-${i}`}>
-                          <div className="w-full max-w-[95%] border-2 border-amber-500/40 bg-amber-500/5 rounded-xl p-4 space-y-3">
+                        <div key={i} className="flex justify-center flex-col gap-3" data-testid={`chat-action-${i}`}>
+                          {snapshotActions.length > 0 && (
+                            <div className="w-full max-w-[95%] mx-auto border-2 border-blue-500/40 bg-blue-500/5 rounded-xl p-4 space-y-2">
+                              <div className="flex items-center gap-2 text-sm font-semibold text-blue-600 dark:text-blue-400">
+                                <TrendingUp className="w-4 h-4" />
+                                Live Market Analysis
+                              </div>
+                              {snapshotActions.map((sa, si) => {
+                                const lines = sa.result.split('\n');
+                                const sections: { title: string; lines: string[] }[] = [];
+                                let currentSection = { title: "Overview", lines: [] as string[] };
+                                for (const line of lines) {
+                                  if (line.startsWith('===') && line.endsWith('===')) {
+                                    if (currentSection.lines.length > 0) sections.push(currentSection);
+                                    currentSection = { title: line.replace(/===/g, '').trim(), lines: [] };
+                                  } else if (line.trim()) {
+                                    currentSection.lines.push(line);
+                                  }
+                                }
+                                if (currentSection.lines.length > 0) sections.push(currentSection);
+                                return (
+                                  <div key={si} className="space-y-2 text-xs font-mono">
+                                    {sections.map((sec, si2) => (
+                                      <div key={si2}>
+                                        <div className="font-semibold text-blue-700 dark:text-blue-300 text-[11px] uppercase tracking-wider">{sec.title}</div>
+                                        {sec.lines.map((l, li) => (
+                                          <div key={li} className={`text-muted-foreground ${l.includes('ELEVATED') || l.includes('CRITICAL') || l.includes('HIGH') ? 'text-amber-600 dark:text-amber-400' : ''} ${l.includes('BUY') ? 'text-green-600 dark:text-green-400' : ''} ${l.includes('SELL') ? 'text-red-500 dark:text-red-400' : ''} ${l.includes('BULLISH') ? 'text-green-600 dark:text-green-400' : ''} ${l.includes('BEARISH') ? 'text-red-500 dark:text-red-400' : ''}`}>{l}</div>
+                                        ))}
+                                      </div>
+                                    ))}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                          {backtestActions.length > 0 && (
+                          <div className="w-full max-w-[95%] mx-auto border-2 border-amber-500/40 bg-amber-500/5 rounded-xl p-4 space-y-3">
                             <div className="flex items-center justify-between">
                               <div className="flex items-center gap-2 text-sm font-semibold text-amber-600 dark:text-amber-400">
                                 <Settings2 className="w-4 h-4" />
@@ -606,11 +648,11 @@ export default function AdvisorPage() {
                               </div>
                               {bestAction && validActions.length > 1 && (
                                 <Badge className="bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/30 text-xs">
-                                  Best: Run {msg.actions.indexOf(bestAction) + 1}
+                                  Best: Run {backtestActions.indexOf(bestAction) + 1}
                                 </Badge>
                               )}
                             </div>
-                            {msg.actions.map((action, j) => {
+                            {backtestActions.map((action, j) => {
                               const isError = action.result.startsWith('ERROR:');
                               if (isError) {
                                 return (
@@ -623,7 +665,7 @@ export default function AdvisorPage() {
                               const statsLine = lines.find(l => l.startsWith('Trades:')) || '';
                               const pnlLine = lines.find(l => l.startsWith('P&L:')) || '';
                               const ddLine = lines.find(l => l.startsWith('Drawdown:')) || '';
-                              const rddLine = lines.find(l => l.startsWith('Return/DD:')) || '';
+                              const rddLine = lines.find(l => l.includes('Return/DD')) || '';
                               const configLine = lines.find(l => l.startsWith('Config:')) || '';
                               const hasParams = action.params && Object.keys(action.params).length > 0;
                               const isBest = bestAction === action && validActions.length > 1;
@@ -672,6 +714,7 @@ export default function AdvisorPage() {
                               );
                             })}
                           </div>
+                          )}
                         </div>
                       );
                     }
@@ -681,7 +724,7 @@ export default function AdvisorPage() {
                     const bestActionAbove = actionsAbove.length > 0
                       ? actionsAbove.filter(a => a.params && Object.keys(a.params).length > 0 && !a.result.startsWith('ERROR:')).reduce((best, cur) => {
                           if (!best) return cur;
-                          const getReturnDD = (r: string) => { const m = r.match(/Return\/DD:\s*([\d.]+)/); return m ? parseFloat(m[1]) : 0; };
+                          const getReturnDD = (r: string) => { const m = r.match(/Return\/DD(?:\s+Ratio)?:\s*([\d.]+)/); return m ? parseFloat(m[1]) : 0; };
                           return getReturnDD(cur.result) > getReturnDD(best.result) ? cur : best;
                         }, null as (typeof actionsAbove[0] | null))
                       : null;
@@ -791,8 +834,9 @@ export default function AdvisorPage() {
                 {/* Quick questions */}
                 <div className="flex gap-2 mt-3 flex-wrap">
                   {[
+                    "Analyze the current gold market — what regime are we in, what's the plan?",
+                    "Would my strategy work right now? Check the live market and suggest entries",
                     "Optimize my strategy — run backtests and find better settings",
-                    "Run a backtest with RR=3 and compare to current",
                     "What's wrong with my strategy? Analyze the diagnostics",
                     "Try to get Return/DD ratio above 10",
                   ].map((q) => (

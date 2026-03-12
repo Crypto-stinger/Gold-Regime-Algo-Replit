@@ -7,6 +7,7 @@ import type { AsianMarketSnapshot, EconomicEvent } from "./data-fetcher";
 import { runBacktest } from "./backtest";
 import { getCachedData } from "./data-fetcher";
 import { storage } from "./storage";
+import { calcATR, calcBBWidth, calcEMA } from "./regime-engine";
 
 const userOpenAIKey = process.env.OPENAI_API_KEY;
 const openai = userOpenAIKey
@@ -180,6 +181,213 @@ const LIST_STRATEGIES_TOOL_DEFINITION = {
   },
 };
 
+const GET_MARKET_SNAPSHOT_TOOL_DEFINITION = {
+  type: "function" as const,
+  function: {
+    name: "get_market_snapshot",
+    description: "Get a live snapshot of the current gold market: latest price, ATR, regime state, key support/resistance levels, trend direction, upcoming economic events, and Asian market sentiment. Use this after backtests to assess whether the strategy fits current conditions, suggest entry points, and build a trading plan.",
+    parameters: {
+      type: "object",
+      properties: {},
+      required: [],
+    },
+  },
+};
+
+export function getMarketSnapshot(): string {
+  const cached = getCachedData();
+  if (cached.h1.length === 0) {
+    return "No market data loaded. Fetch market data first to get a live snapshot.";
+  }
+
+  const parts: string[] = [];
+  const h1 = cached.h1;
+  const h4 = cached.h4;
+  const daily = cached.daily;
+
+  const latestH1 = h1[h1.length - 1];
+  const prevH1 = h1.length > 1 ? h1[h1.length - 2] : null;
+  parts.push(`=== CURRENT GOLD MARKET SNAPSHOT ===`);
+  parts.push(`Latest H1 candle: ${latestH1.timestamp}`);
+  parts.push(`Price: ${latestH1.close.toFixed(2)} (O:${latestH1.open.toFixed(2)} H:${latestH1.high.toFixed(2)} L:${latestH1.low.toFixed(2)} C:${latestH1.close.toFixed(2)})`);
+  if (prevH1) {
+    const change = latestH1.close - prevH1.close;
+    const changePct = (change / prevH1.close) * 100;
+    parts.push(`Change: ${change >= 0 ? '+' : ''}${change.toFixed(2)} (${changePct >= 0 ? '+' : ''}${changePct.toFixed(3)}%)`);
+  }
+
+  const h1Atrs = calcATR(h1, 14);
+  const currentATR_H1 = h1Atrs[h1Atrs.length - 1];
+  if (!isNaN(currentATR_H1)) {
+    const avgATR_H1_20 = h1Atrs.slice(-20).filter(a => !isNaN(a));
+    const avgH1 = avgATR_H1_20.length > 0 ? avgATR_H1_20.reduce((a, b) => a + b, 0) / avgATR_H1_20.length : currentATR_H1;
+    parts.push(`\nH1 ATR(14): ${currentATR_H1.toFixed(2)} | 20-period avg: ${avgH1.toFixed(2)} | Ratio: ${(currentATR_H1 / avgH1).toFixed(2)}x`);
+    parts.push(`Volatility: ${currentATR_H1 > avgH1 * 1.2 ? 'ELEVATED' : currentATR_H1 < avgH1 * 0.8 ? 'LOW' : 'NORMAL'}`);
+  }
+
+  if (h4.length > 0) {
+    const h4Atrs = calcATR(h4, 14);
+    const currentATR_H4 = h4Atrs[h4Atrs.length - 1];
+    const latestH4 = h4[h4.length - 1];
+    parts.push(`\nH4 candle: ${latestH4.timestamp} (O:${latestH4.open.toFixed(2)} H:${latestH4.high.toFixed(2)} L:${latestH4.low.toFixed(2)} C:${latestH4.close.toFixed(2)})`);
+
+    if (!isNaN(currentATR_H4)) {
+      const lookback = Math.min(8, h4.length);
+      let avgAtrH4 = 0;
+      let atrCount = 0;
+      for (let i = h4.length - lookback; i < h4.length; i++) {
+        if (!isNaN(h4Atrs[i])) { avgAtrH4 += h4Atrs[i]; atrCount++; }
+      }
+      avgAtrH4 = atrCount > 0 ? avgAtrH4 / atrCount : currentATR_H4;
+      parts.push(`H4 ATR(14): ${currentATR_H4.toFixed(2)} | 8-bar avg: ${avgAtrH4.toFixed(2)} | Ratio: ${(currentATR_H4 / avgAtrH4).toFixed(2)}x`);
+
+      const rangeWidthBars = 8;
+      const lookbackH4 = Math.min(rangeWidthBars, h4.length);
+      let rangeHigh = -Infinity, rangeLow = Infinity;
+      for (let i = h4.length - lookbackH4; i < h4.length; i++) {
+        rangeHigh = Math.max(rangeHigh, h4[i].high);
+        rangeLow = Math.min(rangeLow, h4[i].low);
+      }
+      parts.push(`\nH4 Range (${lookbackH4}-bar): ${rangeLow.toFixed(2)} — ${rangeHigh.toFixed(2)} (width: ${(rangeHigh - rangeLow).toFixed(2)})`);
+      const mid = (rangeHigh + rangeLow) / 2;
+      parts.push(`Midpoint: ${mid.toFixed(2)}`);
+
+      const price = latestH1.close;
+      const pctFromHigh = ((rangeHigh - price) / (rangeHigh - rangeLow)) * 100;
+      const pctFromLow = ((price - rangeLow) / (rangeHigh - rangeLow)) * 100;
+      parts.push(`Price position: ${pctFromLow.toFixed(0)}% from low, ${pctFromHigh.toFixed(0)}% from high`);
+
+      const h4Closes = h4.map(c => c.close);
+      const h4BBWidths = calcBBWidth(h4Closes, 20);
+      const bbWidth = h4BBWidths[h4BBWidths.length - 1];
+
+      const atrExpanding = currentATR_H4 > avgAtrH4 * 1.05;
+      const priceAbove = price > rangeHigh;
+      const priceBelow = price < rangeLow;
+      const compressed = !isNaN(bbWidth) && bbWidth < 0.022;
+      const inMidZone = price >= mid - (rangeHigh - rangeLow) * 0.1 && price <= mid + (rangeHigh - rangeLow) * 0.1;
+
+      let regime = "NO_TRADE";
+      let regimeReason = "";
+      if (atrExpanding && (priceAbove || priceBelow)) {
+        regime = "TREND";
+        regimeReason = `ATR expanding (${(currentATR_H4 / avgAtrH4).toFixed(2)}x avg) + price ${priceAbove ? 'above' : 'below'} range`;
+      } else if (inMidZone) {
+        regime = "NO_TRADE (midpoint)";
+        regimeReason = `Price in midpoint dead zone (${mid.toFixed(2)} ± ${((rangeHigh - rangeLow) * 0.1).toFixed(2)})`;
+      } else if (!atrExpanding && price >= rangeLow && price <= rangeHigh) {
+        regime = "RANGE";
+        regimeReason = `ATR flat, price inside range${compressed ? ', BB compressed' : ''}`;
+      } else {
+        regimeReason = "No clear regime conditions met";
+      }
+
+      parts.push(`\n=== CURRENT REGIME: ${regime} ===`);
+      parts.push(`Reason: ${regimeReason}`);
+      if (!isNaN(bbWidth)) {
+        parts.push(`BB Width: ${bbWidth.toFixed(4)} (threshold: 0.022 → ${compressed ? 'COMPRESSED' : 'not compressed'})`);
+      }
+
+      parts.push(`\n=== KEY LEVELS ===`);
+      parts.push(`Resistance (H4 range high): ${rangeHigh.toFixed(2)}`);
+      parts.push(`Support (H4 range low): ${rangeLow.toFixed(2)}`);
+      parts.push(`Midpoint: ${mid.toFixed(2)}`);
+
+      if (regime === "RANGE") {
+        const nearSupport = price < mid;
+        const stopDistance = currentATR_H1 * 1.5;
+        const entryDirection = nearSupport ? "BUY" : "SELL";
+        const entryPrice = nearSupport ? rangeLow : rangeHigh;
+        const stopLoss = nearSupport ? entryPrice - stopDistance : entryPrice + stopDistance;
+        const tp2R = nearSupport ? entryPrice + stopDistance * 2 : entryPrice - stopDistance * 2;
+        const tp3R = nearSupport ? entryPrice + stopDistance * 3 : entryPrice - stopDistance * 3;
+
+        parts.push(`\n=== POTENTIAL ENTRY (Range regime) ===`);
+        parts.push(`Direction: ${entryDirection} (price near ${nearSupport ? 'support' : 'resistance'})`);
+        parts.push(`Entry zone: ~${entryPrice.toFixed(2)} (wait for rejection candle)`);
+        parts.push(`Current price: ${price.toFixed(2)} — ${Math.abs(price - entryPrice).toFixed(2)} from entry zone`);
+        parts.push(`Stop loss: ${stopLoss.toFixed(2)} (ATR×1.5 = ${stopDistance.toFixed(2)})`);
+        parts.push(`TP @ 2R: ${tp2R.toFixed(2)} | TP @ 3R: ${tp3R.toFixed(2)}`);
+        parts.push(`Risk/Reward check: SL=${stopDistance.toFixed(2)} → 2R target=${(stopDistance*2).toFixed(2)}, 3R target=${(stopDistance*3).toFixed(2)}`);
+      } else if (regime === "TREND") {
+        const trendDirection = priceAbove ? "BUY (breakout above range)" : "SELL (breakdown below range)";
+        const stopDistance = currentATR_H1 * 2;
+        const entryPrice = priceAbove ? rangeHigh : rangeLow;
+        const stopLoss = priceAbove ? entryPrice - stopDistance : entryPrice + stopDistance;
+        const tp3R = priceAbove ? entryPrice + stopDistance * 3 : entryPrice - stopDistance * 3;
+
+        parts.push(`\n=== POTENTIAL ENTRY (Trend regime) ===`);
+        parts.push(`Direction: ${trendDirection}`);
+        parts.push(`Entry (retest level): ${entryPrice.toFixed(2)} — wait for acceptance retest`);
+        parts.push(`Current price: ${price.toFixed(2)} — ${Math.abs(price - entryPrice).toFixed(2)} from entry`);
+        parts.push(`Stop loss: ${stopLoss.toFixed(2)} (ATR×2 = ${stopDistance.toFixed(2)})`);
+        parts.push(`TP @ 3R: ${tp3R.toFixed(2)}`);
+      } else {
+        parts.push(`\n=== NO ENTRY SUGGESTED ===`);
+        parts.push(`Current regime is NO_TRADE — wait for price to move to range extremes or for a trend breakout.`);
+      }
+    }
+  }
+
+  if (daily.length > 0) {
+    const dailyCloses = daily.map(c => c.close);
+    const ema50 = calcEMA(dailyCloses, 50);
+    const ema200 = calcEMA(dailyCloses, 200);
+    const lastEma50 = ema50[ema50.length - 1];
+    const lastEma200 = ema200[ema200.length - 1];
+    const lastDaily = daily[daily.length - 1];
+
+    parts.push(`\n=== DAILY TREND CONTEXT ===`);
+    parts.push(`Latest daily close: ${lastDaily.close.toFixed(2)} (${lastDaily.timestamp})`);
+    if (!isNaN(lastEma50)) parts.push(`EMA50: ${lastEma50.toFixed(2)} — price ${lastDaily.close > lastEma50 ? 'ABOVE' : 'BELOW'}`);
+    if (!isNaN(lastEma200)) parts.push(`EMA200: ${lastEma200.toFixed(2)} — price ${lastDaily.close > lastEma200 ? 'ABOVE' : 'BELOW'}`);
+    if (!isNaN(lastEma50) && !isNaN(lastEma200)) {
+      parts.push(`Trend: ${lastEma50 > lastEma200 ? 'BULLISH (EMA50 > EMA200)' : 'BEARISH (EMA50 < EMA200)'}`);
+    }
+
+    const last5 = daily.slice(-5);
+    const last5Change = ((last5[last5.length - 1].close - last5[0].open) / last5[0].open) * 100;
+    parts.push(`5-day change: ${last5Change >= 0 ? '+' : ''}${last5Change.toFixed(2)}%`);
+
+    const last20 = daily.slice(-20);
+    const last20Change = ((last20[last20.length - 1].close - last20[0].open) / last20[0].open) * 100;
+    parts.push(`20-day change: ${last20Change >= 0 ? '+' : ''}${last20Change.toFixed(2)}%`);
+  }
+
+  if (cached.events.length > 0) {
+    const now = new Date();
+    const upcoming = cached.events
+      .filter(e => new Date(e.timestamp) > now && new Date(e.timestamp) < new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000))
+      .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
+      .slice(0, 10);
+
+    if (upcoming.length > 0) {
+      parts.push(`\n=== UPCOMING EVENTS (next 7 days) ===`);
+      for (const e of upcoming) {
+        const dt = new Date(e.timestamp);
+        const hoursAway = ((dt.getTime() - now.getTime()) / 3600000).toFixed(1);
+        parts.push(`${e.timestamp.substring(0, 16)} | ${e.event} [${e.impact.toUpperCase()}] — ${hoursAway}h away`);
+      }
+      const nextHigh = upcoming.find(e => e.impact === 'high');
+      if (nextHigh) {
+        const hoursToHigh = ((new Date(nextHigh.timestamp).getTime() - now.getTime()) / 3600000).toFixed(1);
+        parts.push(`⚠ Next HIGH-IMPACT event: ${nextHigh.event} in ${hoursToHigh}h — consider news blackout window`);
+      }
+    }
+  }
+
+  if (cached.asian.length > 0) {
+    parts.push(`\n=== ASIAN MARKET SENTIMENT ===`);
+    for (const a of cached.asian) {
+      parts.push(`${a.name}: ${a.price.toFixed(2)} (${a.changePct >= 0 ? '+' : ''}${a.changePct.toFixed(2)}%)`);
+    }
+    const avgChange = cached.asian.reduce((s, a) => s + a.changePct, 0) / cached.asian.length;
+    parts.push(`Overall Asian sentiment: ${avgChange >= 0.5 ? 'RISK-ON (bearish gold)' : avgChange <= -0.5 ? 'RISK-OFF (bullish gold)' : 'NEUTRAL'} (avg: ${avgChange >= 0 ? '+' : ''}${avgChange.toFixed(2)}%)`);
+  }
+
+  return parts.join('\n');
+}
+
 function executeBacktest(params: Record<string, any>): { success: boolean; result?: string; error?: string; backtestId?: string; fullConfig?: Record<string, any> } {
   try {
     const cached = getCachedData();
@@ -281,6 +489,17 @@ PROFIT FACTOR: <1.0=F, 1.0-1.3=D, 1.3-1.7=C, 1.7-2.2=B, >2.2=A
 MAX DRAWDOWN: >30%=F, 25-30%=D, 15-25%=C, 5-15%=B, <5%=A
 RETURN/DD: <0.5=F, 0.5-1.5=D, 1.5-4.0=C, 4.0-8.0=B, >8.0=A
 
+LIVE MARKET ANALYSIS:
+- You have access to get_market_snapshot which returns the CURRENT gold price, ATR, regime state, key S/R levels, daily trend, upcoming events, and Asian market sentiment
+- After running backtests or when the user asks about current market conditions, ALWAYS call get_market_snapshot
+- When providing market analysis, include:
+  1. Whether the backtested strategy suits the CURRENT market regime (range/trend/no-trade)
+  2. What modifications (if any) would better fit current conditions
+  3. Specific entry points with exact price levels, stop loss, and take profit targets
+  4. Your trading plan: what to watch for, when to enter, when to stay flat
+  5. Risk assessment given upcoming economic events and volatility state
+- If the user asks "would this strategy work now" or "what's your plan", call get_market_snapshot first
+
 RULES:
 1. ALWAYS quote exact numbers from backtest results
 2. When the user asks you to optimize/tune/find settings, DO IT — run backtests, don't just suggest
@@ -288,6 +507,7 @@ RULES:
 4. If the user asks a question, answer it directly with data
 5. Be concise in explanations between runs, detailed in final summaries
 6. Remember conversation history — build on previous findings
+7. After completing backtest optimization, proactively offer live market analysis
 
 Respond in plain text with markdown formatting. Between backtest runs, briefly explain what you're changing and why. After your final run, give a comprehensive summary.`;
 }
@@ -348,7 +568,7 @@ export async function getChatResponse(
       messages,
       temperature: 0.15,
       max_tokens: 4096,
-      tools: [BACKTEST_TOOL_DEFINITION, SAVE_STRATEGY_TOOL_DEFINITION, LIST_STRATEGIES_TOOL_DEFINITION],
+      tools: [BACKTEST_TOOL_DEFINITION, SAVE_STRATEGY_TOOL_DEFINITION, LIST_STRATEGIES_TOOL_DEFINITION, GET_MARKET_SNAPSHOT_TOOL_DEFINITION],
       tool_choice: iteration >= MAX_TOOL_ITERATIONS ? "none" : "auto",
     });
 
@@ -455,6 +675,11 @@ export async function getChatResponse(
           } catch (err: any) {
             messages.push({ role: "tool", tool_call_id: toolCall.id, content: `ERROR listing strategies: ${err.message}` });
           }
+        } else if (toolCall.function.name === "get_market_snapshot") {
+          console.log(`[AI Chat] Getting market snapshot for live analysis`);
+          const snapshot = getMarketSnapshot();
+          actions.push({ type: "get_market_snapshot", params: {}, result: snapshot });
+          messages.push({ role: "tool", tool_call_id: toolCall.id, content: snapshot });
         }
       }
       continue;
@@ -472,9 +697,15 @@ export async function getChatResponse(
   chatHistory.push({ role: "user", content: userSummary });
 
   if (actions.length > 0) {
+    const btCount = actions.filter(a => a.type === "run_backtest").length;
+    const snapCount = actions.filter(a => a.type === "get_market_snapshot").length;
+    const labelParts: string[] = [];
+    if (btCount > 0) labelParts.push(`Ran ${btCount} backtest${btCount > 1 ? 's' : ''}`);
+    if (snapCount > 0) labelParts.push(`Analyzed live market`);
+    if (labelParts.length === 0) labelParts.push(`${actions.length} action${actions.length > 1 ? 's' : ''}`);
     chatHistory.push({
       role: "action",
-      content: `Ran ${actions.length} backtest${actions.length > 1 ? 's' : ''}`,
+      content: labelParts.join(' + '),
       actions,
     });
   }

@@ -4,7 +4,7 @@ import { storage } from "./storage";
 import { runBacktest } from "./backtest";
 import { backtestConfigSchema } from "../shared/schema";
 import { fetchXAUUSD, fetchEconomicEvents, fetchAsianMarkets, getCachedData, getDataStatus, hasApiKeys, loadCachedDataFromDB, getDbPriceStatus } from "./data-fetcher";
-import { getAdvisorAnalysis, analyzeRequestSchema, chatRequestSchema, checkRateLimit, getChatResponse, getChatHistory, clearChatHistory } from "./ai-advisor";
+import { getAdvisorAnalysis, analyzeRequestSchema, chatRequestSchema, checkRateLimit, getChatResponse, getChatHistory, clearChatHistory, getMarketSnapshot } from "./ai-advisor";
 import { runAutoTune, getAutoTuneProgress } from "./auto-tuner";
 import { generateCTraderBot, generateStrategyJSON } from "./ctrader-export";
 import { generateStrategyPDF } from "./pdf-export";
@@ -390,6 +390,15 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.post("/api/ai/chat/clear", (req, res) => {
     clearChatHistory();
     res.json({ cleared: true });
+  });
+
+  app.get("/api/ai/market-snapshot", (req, res) => {
+    try {
+      const snapshot = getMarketSnapshot();
+      res.json({ snapshot });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
   });
 
   // ─── Saved Strategies Endpoints ──────────────────────────────────
