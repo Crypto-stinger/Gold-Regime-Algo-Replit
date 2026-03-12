@@ -421,18 +421,33 @@ export default function AdvisorPage() {
                   )}
                   {displayMessages.map((msg, i) => {
                     if (msg.role === "action" && msg.actions) {
+                      const validActions = msg.actions.filter(a => a.params && Object.keys(a.params).length > 0 && !a.result.startsWith('ERROR:'));
+                      const bestAction = validActions.length > 0 ? validActions.reduce((best, cur) => {
+                        const getReturnDD = (r: string) => {
+                          const m = r.match(/Return\/DD:\s*([\d.]+)/);
+                          return m ? parseFloat(m[1]) : 0;
+                        };
+                        return getReturnDD(cur.result) > getReturnDD(best.result) ? cur : best;
+                      }, validActions[0]) : null;
                       return (
                         <div key={i} className="flex justify-center" data-testid={`chat-action-${i}`}>
-                          <div className="w-full max-w-[90%] border border-amber-500/30 bg-amber-500/5 rounded-lg p-3 space-y-2">
-                            <div className="flex items-center gap-2 text-xs font-medium text-amber-600 dark:text-amber-400">
-                              <Settings2 className="w-3.5 h-3.5" />
-                              {msg.content}
+                          <div className="w-full max-w-[95%] border-2 border-amber-500/40 bg-amber-500/5 rounded-xl p-4 space-y-3">
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-2 text-sm font-semibold text-amber-600 dark:text-amber-400">
+                                <Settings2 className="w-4 h-4" />
+                                {msg.content}
+                              </div>
+                              {bestAction && validActions.length > 1 && (
+                                <Badge className="bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/30 text-xs">
+                                  Best: Run {msg.actions.indexOf(bestAction) + 1}
+                                </Badge>
+                              )}
                             </div>
                             {msg.actions.map((action, j) => {
                               const isError = action.result.startsWith('ERROR:');
                               if (isError) {
                                 return (
-                                  <div key={j} className="border border-red-500/30 rounded p-2 bg-red-500/5 text-xs font-mono" data-testid={`action-result-${j}`}>
+                                  <div key={j} className="border border-red-500/30 rounded-lg p-3 bg-red-500/5 text-xs font-mono" data-testid={`action-result-${j}`}>
                                     <span className="text-red-600 dark:text-red-400">{action.result}</span>
                                   </div>
                                 );
@@ -441,38 +456,46 @@ export default function AdvisorPage() {
                               const statsLine = lines.find(l => l.startsWith('Trades:')) || '';
                               const pnlLine = lines.find(l => l.startsWith('P&L:')) || '';
                               const ddLine = lines.find(l => l.startsWith('Drawdown:')) || '';
+                              const rddLine = lines.find(l => l.startsWith('Return/DD:')) || '';
                               const configLine = lines.find(l => l.startsWith('Config:')) || '';
                               const hasParams = action.params && Object.keys(action.params).length > 0;
+                              const isBest = bestAction === action && validActions.length > 1;
                               return (
-                                <div key={j} className="border rounded p-2 bg-background/50 text-xs space-y-1" data-testid={`action-result-${j}`}>
-                                  <div className="text-[10px] text-muted-foreground font-mono">Run {j + 1}: {configLine}</div>
-                                  <div className="font-mono">{statsLine}</div>
-                                  <div className="font-mono">{pnlLine}</div>
-                                  <div className="font-mono">{ddLine}</div>
+                                <div key={j} className={`border rounded-lg p-3 text-xs space-y-2 ${isBest ? 'border-amber-500/50 bg-amber-500/10 ring-1 ring-amber-500/20' : 'bg-background/50'}`} data-testid={`action-result-${j}`}>
+                                  <div className="flex items-center justify-between">
+                                    <div className="text-xs text-muted-foreground font-mono">Run {j + 1}: {configLine}</div>
+                                    {isBest && <Badge variant="outline" className="text-[10px] border-amber-500/40 text-amber-600 dark:text-amber-400">Best</Badge>}
+                                  </div>
+                                  <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 font-mono">
+                                    <div>{statsLine}</div>
+                                    <div>{pnlLine}</div>
+                                    <div>{ddLine}</div>
+                                    <div>{rddLine}</div>
+                                  </div>
                                   {hasParams && (
-                                    <div className="flex gap-1.5 pt-1 border-t mt-1">
+                                    <div className="flex gap-2 pt-2 border-t">
                                       <Button
                                         size="sm"
-                                        variant="outline"
-                                        className="h-6 text-[10px] px-2"
+                                        variant={isBest ? "default" : "outline"}
+                                        className="h-8 text-xs px-3"
                                         onClick={() => handleImplementConfig(action.params)}
                                         data-testid={`button-implement-${j}`}
                                       >
-                                        <ArrowRight className="w-3 h-3 mr-1" />
+                                        <ArrowRight className="w-3.5 h-3.5 mr-1.5" />
                                         Implement
                                       </Button>
                                       <Button
                                         size="sm"
                                         variant="outline"
-                                        className="h-6 text-[10px] px-2"
+                                        className="h-8 text-xs px-3"
                                         onClick={() => reRunMutation.mutate(action.params)}
                                         disabled={reRunMutation.isPending}
                                         data-testid={`button-rerun-${j}`}
                                       >
                                         {reRunMutation.isPending ? (
-                                          <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+                                          <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
                                         ) : (
-                                          <Play className="w-3 h-3 mr-1" />
+                                          <Play className="w-3.5 h-3.5 mr-1.5" />
                                         )}
                                         Re-Run
                                       </Button>
@@ -485,6 +508,16 @@ export default function AdvisorPage() {
                         </div>
                       );
                     }
+                    const prevMsg = i > 0 ? displayMessages[i - 1] : null;
+                    const hasActionsAbove = prevMsg?.role === "action" && prevMsg.actions && prevMsg.actions.length > 0;
+                    const actionsAbove = hasActionsAbove ? prevMsg!.actions! : [];
+                    const bestActionAbove = actionsAbove.length > 0
+                      ? actionsAbove.filter(a => a.params && Object.keys(a.params).length > 0 && !a.result.startsWith('ERROR:')).reduce((best, cur) => {
+                          if (!best) return cur;
+                          const getReturnDD = (r: string) => { const m = r.match(/Return\/DD:\s*([\d.]+)/); return m ? parseFloat(m[1]) : 0; };
+                          return getReturnDD(cur.result) > getReturnDD(best.result) ? cur : best;
+                        }, null as (typeof actionsAbove[0] | null))
+                      : null;
                     return (
                       <div
                         key={i}
@@ -507,6 +540,34 @@ export default function AdvisorPage() {
                             <div className="whitespace-pre-wrap">{msg.content}</div>
                           ) : (
                             msg.content
+                          )}
+                          {msg.role === "assistant" && bestActionAbove && (
+                            <div className="flex gap-2 pt-3 mt-3 border-t border-border/50">
+                              <Button
+                                size="sm"
+                                className="h-8 text-xs px-3"
+                                onClick={() => handleImplementConfig(bestActionAbove.params)}
+                                data-testid={`button-implement-best-${i}`}
+                              >
+                                <ArrowRight className="w-3.5 h-3.5 mr-1.5" />
+                                Implement Best Config
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-8 text-xs px-3"
+                                onClick={() => reRunMutation.mutate(bestActionAbove.params)}
+                                disabled={reRunMutation.isPending}
+                                data-testid={`button-rerun-best-${i}`}
+                              >
+                                {reRunMutation.isPending ? (
+                                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                                ) : (
+                                  <Play className="w-3.5 h-3.5 mr-1.5" />
+                                )}
+                                Re-Run Best
+                              </Button>
+                            </div>
                           )}
                         </div>
                         {msg.role === "user" && (
