@@ -85,11 +85,12 @@ export function checkRateLimit(): boolean {
   return true;
 }
 
-type ChatMessage = { role: "user" | "assistant"; content: string };
-let chatHistory: ChatMessage[] = [];
+type BacktestAction = { type: string; params: Record<string, any>; result: string };
+type ChatEntry = { role: "user" | "assistant" | "action"; content: string; actions?: BacktestAction[] };
+let chatHistory: ChatEntry[] = [];
 const MAX_CHAT_HISTORY = 30;
 
-export function getChatHistory(): ChatMessage[] {
+export function getChatHistory(): ChatEntry[] {
   return chatHistory;
 }
 
@@ -259,7 +260,9 @@ export async function getChatResponse(
   }
 
   for (const msg of chatHistory) {
-    messages.push({ role: msg.role, content: msg.content });
+    if (msg.role === "user" || msg.role === "assistant") {
+      messages.push({ role: msg.role, content: msg.content });
+    }
   }
 
   messages.push({ role: "user", content: message });
@@ -321,19 +324,19 @@ export async function getChatResponse(
   const userSummary = message.length > 200 ? message.substring(0, 200) + "..." : message;
   chatHistory.push({ role: "user", content: userSummary });
 
-  let assistantSummary = "";
   if (actions.length > 0) {
-    const lastAction = actions[actions.length - 1];
-    const resultLines = lastAction.result.split('\n').slice(0, 8).join('\n');
-    assistantSummary = `[Ran ${actions.length} backtest(s)]\n\n${finalReply}\n\nLast backtest results:\n${resultLines}`;
-  } else {
-    assistantSummary = finalReply;
+    chatHistory.push({
+      role: "action",
+      content: `Ran ${actions.length} backtest${actions.length > 1 ? 's' : ''}`,
+      actions,
+    });
   }
 
-  chatHistory.push({ role: "assistant", content: assistantSummary.length > 1500 ? assistantSummary.substring(0, 1500) + "..." : assistantSummary });
+  const assistantSummary = finalReply.length > 1500 ? finalReply.substring(0, 1500) + "..." : finalReply;
+  chatHistory.push({ role: "assistant", content: assistantSummary });
 
-  if (chatHistory.length > MAX_CHAT_HISTORY * 2) {
-    chatHistory = chatHistory.slice(-MAX_CHAT_HISTORY * 2);
+  if (chatHistory.length > MAX_CHAT_HISTORY * 3) {
+    chatHistory = chatHistory.slice(-MAX_CHAT_HISTORY * 3);
   }
 
   return { reply: finalReply, actions };

@@ -151,6 +151,25 @@ export default function BacktestPage() {
     },
   });
 
+  useEffect(() => {
+    const stored = localStorage.getItem("advisorSuggestedConfig");
+    if (stored) {
+      try {
+        const suggested = JSON.parse(stored);
+        const currentValues = form.getValues();
+        const merged = { ...currentValues };
+        for (const [key, value] of Object.entries(suggested)) {
+          if (key in merged && value !== undefined && value !== null) {
+            (merged as any)[key] = value;
+          }
+        }
+        form.reset(merged);
+        toast({ title: "AI settings applied", description: "The backtest form has been pre-filled with the AI advisor's suggested parameters. Review and run when ready." });
+      } catch {}
+      localStorage.removeItem("advisorSuggestedConfig");
+    }
+  }, []);
+
   const fetchAllMutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", "/api/market/fetch-all");

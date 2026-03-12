@@ -12,6 +12,7 @@ import {
   Brain, Sparkles, AlertTriangle, TrendingUp, Settings2,
   MessageSquare, Send, Loader2, RefreshCw, ChevronRight,
   Database, Download, CheckCircle2, XCircle, Trash2, User,
+  Play, ArrowRight,
 } from "lucide-react";
 import type { BacktestResult } from "@shared/schema";
 
@@ -42,9 +43,9 @@ type AdvisorResponse = {
   overallAssessment: string;
 };
 
-type ChatMessage = { role: "user" | "assistant"; content: string };
 type BacktestAction = { type: string; params: Record<string, any>; result: string };
-type ChatResponse = { reply: string; actions: BacktestAction[]; history: ChatMessage[] };
+type ChatEntry = { role: "user" | "assistant" | "action"; content: string; actions?: BacktestAction[] };
+type ChatResponse = { reply: string; actions: BacktestAction[]; history: ChatEntry[] };
 
 type DisplayMessage = {
   role: "user" | "assistant" | "action";
@@ -71,14 +72,18 @@ export default function AdvisorPage() {
   const hasCachedData = (marketStatus?.data.xauusd.h1 ?? 0) > 0;
   const hasBacktests = (backtests?.length ?? 0) > 0;
 
-  const { data: chatHistoryData } = useQuery<{ history: ChatMessage[] }>({
+  const { data: chatHistoryData } = useQuery<{ history: ChatEntry[] }>({
     queryKey: ["/api/ai/chat/history"],
     enabled: hasCachedData,
   });
 
   useEffect(() => {
     if (chatHistoryData?.history && chatHistoryData.history.length > 0 && displayMessages.length === 0) {
-      setDisplayMessages(chatHistoryData.history.map(m => ({ role: m.role, content: m.content })));
+      setDisplayMessages(chatHistoryData.history.map(m => ({
+        role: m.role,
+        content: m.content,
+        ...(m.actions ? { actions: m.actions } : {}),
+      })));
     }
   }, [chatHistoryData]);
 
@@ -163,6 +168,49 @@ export default function AdvisorPage() {
     },
   });
 
+  const reRunMutation = useMutation({
+    mutationFn: async (params: Record<string, any>) => {
+      const res = await apiRequest("POST", "/api/backtest", {
+        config: params,
+        useAutoData: true,
+      });
+      return res.json();
+    },
+    onSuccess: (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/backtests"] });
+      const s = data.stats;
+      if (s) {
+        setDisplayMessages(prev => [
+          ...prev,
+          {
+            role: "action",
+            content: "Re-ran backtest with implemented settings",
+            actions: [{
+              type: "rerun",
+              params: data.config || {},
+              result: [
+                `Trades: ${s.totalTrades} total | ${s.wins}W / ${s.losses}L | Win Rate: ${s.winRate}%`,
+                `P&L: $${s.netPnl?.toFixed(2)} | Return: ${s.returnPct}% | Profit Factor: ${s.profitFactor}`,
+                `Drawdown: $${s.maxDrawdown?.toFixed(2)} (${s.maxDrawdownPct}%) | Return/DD: ${s.maxDrawdownPct > 0 ? (s.returnPct / s.maxDrawdownPct).toFixed(2) : '∞'}`,
+                `Config: RR=${data.config?.rewardRatio}, risk=${data.config?.riskPerTradePct}%, lev=${data.config?.leverage}x`,
+              ].join('\n'),
+            }],
+          },
+        ]);
+        toast({ title: "Backtest complete", description: `${s.totalTrades} trades, ${s.returnPct}% return, ${s.maxDrawdownPct}% max DD` });
+      }
+    },
+    onError: (err: Error) => {
+      toast({ title: "Re-run failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const handleImplementConfig = (params: Record<string, any>) => {
+    localStorage.setItem("advisorSuggestedConfig", JSON.stringify(params));
+    navigate("/backtest");
+    toast({ title: "Settings applied", description: "Backtest form has been pre-filled with the AI's suggested settings." });
+  };
+
   const handleAnalyze = () => {
     if (!hasCachedData) {
       toast({ title: "No data available", description: "Fetch market data first before running analysis.", variant: "destructive" });
@@ -183,7 +231,7 @@ export default function AdvisorPage() {
     chatMutation.mutate(userMsg);
   };
 
-  const isLoading = analyzeMutation.isPending || chatMutation.isPending;
+  const isLoading = analyzeMutation.isPending || chatMutation.isPending || reRunMutation.isPending;
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
@@ -394,12 +442,42 @@ export default function AdvisorPage() {
                               const pnlLine = lines.find(l => l.startsWith('P&L:')) || '';
                               const ddLine = lines.find(l => l.startsWith('Drawdown:')) || '';
                               const configLine = lines.find(l => l.startsWith('Config:')) || '';
+                              const hasParams = action.params && Object.keys(action.params).length > 0;
                               return (
-                                <div key={j} className="border rounded p-2 bg-background/50 text-xs font-mono space-y-0.5" data-testid={`action-result-${j}`}>
-                                  <div className="text-[10px] text-muted-foreground mb-1">Run {j + 1}: {configLine}</div>
-                                  <div>{statsLine}</div>
-                                  <div>{pnlLine}</div>
-                                  <div>{ddLine}</div>
+                                <div key={j} className="border rounded p-2 bg-background/50 text-xs space-y-1" data-testid={`action-result-${j}`}>
+                                  <div className="text-[10px] text-muted-foreground font-mono">Run {j + 1}: {configLine}</div>
+                                  <div className="font-mono">{statsLine}</div>
+                                  <div className="font-mono">{pnlLine}</div>
+                                  <div className="font-mono">{ddLine}</div>
+                                  {hasParams && (
+                                    <div className="flex gap-1.5 pt-1 border-t mt-1">
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-6 text-[10px] px-2"
+                                        onClick={() => handleImplementConfig(action.params)}
+                                        data-testid={`button-implement-${j}`}
+                                      >
+                                        <ArrowRight className="w-3 h-3 mr-1" />
+                                        Implement
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-6 text-[10px] px-2"
+                                        onClick={() => reRunMutation.mutate(action.params)}
+                                        disabled={reRunMutation.isPending}
+                                        data-testid={`button-rerun-${j}`}
+                                      >
+                                        {reRunMutation.isPending ? (
+                                          <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+                                        ) : (
+                                          <Play className="w-3 h-3 mr-1" />
+                                        )}
+                                        Re-Run
+                                      </Button>
+                                    </div>
+                                  )}
                                 </div>
                               );
                             })}
