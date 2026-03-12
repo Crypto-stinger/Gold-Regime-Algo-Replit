@@ -668,11 +668,54 @@ export default function AdvisorPage() {
                 {analysis.parameterSuggestions.length > 0 && (
                   <Card data-testid="card-parameter-suggestions">
                     <CardHeader className="pb-3">
-                      <div className="flex items-center gap-2">
-                        <div className="w-7 h-7 rounded-md bg-amber-500/10 flex items-center justify-center">
-                          <Settings2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <div className="w-7 h-7 rounded-md bg-amber-500/10 flex items-center justify-center">
+                            <Settings2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                          </div>
+                          <CardTitle className="text-base">Suggested Parameter Tweaks</CardTitle>
                         </div>
-                        <CardTitle className="text-base">Suggested Parameter Tweaks</CardTitle>
+                        <div className="flex gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-8 text-xs"
+                            onClick={() => {
+                              const params: Record<string, any> = {};
+                              for (const sug of analysis.parameterSuggestions) {
+                                const val = sug.suggestedValue;
+                                params[sug.parameter] = typeof val === "string" && !isNaN(Number(val)) ? Number(val) : val;
+                              }
+                              handleImplementConfig(params);
+                            }}
+                            data-testid="button-implement-all-suggestions"
+                          >
+                            <ArrowRight className="w-3.5 h-3.5 mr-1" />
+                            Implement All
+                          </Button>
+                          <Button
+                            size="sm"
+                            className="h-8 text-xs"
+                            onClick={() => {
+                              const params: Record<string, any> = {};
+                              for (const sug of analysis.parameterSuggestions) {
+                                const val = sug.suggestedValue;
+                                params[sug.parameter] = typeof val === "string" && !isNaN(Number(val)) ? Number(val) : val;
+                              }
+                              reRunMutation.mutate(params);
+                              setActiveTab("chat");
+                            }}
+                            disabled={reRunMutation.isPending}
+                            data-testid="button-run-all-suggestions"
+                          >
+                            {reRunMutation.isPending ? (
+                              <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />
+                            ) : (
+                              <Play className="w-3.5 h-3.5 mr-1" />
+                            )}
+                            Run Backtest
+                          </Button>
+                        </div>
                       </div>
                     </CardHeader>
                     <CardContent>
