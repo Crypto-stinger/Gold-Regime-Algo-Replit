@@ -155,6 +155,17 @@ export type BacktestResult = {
   createdAt: string;
 };
 
+export type SavedStrategy = {
+  id: string;
+  name: string;
+  category: string;
+  config: BacktestConfig;
+  stats: BacktestStats;
+  diagnostics?: BacktestDiagnostics;
+  notes?: string;
+  createdAt: string;
+};
+
 export type UploadedData = {
   h1: Candle[];
   h4: Candle[];

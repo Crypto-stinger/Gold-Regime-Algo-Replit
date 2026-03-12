@@ -12,9 +12,9 @@ import {
   Brain, Sparkles, AlertTriangle, TrendingUp, Settings2,
   MessageSquare, Send, Loader2, RefreshCw, ChevronRight,
   Database, Download, CheckCircle2, XCircle, Trash2, User,
-  Play, ArrowRight,
+  Play, ArrowRight, Bookmark, ChevronDown, ChevronUp, X,
 } from "lucide-react";
-import type { BacktestResult } from "@shared/schema";
+import type { BacktestResult, SavedStrategy } from "@shared/schema";
 
 type BacktestSummary = Omit<BacktestResult, "trades" | "equityCurve"> & { tradeCount: number };
 
@@ -73,6 +73,21 @@ export default function AdvisorPage() {
   const hasBacktests = (backtests?.length ?? 0) > 0;
 
   const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [strategiesOpen, setStrategiesOpen] = useState(false);
+
+  const { data: savedStrategies, refetch: refetchStrategies } = useQuery<SavedStrategy[]>({
+    queryKey: ["/api/strategies"],
+  });
+
+  const deleteStrategyMutation = useMutation({
+    mutationFn: async (id: string) => {
+      await apiRequest("DELETE", `/api/strategies/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/strategies"] });
+      toast({ title: "Strategy deleted" });
+    },
+  });
 
   const { data: chatHistoryData } = useQuery<{ history: ChatEntry[] }>({
     queryKey: ["/api/ai/chat/history"],
@@ -156,6 +171,7 @@ export default function AdvisorPage() {
         return updated;
       });
       queryClient.invalidateQueries({ queryKey: ["/api/backtests"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/strategies"] });
     },
     onError: (err: Error, sentMessage: string) => {
       setDisplayMessages(prev => prev.filter((m, i) => !(i === prev.length - 1 && m.role === "user" && m.content === sentMessage)));
@@ -199,6 +215,7 @@ export default function AdvisorPage() {
         return updated;
       });
       queryClient.invalidateQueries({ queryKey: ["/api/backtests"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/strategies"] });
     },
     onError: (err: Error) => {
       toast({ title: "Re-run failed", description: err.message, variant: "destructive" });
@@ -269,9 +286,118 @@ export default function AdvisorPage() {
               <Sparkles className="w-4 h-4 mr-1.5" />
               Full Analysis
             </Button>
+            <Button
+              variant={strategiesOpen ? "default" : "outline"}
+              size="sm"
+              onClick={() => setStrategiesOpen(!strategiesOpen)}
+              className="relative"
+              data-testid="button-saved-strategies"
+            >
+              <Bookmark className="w-4 h-4 mr-1.5" />
+              Saved Strategies
+              {(savedStrategies?.length ?? 0) > 0 && (
+                <Badge variant="secondary" className="ml-1.5 text-[10px] h-4 px-1.5">
+                  {savedStrategies!.length}
+                </Badge>
+              )}
+              {strategiesOpen ? <ChevronUp className="w-3.5 h-3.5 ml-1" /> : <ChevronDown className="w-3.5 h-3.5 ml-1" />}
+            </Button>
           </div>
         </div>
       </div>
+
+      {strategiesOpen && (
+        <div className="border-b bg-muted/30 px-6 py-4 max-h-[50vh] overflow-auto" data-testid="panel-saved-strategies">
+          {(!savedStrategies || savedStrategies.length === 0) ? (
+            <div className="text-center py-6 text-muted-foreground">
+              <Bookmark className="w-8 h-8 mx-auto mb-2 opacity-40" />
+              <p className="text-sm font-medium">No saved strategies yet</p>
+              <p className="text-xs mt-1">Ask the AI to save strategies by risk category (e.g., "Save this as HIGH risk")</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between mb-2">
+                <h3 className="text-sm font-semibold">Saved Strategies ({savedStrategies.length})</h3>
+                <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={() => setStrategiesOpen(false)} data-testid="button-close-strategies">
+                  <X className="w-4 h-4" />
+                </Button>
+              </div>
+              {(() => {
+                const categories = [...new Set(savedStrategies.map(s => s.category || 'Uncategorized'))];
+                return categories.map(cat => (
+                  <div key={cat}>
+                    <div className="flex items-center gap-2 mb-2">
+                      <Badge variant="outline" className="text-xs">{cat}</Badge>
+                      <div className="h-px flex-1 bg-border" />
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                      {savedStrategies.filter(s => (s.category || 'Uncategorized') === cat).map(strat => {
+                        const rdr = strat.stats.maxDrawdownPct > 0 ? (strat.stats.returnPct / strat.stats.maxDrawdownPct).toFixed(1) : 'N/A';
+                        return (
+                          <div key={strat.id} className="border rounded-lg p-3 bg-background/80 text-xs space-y-2" data-testid={`strategy-card-${strat.id}`}>
+                            <div className="flex items-center justify-between">
+                              <span className="font-semibold text-sm">{strat.name}</span>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-5 w-5 p-0 text-muted-foreground hover:text-red-500"
+                                onClick={() => deleteStrategyMutation.mutate(strat.id)}
+                                data-testid={`button-delete-strategy-${strat.id}`}
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </Button>
+                            </div>
+                            <div className="grid grid-cols-3 gap-1 font-mono text-muted-foreground">
+                              <div>{strat.stats.totalTrades}t</div>
+                              <div>{strat.stats.winRate}% WR</div>
+                              <div>{strat.stats.returnPct}% ret</div>
+                              <div>PF {strat.stats.profitFactor}</div>
+                              <div>{strat.stats.maxDrawdownPct}% DD</div>
+                              <div>R/DD {rdr}</div>
+                            </div>
+                            <div className="text-[10px] text-muted-foreground font-mono">
+                              RR={strat.config.rewardRatio} ATR={strat.config.atrStopMultiplier} Risk={strat.config.riskPerTradePct}% Lev={strat.config.leverage}x
+                            </div>
+                            {strat.notes && (
+                              <p className="text-[10px] text-muted-foreground italic">{strat.notes}</p>
+                            )}
+                            <div className="flex gap-2 pt-1 border-t">
+                              <Button
+                                size="sm"
+                                className="h-7 text-xs px-2.5 flex-1"
+                                onClick={() => handleImplementConfig(strat.config as any)}
+                                data-testid={`button-implement-strategy-${strat.id}`}
+                              >
+                                <ArrowRight className="w-3 h-3 mr-1" />
+                                Implement
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 text-xs px-2.5 flex-1"
+                                onClick={() => {
+                                  reRunMutation.mutate(strat.config as any);
+                                  setStrategiesOpen(false);
+                                  setActiveTab("chat");
+                                }}
+                                disabled={reRunMutation.isPending}
+                                data-testid={`button-rerun-strategy-${strat.id}`}
+                              >
+                                <Play className="w-3 h-3 mr-1" />
+                                Re-Run
+                              </Button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ));
+              })()}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="flex-1 overflow-auto p-6 space-y-5">
         {/* Data Readiness Banner */}

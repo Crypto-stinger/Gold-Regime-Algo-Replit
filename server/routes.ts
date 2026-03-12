@@ -389,6 +389,48 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     res.json({ cleared: true });
   });
 
+  // ─── Saved Strategies Endpoints ──────────────────────────────────
+  app.get("/api/strategies", async (req, res) => {
+    try {
+      const strategies = await storage.listStrategies();
+      res.json(strategies);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post("/api/strategies", async (req, res) => {
+    try {
+      const { name, category, config, stats, diagnostics, notes } = req.body;
+      if (!name || !config || !stats) {
+        return res.status(400).json({ error: "name, config, and stats are required" });
+      }
+      const id = `strat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const strategy = await storage.saveStrategy({
+        id,
+        name,
+        category: category || '',
+        config,
+        stats,
+        diagnostics: diagnostics || undefined,
+        notes: notes || undefined,
+        createdAt: new Date().toISOString(),
+      });
+      res.json(strategy);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.delete("/api/strategies/:id", async (req, res) => {
+    try {
+      await storage.deleteStrategy(req.params.id);
+      res.json({ deleted: true });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   // ─── Auto-Tune Endpoints ─────────────────────────────────────────
   app.post("/api/ai/auto-tune", async (req, res) => {
     try {

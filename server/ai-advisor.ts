@@ -1,4 +1,5 @@
-import { openai } from "./replit_integrations/audio/client";
+import { openai as replit_openai } from "./replit_integrations/audio/client";
+import OpenAI from "openai";
 import { z } from "zod";
 import type { BacktestResult, BacktestConfig, BacktestStats, Trade } from "../shared/schema";
 import { backtestConfigSchema } from "../shared/schema";
@@ -6,6 +7,18 @@ import type { AsianMarketSnapshot, EconomicEvent } from "./data-fetcher";
 import { runBacktest } from "./backtest";
 import { getCachedData } from "./data-fetcher";
 import { storage } from "./storage";
+
+const userOpenAIKey = process.env.OPENAI_API_KEY;
+const openai = userOpenAIKey
+  ? new OpenAI({ apiKey: userOpenAIKey })
+  : replit_openai;
+
+const AI_MODEL = userOpenAIKey ? "gpt-4o" : "gpt-4o";
+console.log(`[AI] Using model: ${AI_MODEL}${userOpenAIKey ? " (user API key)" : " (Replit integration)"}`);
+
+export function getAIModelInfo() {
+  return { model: AI_MODEL, source: userOpenAIKey ? "user_api_key" : "replit_integration" };
+}
 
 export type HistoricalRunSummary = {
   id: string;
@@ -135,6 +148,38 @@ const BACKTEST_TOOL_DEFINITION = {
   },
 };
 
+const SAVE_STRATEGY_TOOL_DEFINITION = {
+  type: "function" as const,
+  function: {
+    name: "save_strategy",
+    description: "Save a strategy configuration with a name and risk category for future reference. Use this when the user asks to save, bookmark, or remember a strategy. Categories: V-LOW, LOW, MED, HIGH (or custom).",
+    parameters: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Name for the strategy (e.g., 'Conservative Range', 'Aggressive Trend')" },
+        category: { type: "string", description: "Risk category: V-LOW, LOW, MED, HIGH, or custom label" },
+        config: { type: "object", description: "Full backtest config object to save" },
+        stats: { type: "object", description: "Backtest stats from the run to save alongside the config" },
+        notes: { type: "string", description: "Optional notes about why this strategy was saved" },
+      },
+      required: ["name", "category", "config", "stats"],
+    },
+  },
+};
+
+const LIST_STRATEGIES_TOOL_DEFINITION = {
+  type: "function" as const,
+  function: {
+    name: "list_strategies",
+    description: "Retrieve all saved strategies. Use this when the user asks to compare strategies, recall saved configs, or review their strategy library.",
+    parameters: {
+      type: "object",
+      properties: {},
+      required: [],
+    },
+  },
+};
+
 function executeBacktest(params: Record<string, any>): { success: boolean; result?: string; error?: string; backtestId?: string; fullConfig?: Record<string, any> } {
   try {
     const cached = getCachedData();
@@ -206,6 +251,9 @@ YOU CAN AND SHOULD:
 - Iterate multiple times in a single conversation turn to find optimal settings
 - Test hypotheses by running controlled experiments (change one thing at a time)
 - Push for maximum Return/DD ratio while keeping drawdown under control
+- SAVE strategies using the save_strategy tool when user asks to save/bookmark/remember configs (use risk categories: V-LOW, LOW, MED, HIGH)
+- RETRIEVE saved strategies using the list_strategies tool when user asks to compare, recall, or review saved configs
+- When saving strategies, always include the FULL config object and stats from the most recent backtest run
 
 STRATEGY OVERVIEW:
 - ATR-based stop losses, configurable R:R ratio, risk-based position sizing
@@ -267,12 +315,19 @@ export async function getChatResponse(
   message: string,
   contextData: string
 ): Promise<{ reply: string; actions: Array<{ type: string; params: Record<string, any>; result: string }> }> {
+  const savedStrategies = await storage.listStrategies();
+  const savedStrategiesSummary = savedStrategies.length > 0
+    ? `\n\nSAVED STRATEGIES (${savedStrategies.length}):\n${savedStrategies.map(s => {
+        const rdr = s.stats.maxDrawdownPct > 0 ? (s.stats.returnPct / s.stats.maxDrawdownPct).toFixed(2) : 'N/A';
+        return `  [${s.category}] "${s.name}" — ${s.stats.totalTrades}t, ${s.stats.winRate}%WR, ${s.stats.returnPct}%ret, R/DD=${rdr}, RR=${s.config.rewardRatio}`;
+      }).join('\n')}`
+    : '';
   const messages: Array<any> = [
     { role: "system", content: buildChatSystemPrompt() },
   ];
 
-  if (contextData) {
-    messages.push({ role: "user", content: `[CONTEXT — current backtest data and history]\n${contextData}` });
+  if (contextData || savedStrategiesSummary) {
+    messages.push({ role: "user", content: `[CONTEXT — current backtest data and history]\n${contextData}${savedStrategiesSummary}` });
     messages.push({ role: "assistant", content: "I have the backtest context loaded. I can run backtests, analyze results, and optimize parameters. What would you like me to do?" });
   }
 
@@ -289,11 +344,11 @@ export async function getChatResponse(
 
   for (let iteration = 0; iteration < MAX_TOOL_ITERATIONS + 1; iteration++) {
     const response = await callOpenAIWithRetry({
-      model: "gpt-4o-mini",
+      model: AI_MODEL,
       messages,
       temperature: 0.15,
       max_tokens: 4096,
-      tools: [BACKTEST_TOOL_DEFINITION],
+      tools: [BACKTEST_TOOL_DEFINITION, SAVE_STRATEGY_TOOL_DEFINITION, LIST_STRATEGIES_TOOL_DEFINITION],
       tool_choice: iteration >= MAX_TOOL_ITERATIONS ? "none" : "auto",
     });
 
@@ -303,14 +358,14 @@ export async function getChatResponse(
       messages.push(choice.message);
 
       for (const toolCall of choice.message.tool_calls || []) {
-        if (toolCall.function.name === "run_backtest") {
-          let params: Record<string, any> = {};
-          try {
-            params = JSON.parse(toolCall.function.arguments);
-          } catch {
-            params = {};
-          }
+        let params: Record<string, any> = {};
+        try {
+          params = JSON.parse(toolCall.function.arguments);
+        } catch {
+          params = {};
+        }
 
+        if (toolCall.function.name === "run_backtest") {
           console.log(`[AI Chat] Running backtest iteration ${iteration + 1} with params:`, JSON.stringify(params));
           const toolResult = executeBacktest(params);
 
@@ -326,6 +381,80 @@ export async function getChatResponse(
             tool_call_id: toolCall.id,
             content: resultText,
           });
+        } else if (toolCall.function.name === "save_strategy") {
+          console.log(`[AI Chat] Saving strategy: "${params.name}" (${params.category})`);
+          try {
+            let configToSave = params.config || {};
+            let statsToSave = params.stats || {};
+            let diagToSave = params.diagnostics || undefined;
+
+            if (Object.keys(configToSave).length < 5 || Object.keys(statsToSave).length < 3) {
+              const lastBacktestAction = [...actions].reverse().find(a => a.type === "run_backtest" && !a.result.startsWith('ERROR:'));
+              if (lastBacktestAction) {
+                if (Object.keys(configToSave).length < 5) {
+                  configToSave = lastBacktestAction.params;
+                }
+                if (Object.keys(statsToSave).length < 3) {
+                  const lines = lastBacktestAction.result.split('\n');
+                  const get = (prefix: string) => {
+                    const l = lines.find(l => l.startsWith(prefix));
+                    return l ? l.replace(prefix, '').trim() : '';
+                  };
+                  const parseNum = (s: string) => parseFloat(s.replace(/[^0-9.\-]/g, '')) || 0;
+                  statsToSave = {
+                    totalTrades: parseNum(get('Trades:')),
+                    winRate: parseNum(get('WinRate:').split('%')[0]),
+                    netPnl: parseNum(get('P&L:')),
+                    returnPct: parseNum(get('Return:').split('%')[0]),
+                    profitFactor: parseNum(get('PF:')),
+                    maxDrawdown: parseNum(get('Drawdown:').split('(')[0]),
+                    maxDrawdownPct: parseNum((get('Drawdown:').match(/\(([\d.]+)%\)/) || ['', '0'])[1]),
+                    avgR: parseNum(get('AvgR:')),
+                    wins: 0, losses: 0, rangeTrades: 0, trendTrades: 0,
+                    noTradeBarCount: 0, rangeWins: 0, rangeLosses: 0,
+                    trendWins: 0, trendLosses: 0, rangePnl: 0, trendPnl: 0,
+                    rangeWinRate: 0, trendWinRate: 0, finalBalance: 0,
+                    avgHoldingBars: 0, consecutiveWins: 0, consecutiveLosses: 0,
+                  };
+                }
+              }
+            }
+
+            const id = `strat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+            await storage.saveStrategy({
+              id,
+              name: params.name || "Unnamed",
+              category: params.category || "",
+              config: configToSave,
+              stats: statsToSave,
+              diagnostics: diagToSave,
+              notes: params.notes || undefined,
+              createdAt: new Date().toISOString(),
+            });
+            const resultText = `Saved strategy "${params.name}" [${params.category}] with id=${id}. Config has ${Object.keys(configToSave).length} fields.`;
+            actions.push({ type: "save_strategy", params: { id, name: params.name, category: params.category }, result: resultText });
+            messages.push({ role: "tool", tool_call_id: toolCall.id, content: resultText });
+          } catch (err: any) {
+            const errorText = `ERROR saving strategy: ${err.message}`;
+            messages.push({ role: "tool", tool_call_id: toolCall.id, content: errorText });
+          }
+        } else if (toolCall.function.name === "list_strategies") {
+          console.log(`[AI Chat] Listing saved strategies`);
+          try {
+            const strategies = await storage.listStrategies();
+            if (strategies.length === 0) {
+              messages.push({ role: "tool", tool_call_id: toolCall.id, content: "No saved strategies found." });
+            } else {
+              const summaries = strategies.map(s => {
+                const rdr = s.stats.maxDrawdownPct > 0 ? (s.stats.returnPct / s.stats.maxDrawdownPct).toFixed(2) : 'N/A';
+                return `[${s.category}] "${s.name}" — ${s.stats.totalTrades}t, ${s.stats.winRate}%WR, ${s.stats.returnPct}%ret, ${s.stats.maxDrawdownPct}%DD, R/DD=${rdr}, PF=${s.stats.profitFactor}, RR=${s.config.rewardRatio}${s.notes ? ` | Notes: ${s.notes}` : ''}`;
+              });
+              const resultText = `${strategies.length} saved strategies:\n${summaries.join('\n')}`;
+              messages.push({ role: "tool", tool_call_id: toolCall.id, content: resultText });
+            }
+          } catch (err: any) {
+            messages.push({ role: "tool", tool_call_id: toolCall.id, content: `ERROR listing strategies: ${err.message}` });
+          }
         }
       }
       continue;
@@ -569,7 +698,7 @@ export async function getAdvisorAnalysis(req: AdvisorRequest): Promise<AdvisorRe
   const userPrompt = buildUserPrompt(req);
 
   const response = await openai.chat.completions.create({
-    model: "gpt-4o-mini",
+    model: AI_MODEL,
     messages: [
       { role: "system", content: systemPrompt },
       { role: "user", content: userPrompt },

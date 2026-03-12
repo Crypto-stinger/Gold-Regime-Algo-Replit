@@ -1,5 +1,5 @@
 import pg from "pg";
-import type { BacktestResult, Candle } from "../shared/schema";
+import type { BacktestResult, Candle, SavedStrategy } from "../shared/schema";
 
 export interface IStorage {
   saveBacktestResult(result: BacktestResult): Promise<BacktestResult>;
@@ -10,6 +10,11 @@ export interface IStorage {
   getCandles(timeframe: string): Promise<Candle[]>;
   getCandleCount(timeframe: string): Promise<number>;
   getCandleDateRange(timeframe: string): Promise<{ from: string; to: string } | null>;
+  saveStrategy(strategy: SavedStrategy): Promise<SavedStrategy>;
+  getStrategy(id: string): Promise<SavedStrategy | undefined>;
+  getStrategyByName(name: string): Promise<SavedStrategy | undefined>;
+  listStrategies(): Promise<SavedStrategy[]>;
+  deleteStrategy(id: string): Promise<void>;
 }
 
 const pool = new pg.Pool({
@@ -29,7 +34,19 @@ const priceTableReady = (async () => {
       UNIQUE (timeframe, timestamp)
     )
   `);
-})().catch((err) => console.error("Failed to create price_data table:", err));
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS saved_strategies (
+      id VARCHAR(64) PRIMARY KEY,
+      name TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT '',
+      config JSONB NOT NULL,
+      stats JSONB NOT NULL,
+      diagnostics JSONB,
+      notes TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+})().catch((err) => console.error("Failed to create tables:", err));
 
 export class DatabaseStorage implements IStorage {
   async upsertCandles(timeframe: string, candles: Candle[]): Promise<number> {
@@ -179,6 +196,70 @@ export class DatabaseStorage implements IStorage {
       createdAt: row.created_at instanceof Date
         ? row.created_at.toISOString()
         : row.created_at,
+    };
+  }
+
+  async saveStrategy(strategy: SavedStrategy): Promise<SavedStrategy> {
+    await priceTableReady;
+    await pool.query(
+      `INSERT INTO saved_strategies (id, name, category, config, stats, diagnostics, notes, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT (id) DO UPDATE SET
+         name = EXCLUDED.name,
+         category = EXCLUDED.category,
+         config = EXCLUDED.config,
+         stats = EXCLUDED.stats,
+         diagnostics = EXCLUDED.diagnostics,
+         notes = EXCLUDED.notes`,
+      [
+        strategy.id,
+        strategy.name,
+        strategy.category,
+        JSON.stringify(strategy.config),
+        JSON.stringify(strategy.stats),
+        strategy.diagnostics ? JSON.stringify(strategy.diagnostics) : null,
+        strategy.notes || null,
+        strategy.createdAt,
+      ]
+    );
+    return strategy;
+  }
+
+  async getStrategy(id: string): Promise<SavedStrategy | undefined> {
+    await priceTableReady;
+    const { rows } = await pool.query(`SELECT * FROM saved_strategies WHERE id = $1`, [id]);
+    if (rows.length === 0) return undefined;
+    return this.rowToStrategy(rows[0]);
+  }
+
+  async getStrategyByName(name: string): Promise<SavedStrategy | undefined> {
+    await priceTableReady;
+    const { rows } = await pool.query(`SELECT * FROM saved_strategies WHERE LOWER(name) = LOWER($1) LIMIT 1`, [name]);
+    if (rows.length === 0) return undefined;
+    return this.rowToStrategy(rows[0]);
+  }
+
+  async listStrategies(): Promise<SavedStrategy[]> {
+    await priceTableReady;
+    const { rows } = await pool.query(`SELECT * FROM saved_strategies ORDER BY created_at DESC`);
+    return rows.map((row: any) => this.rowToStrategy(row));
+  }
+
+  async deleteStrategy(id: string): Promise<void> {
+    await priceTableReady;
+    await pool.query(`DELETE FROM saved_strategies WHERE id = $1`, [id]);
+  }
+
+  private rowToStrategy(row: any): SavedStrategy {
+    return {
+      id: row.id,
+      name: row.name,
+      category: row.category || '',
+      config: row.config,
+      stats: row.stats,
+      diagnostics: row.diagnostics || undefined,
+      notes: row.notes || undefined,
+      createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
     };
   }
 }
