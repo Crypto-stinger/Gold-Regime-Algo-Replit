@@ -7,6 +7,8 @@ import { fetchXAUUSD, fetchEconomicEvents, fetchAsianMarkets, getCachedData, get
 import { getAdvisorAnalysis, analyzeRequestSchema, chatRequestSchema, checkRateLimit, getChatResponse, getChatHistory, clearChatHistory } from "./ai-advisor";
 import { runAutoTune, getAutoTuneProgress } from "./auto-tuner";
 import { generateCTraderBot, generateStrategyJSON } from "./ctrader-export";
+import { generateStrategyPDF } from "./pdf-export";
+import { validateStrategy, getRiskRating } from "./risk-validator";
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
 
@@ -457,6 +459,34 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       res.setHeader("Content-Type", "application/json; charset=utf-8");
       res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
       res.send(json);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/strategies/:id/export/pdf", async (req, res) => {
+    try {
+      const strategies = await storage.listStrategies();
+      const strategy = strategies.find(s => s.id === req.params.id);
+      if (!strategy) return res.status(404).json({ error: "Strategy not found" });
+      const pdfBuffer = await generateStrategyPDF(strategy);
+      const filename = strategy.name.replace(/[^a-zA-Z0-9_-]/g, "_") + "_Report.pdf";
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+      res.send(pdfBuffer);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/strategies/:id/validate", async (req, res) => {
+    try {
+      const strategies = await storage.listStrategies();
+      const strategy = strategies.find(s => s.id === req.params.id);
+      if (!strategy) return res.status(404).json({ error: "Strategy not found" });
+      const warnings = validateStrategy(strategy.config);
+      const riskRating = getRiskRating(strategy.config, warnings);
+      res.json({ riskRating, warnings, totalWarnings: warnings.length });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }

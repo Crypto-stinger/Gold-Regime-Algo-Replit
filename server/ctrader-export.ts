@@ -1,9 +1,28 @@
 import type { BacktestConfig, BacktestStats, SavedStrategy } from "../shared/schema";
+import { validateStrategy, getRiskRating } from "./risk-validator";
 
 export function generateCTraderBot(strategy: SavedStrategy): string {
   const c = strategy.config;
   const label = sanitizeLabel(strategy.name);
   const className = toPascalCase(label);
+  const warnings = validateStrategy(c);
+  const riskRating = getRiskRating(c, warnings);
+
+  let warningBlock = "";
+  if (warnings.length > 0) {
+    warningBlock = `//
+// ╔═══════════════════════════════════════════════════════════╗
+// ║  RISK WARNINGS — ${warnings.length} parameter(s) outside safe definitions  ║
+// ║  Computed Risk Rating: ${riskRating.padEnd(8)} RR=${c.rewardRatio}:1 Risk=${c.riskPerTradePct}% Lev=${c.leverage}x  ║
+// ╚═══════════════════════════════════════════════════════════╝
+${warnings.map(w => `// ${w.severity === "CRITICAL" ? "▲ CRITICAL" : w.severity === "WARN" ? "● WARNING " : "○ INFO    "}: ${w.message}`).join("\n")}
+`;
+  } else {
+    warningBlock = `//
+// ✓ All parameters within safe definitions — no risk warnings
+// Computed Risk Rating: ${riskRating} | RR=${c.rewardRatio}:1 Risk=${c.riskPerTradePct}% Lev=${c.leverage}x
+`;
+  }
 
   return `// ═══════════════════════════════════════════════════════════════
 // ${strategy.name}
@@ -13,7 +32,7 @@ export function generateCTraderBot(strategy: SavedStrategy): string {
 // Backtest Stats: Return ${strategy.stats.returnPct}% | WR ${strategy.stats.winRate}% | PF ${strategy.stats.profitFactor} | MaxDD ${strategy.stats.maxDrawdownPct}%
 // Trades: ${strategy.stats.totalTrades} (${strategy.stats.wins}W/${strategy.stats.losses}L) | AvgR ${strategy.stats.avgR}
 // ═══════════════════════════════════════════════════════════════
-
+${warningBlock}
 using System;
 using System.Collections.Generic;
 using System.Linq;

@@ -51,7 +51,9 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 - `server/synthetic-data.ts` — Synthetic H1 generator with regime switching, candle aggregation
 - `server/data-fetcher.ts` — Twelve Data (XAUUSD + Asian indices) + built-in economic event calendar + Finnhub earnings
 - `server/routes.ts` — API endpoints: market data fetch + backtest + export (CSV/JSON/TXT) + strategy CRUD + cTrader export
-- `server/ctrader-export.ts` — Generates cTrader cBot C# source code from saved strategies (all 33 params, full regime/risk logic)
+- `server/ctrader-export.ts` — Generates cTrader cBot C# source code from saved strategies (all 34 params, full regime/risk logic, risk warnings header)
+- `server/risk-validator.ts` — Validates strategy configs against safe parameter definitions, computes risk rating (V-LOW/LOW/MED/HIGH/EXTREME)
+- `server/pdf-export.ts` — Generates PDF strategy reports with performance summary, risk warnings, full parameter list, diagnostics
 - `server/storage.ts` — PostgreSQL DatabaseStorage (backtest_results table with JSONB columns)
 
 ### Client

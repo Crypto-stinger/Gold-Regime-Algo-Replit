@@ -394,19 +394,31 @@ export default function AdvisorPage() {
                               <Button
                                 size="sm"
                                 variant="secondary"
-                                className="h-7 text-xs px-2.5 flex-1"
+                                className="h-7 text-xs px-2 flex-1"
                                 onClick={() => {
                                   window.open(`/api/strategies/${strat.id}/export/ctrader`, '_blank');
                                 }}
                                 data-testid={`button-export-ctrader-${strat.id}`}
                               >
                                 <Download className="w-3 h-3 mr-1" />
-                                cTrader .cs
+                                cTrader
                               </Button>
                               <Button
                                 size="sm"
                                 variant="secondary"
-                                className="h-7 text-xs px-2.5 flex-1"
+                                className="h-7 text-xs px-2 flex-1"
+                                onClick={() => {
+                                  window.open(`/api/strategies/${strat.id}/export/pdf`, '_blank');
+                                }}
+                                data-testid={`button-export-pdf-${strat.id}`}
+                              >
+                                <Download className="w-3 h-3 mr-1" />
+                                PDF
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                className="h-7 text-xs px-2 flex-1"
                                 onClick={() => {
                                   window.open(`/api/strategies/${strat.id}/export/json`, '_blank');
                                 }}
