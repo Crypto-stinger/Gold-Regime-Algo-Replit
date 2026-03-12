@@ -61,13 +61,6 @@ app.use((req, res, next) => {
 });
 
 (async () => {
-  try {
-    const counts = await loadCachedDataFromDB();
-    log(`Price DB loaded: ${counts.h1} H1, ${counts.h4} H4, ${counts.daily} Daily candles`, "startup");
-  } catch (err: any) {
-    log(`Failed to load price data from DB: ${err.message}`, "startup");
-  }
-
   await registerRoutes(httpServer, app);
 
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
@@ -106,6 +99,14 @@ app.use((req, res, next) => {
     },
     () => {
       log(`serving on port ${port}`);
+
+      loadCachedDataFromDB()
+        .then((counts) => {
+          log(`Price DB loaded: ${counts.h1} H1, ${counts.h4} H4, ${counts.daily} Daily candles`, "startup");
+        })
+        .catch((err: any) => {
+          log(`Failed to load price data from DB: ${err.message}`, "startup");
+        });
     },
   );
 })();
