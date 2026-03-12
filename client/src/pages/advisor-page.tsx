@@ -72,20 +72,28 @@ export default function AdvisorPage() {
   const hasCachedData = (marketStatus?.data.xauusd.h1 ?? 0) > 0;
   const hasBacktests = (backtests?.length ?? 0) > 0;
 
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+
   const { data: chatHistoryData } = useQuery<{ history: ChatEntry[] }>({
     queryKey: ["/api/ai/chat/history"],
     enabled: hasCachedData,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   useEffect(() => {
-    if (chatHistoryData?.history && chatHistoryData.history.length > 0 && displayMessages.length === 0) {
-      setDisplayMessages(chatHistoryData.history.map(m => ({
-        role: m.role,
-        content: m.content,
-        ...(m.actions ? { actions: m.actions } : {}),
-      })));
+    if (!historyLoaded && chatHistoryData?.history && chatHistoryData.history.length > 0) {
+      setDisplayMessages(prev => {
+        if (prev.length > 0) return prev;
+        return chatHistoryData.history.map(m => ({
+          role: m.role,
+          content: m.content,
+          ...(m.actions ? { actions: m.actions } : {}),
+        }));
+      });
+      setHistoryLoaded(true);
     }
-  }, [chatHistoryData]);
+  }, [chatHistoryData, historyLoaded]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -163,6 +171,7 @@ export default function AdvisorPage() {
     },
     onSuccess: () => {
       setDisplayMessages([]);
+      setHistoryLoaded(false);
       queryClient.invalidateQueries({ queryKey: ["/api/ai/chat/history"] });
       toast({ title: "Chat cleared", description: "Conversation history has been reset." });
     },
@@ -170,35 +179,26 @@ export default function AdvisorPage() {
 
   const reRunMutation = useMutation({
     mutationFn: async (params: Record<string, any>) => {
-      const res = await apiRequest("POST", "/api/backtest", {
-        config: params,
-        useAutoData: true,
+      const res = await apiRequest("POST", "/api/ai/chat", {
+        message: `Run a single backtest with exactly these parameters and report the results: ${JSON.stringify(params)}`,
+        context: { backtestId: latestBacktest?.id },
       });
-      return res.json();
+      return res.json() as Promise<ChatResponse>;
     },
-    onSuccess: (data: any) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/backtests"] });
-      const s = data.stats;
-      if (s) {
-        setDisplayMessages(prev => [
-          ...prev,
-          {
+    onSuccess: (data) => {
+      setDisplayMessages(prev => {
+        const updated = [...prev];
+        if (data.actions && data.actions.length > 0) {
+          updated.push({
             role: "action",
-            content: "Re-ran backtest with implemented settings",
-            actions: [{
-              type: "rerun",
-              params: data.config || {},
-              result: [
-                `Trades: ${s.totalTrades} total | ${s.wins}W / ${s.losses}L | Win Rate: ${s.winRate}%`,
-                `P&L: $${s.netPnl?.toFixed(2)} | Return: ${s.returnPct}% | Profit Factor: ${s.profitFactor}`,
-                `Drawdown: $${s.maxDrawdown?.toFixed(2)} (${s.maxDrawdownPct}%) | Return/DD: ${s.maxDrawdownPct > 0 ? (s.returnPct / s.maxDrawdownPct).toFixed(2) : '∞'}`,
-                `Config: RR=${data.config?.rewardRatio}, risk=${data.config?.riskPerTradePct}%, lev=${data.config?.leverage}x`,
-              ].join('\n'),
-            }],
-          },
-        ]);
-        toast({ title: "Backtest complete", description: `${s.totalTrades} trades, ${s.returnPct}% return, ${s.maxDrawdownPct}% max DD` });
-      }
+            content: `Re-ran: ${data.actions.length} backtest${data.actions.length > 1 ? 's' : ''}`,
+            actions: data.actions,
+          });
+        }
+        updated.push({ role: "assistant", content: data.reply });
+        return updated;
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/backtests"] });
     },
     onError: (err: Error) => {
       toast({ title: "Re-run failed", description: err.message, variant: "destructive" });
@@ -517,14 +517,16 @@ export default function AdvisorPage() {
                       </div>
                     );
                   })}
-                  {chatMutation.isPending && (
+                  {(chatMutation.isPending || reRunMutation.isPending) && (
                     <div className="flex gap-2 justify-start">
                       <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center shrink-0 mt-1">
                         <Brain className="w-3.5 h-3.5 text-primary" />
                       </div>
                       <div className="bg-muted rounded-lg px-3 py-2 text-sm flex items-center gap-2">
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        <span className="text-xs text-muted-foreground">Running backtests and analyzing...</span>
+                        <span className="text-xs text-muted-foreground">
+                          {reRunMutation.isPending ? "Re-running backtest..." : "Running backtests and analyzing..."}
+                        </span>
                       </div>
                     </div>
                   )}

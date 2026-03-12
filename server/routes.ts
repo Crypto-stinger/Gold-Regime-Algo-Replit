@@ -366,11 +366,17 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         contextParts.push(`Recent runs:\n${top3.join('\n')}`);
       }
 
+      req.setTimeout(180000);
+      res.setTimeout(180000);
+
       const chatResult = await getChatResponse(message, contextParts.join('\n'));
       res.json({ reply: chatResult.reply, actions: chatResult.actions, history: getChatHistory() });
     } catch (err: any) {
       console.error("AI Chat error:", err);
-      res.status(500).json({ error: err.message || "AI chat failed" });
+      const errorMsg = err.code === 'ECONNRESET' || err.code === 'ETIMEDOUT'
+        ? "Connection timed out — the AI was running too many backtests. Try a simpler request."
+        : err.message || "AI chat failed";
+      res.status(500).json({ error: errorMsg });
     }
   });
 

@@ -135,7 +135,7 @@ const BACKTEST_TOOL_DEFINITION = {
   },
 };
 
-function executeBacktest(params: Record<string, any>): { success: boolean; result?: string; error?: string; backtestId?: string } {
+function executeBacktest(params: Record<string, any>): { success: boolean; result?: string; error?: string; backtestId?: string; fullConfig?: Record<string, any> } {
   try {
     const cached = getCachedData();
     if (cached.h1.length === 0) {
@@ -191,7 +191,7 @@ function executeBacktest(params: Record<string, any>): { success: boolean; resul
       summary.push(`Monthly: ${result.monthlyReturns.map(m => `${m.month}: ${m.return >= 0 ? '+' : ''}${m.return.toFixed(1)}%`).join(', ')}`);
     }
 
-    return { success: true, result: summary.join('\n'), backtestId: result.id };
+    return { success: true, result: summary.join('\n'), backtestId: result.id, fullConfig: parsed.data as Record<string, any> };
   } catch (err: any) {
     return { success: false, error: err.message };
   }
@@ -223,7 +223,7 @@ OPTIMIZATION APPROACH:
 2. Analyze what's working and what isn't — look at diagnostics to find bottlenecks
 3. Change 1-3 parameters at a time (controlled experimentation)
 4. Run the backtest and compare. If it improved, push further in that direction. If it worsened, revert and try something else.
-5. You can run up to 8 iterations per conversation turn
+5. You can run up to 12 iterations per conversation turn
 6. Primary metric: Return/DD ratio. Secondary: absolute return, win rate, profit factor
 7. Target: maximize return while keeping drawdown under 25%
 
@@ -244,7 +244,24 @@ RULES:
 Respond in plain text with markdown formatting. Between backtest runs, briefly explain what you're changing and why. After your final run, give a comprehensive summary.`;
 }
 
-const MAX_TOOL_ITERATIONS = 8;
+const MAX_TOOL_ITERATIONS = 12;
+
+async function callOpenAIWithRetry(params: any, retries = 2): Promise<any> {
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await openai.chat.completions.create(params);
+    } catch (err: any) {
+      const isRetryable = err.status === 429 || err.status === 502 || err.status === 503 || err.code === 'ECONNRESET' || err.code === 'ETIMEDOUT';
+      if (attempt < retries && isRetryable) {
+        const delay = (attempt + 1) * 2000;
+        console.log(`[AI Chat] Retry ${attempt + 1}/${retries} after ${delay}ms: ${err.message}`);
+        await new Promise(r => setTimeout(r, delay));
+        continue;
+      }
+      throw err;
+    }
+  }
+}
 
 export async function getChatResponse(
   message: string,
@@ -271,11 +288,11 @@ export async function getChatResponse(
   let finalReply = "";
 
   for (let iteration = 0; iteration < MAX_TOOL_ITERATIONS + 1; iteration++) {
-    const response = await openai.chat.completions.create({
+    const response = await callOpenAIWithRetry({
       model: "gpt-4o-mini",
       messages,
       temperature: 0.15,
-      max_tokens: 3000,
+      max_tokens: 4096,
       tools: [BACKTEST_TOOL_DEFINITION],
       tool_choice: iteration >= MAX_TOOL_ITERATIONS ? "none" : "auto",
     });
@@ -294,14 +311,15 @@ export async function getChatResponse(
             params = {};
           }
 
-          console.log(`[AI Chat] Running backtest with params:`, JSON.stringify(params));
+          console.log(`[AI Chat] Running backtest iteration ${iteration + 1} with params:`, JSON.stringify(params));
           const toolResult = executeBacktest(params);
 
           const resultText = toolResult.success
             ? toolResult.result!
             : `ERROR: ${toolResult.error}`;
 
-          actions.push({ type: "run_backtest", params, result: resultText });
+          const resolvedParams = toolResult.fullConfig || params;
+          actions.push({ type: "run_backtest", params: resolvedParams, result: resultText });
 
           messages.push({
             role: "tool",
@@ -321,7 +339,7 @@ export async function getChatResponse(
     finalReply = "I ran the backtests above. Check the results for details.";
   }
 
-  const userSummary = message.length > 200 ? message.substring(0, 200) + "..." : message;
+  const userSummary = message.length > 500 ? message.substring(0, 500) + "..." : message;
   chatHistory.push({ role: "user", content: userSummary });
 
   if (actions.length > 0) {
@@ -332,7 +350,7 @@ export async function getChatResponse(
     });
   }
 
-  const assistantSummary = finalReply.length > 1500 ? finalReply.substring(0, 1500) + "..." : finalReply;
+  const assistantSummary = finalReply.length > 2000 ? finalReply.substring(0, 2000) + "..." : finalReply;
   chatHistory.push({ role: "assistant", content: assistantSummary });
 
   if (chatHistory.length > MAX_CHAT_HISTORY * 3) {
