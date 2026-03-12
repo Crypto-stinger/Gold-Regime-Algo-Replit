@@ -129,6 +129,7 @@ const BACKTEST_TOOL_DEFINITION = {
         retestBuffer: { type: "number", description: "Acceptance retest tolerance (0.5-50)" },
         wickRatio: { type: "number", description: "Rejection candle wick ratio (0.3-5)" },
         sessionMode: { type: "string", enum: ["London+NewYork", "London", "NewYork", "Asian", "Asian+London", "Asian+London+NewYork", "All"] },
+        entryWindowBars: { type: "number", description: "Only allow entries in the first N hours after session open (0=disabled, 1-12). E.g. entryWindowBars=2 with London session = only trade 07:00-08:00 UTC" },
         maxTradesPerDay: { type: "number", description: "Max trades per day (1-10)" },
         riskPerTradePct: { type: "number", description: "% of balance risked per trade (0.1-10)" },
         leverage: { type: "number", description: "Position size multiplier (1-200)" },
@@ -493,7 +494,7 @@ function executeBacktest(params: Record<string, any>): { success: boolean; resul
 
     const summary = [
       `BACKTEST RESULTS (ID: ${result.id})`,
-      `Config: RR=${parsed.data.rewardRatio}, risk=${parsed.data.riskPerTradePct}%, lev=${parsed.data.leverage}x, ATR stop=${parsed.data.atrStopMultiplier}, expansion=${parsed.data.expansionThreshold}`,
+      `Config: RR=${parsed.data.rewardRatio}, risk=${parsed.data.riskPerTradePct}%, lev=${parsed.data.leverage}x, ATR stop=${parsed.data.atrStopMultiplier}, expansion=${parsed.data.expansionThreshold}, session=${parsed.data.sessionMode}${parsed.data.entryWindowBars > 0 ? `, entryWindow=${parsed.data.entryWindowBars}h` : ''}`,
       `Risk controls: maxDD=${parsed.data.maxDrawdownPct}%, dailyLoss=${parsed.data.maxDailyLossPct}%, consecLimit=${parsed.data.maxConsecutiveLosses}, cooldown=${parsed.data.postLossCooldownBars}, reduceAfterLoss=${parsed.data.reduceSizeAfterLoss}`,
       ``,
       `Trades: ${s.totalTrades} total | ${s.wins}W / ${s.losses}L | Win Rate: ${s.winRate}%`,
@@ -502,7 +503,7 @@ function executeBacktest(params: Record<string, any>): { success: boolean; resul
       `Avg R: ${s.avgR} | Consecutive: ${s.consecutiveWins}W / ${s.consecutiveLosses}L | Avg Hold: ${s.avgHoldingBars} bars`,
       `Range: ${s.rangeTrades}t, ${s.rangeWinRate}%WR, $${s.rangePnl.toFixed(2)} | Trend: ${s.trendTrades}t, ${s.trendWinRate}%WR, $${s.trendPnl.toFixed(2)}`,
       ``,
-      `Diagnostics: session=${d?.blockedBySession ?? 0}, news=${d?.blockedByNews ?? 0}, gap=${d?.blockedByGap ?? 0}, midpoint=${d?.blockedByMidpointBand ?? 0}`,
+      `Diagnostics: session=${d?.blockedBySession ?? 0}, entryWindow=${d?.blockedByEntryWindow ?? 0}, news=${d?.blockedByNews ?? 0}, gap=${d?.blockedByGap ?? 0}, midpoint=${d?.blockedByMidpointBand ?? 0}`,
       `  retest=${d?.blockedByRetestDistance ?? 0}, wick=${d?.blockedByWickRatio ?? 0}, compression=${d?.blockedByCompression ?? 0}, expansion=${d?.blockedByExpansion ?? 0}`,
       `  maxTrades=${d?.blockedByMaxTradesPerDay ?? 0}, maxDD=${d?.blockedByMaxDrawdown ?? 0}, dailyLoss=${d?.blockedByDailyLossLimit ?? 0}, consecLimit=${d?.blockedByConsecutiveLossLimit ?? 0}`,
       `  reducedSize=${d?.reducedSizeAfterLossCount ?? 0}, atrScaled=${d?.atrScaledRiskCount ?? 0}, 2ndTradeReduced=${d?.secondTradeReducedRiskCount ?? 0}`,
@@ -570,7 +571,7 @@ STRATEGY OVERVIEW:
 - lotSize is auto-calculated from riskPerTradePct — do NOT set lotSize directly
 
 KEY PARAMETERS (with ranges):
-Entry/Structure: rewardRatio(1-20), atrStopMultiplier(0.5-5), compressionThreshold(0.001-0.1), expansionThreshold(1.01-3), rangeWidthBars(5-50), midpointBandPct(0.01-0.5), retestBuffer(0.5-50), wickRatio(0.3-5), sessionMode(London+NewYork|London|NewYork|Asian|Asian+London|Asian+London+NewYork|All), maxTradesPerDay(1-10)
+Entry/Structure: rewardRatio(1-20), atrStopMultiplier(0.5-5), compressionThreshold(0.001-0.1), expansionThreshold(1.01-3), rangeWidthBars(5-50), midpointBandPct(0.01-0.5), retestBuffer(0.5-50), wickRatio(0.3-5), sessionMode(London+NewYork|London|NewYork|Asian|Asian+London|Asian+London+NewYork|All), entryWindowBars(0-12, 0=disabled — limits entries to first N hours after session open), maxTradesPerDay(1-10)
 Risk: riskPerTradePct(0.1-10), leverage(1-200), maxDrawdownPct(5-100), maxDailyLossPct(0.5-20), maxConsecutiveLosses(1-20), postLossCooldownBars(0-20), reduceSizeAfterLoss(bool), reducedRiskPerTradePct(0.1-10), atrRiskScaleEnabled(bool), atrRiskScaleThreshold(1.01-5), atrRiskScaleFactor(0.1-1), secondTradeRiskFactor(0.1-1)
 
 OPTIMIZATION APPROACH:
@@ -844,6 +845,7 @@ Entry/Structure:
 - retestBuffer (0.1-20, default 12.0) — acceptance retest tolerance
 - wickRatio (0.5-5, default 0.6) — rejection candle validation
 - sessionMode — Asian, Asian+London, London, NewYork, London+NewYork, Asian+London+NewYork, All
+- entryWindowBars (0-12, default 0) — only allow entries in first N hours after session open (0=disabled)
 - maxTradesPerDay (1-20, default 5)
 
 Risk Management:

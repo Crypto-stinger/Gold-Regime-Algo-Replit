@@ -5,7 +5,7 @@ import type {
   HourlyPerformance, DayOfWeekPerformance,
 } from "../shared/schema";
 import { addFeatures, classifyRegime } from "./regime-engine";
-import { inSession, eventBlackout, midpointBlock, isBearishRejection, isBullishRejection, isGapBar, isSessionOpenCandle, buildORB, orbAligns, type SessionORB } from "./filters";
+import { inSession, inEntryWindow, eventBlackout, midpointBlock, isBearishRejection, isBullishRejection, isGapBar, isSessionOpenCandle, buildORB, orbAligns, type SessionORB } from "./filters";
 import { generateSyntheticH1, aggregateCandles, aggregateToDaily } from "./synthetic-data";
 
 export function runBacktest(
@@ -89,6 +89,7 @@ export function runBacktest(
     blockedByWickRatio: 0,
     blockedByCompression: 0,
     blockedByExpansion: 0,
+    blockedByEntryWindow: 0,
     blockedByMaxTradesPerDay: 0,
     blockedByMaxDrawdown: 0,
     blockedByDailyLossLimit: 0,
@@ -231,6 +232,12 @@ export function runBacktest(
 
     if (!inSession(ts, config.sessionMode)) {
       diagnostics.blockedBySession++;
+      regimeCounts.no_trade++;
+      continue;
+    }
+
+    if (config.entryWindowBars > 0 && !inEntryWindow(ts, config.sessionMode, config.entryWindowBars)) {
+      diagnostics.blockedByEntryWindow++;
       regimeCounts.no_trade++;
       continue;
     }

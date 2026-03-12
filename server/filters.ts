@@ -101,6 +101,18 @@ export function getSessionOpenHour(sessionMode: string): number {
   }
 }
 
+export function inEntryWindow(timestamp: string, sessionMode: string, entryWindowBars: number): boolean {
+  if (entryWindowBars <= 0) return true;
+  const d = new Date(timestamp);
+  const hour = d.getUTCHours();
+  const openHour = getSessionOpenHour(sessionMode);
+  const windowEnd = openHour + entryWindowBars;
+  if (windowEnd <= 24) {
+    return hour >= openHour && hour < windowEnd;
+  }
+  return hour >= openHour || hour < (windowEnd % 24);
+}
+
 export function isSessionOpenCandle(timestamp: string, sessionMode: string): boolean {
   const d = new Date(timestamp);
   const hour = d.getUTCHours();

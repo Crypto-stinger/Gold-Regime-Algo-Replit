@@ -86,6 +86,9 @@ namespace cAlgo.Robots
         [Parameter("Session Mode", Group = "Session", DefaultValue = "${c.sessionMode}")]
         public string SessionMode { get; set; }
 
+        [Parameter("Entry Window Bars", Group = "Session", DefaultValue = ${c.entryWindowBars}, MinValue = 0, MaxValue = 12)]
+        public int EntryWindowBars { get; set; }
+
         [Parameter("Max Trades Per Day", Group = "Session", DefaultValue = ${c.maxTradesPerDay}, MinValue = 1, MaxValue = 10)]
         public int MaxTradesPerDay { get; set; }
 
@@ -226,6 +229,10 @@ namespace cAlgo.Robots
 
             // ── Session filter ──
             if (!InSession(hour))
+                return;
+
+            // ── Entry window filter ──
+            if (!InEntryWindow(hour))
                 return;
 
             // ── News blackout filter ──
@@ -552,19 +559,34 @@ namespace cAlgo.Robots
             }
         }
 
-        private bool IsSessionOpenCandle(int utcHour)
+        private bool InEntryWindow(int utcHour)
+        {
+            if (EntryWindowBars <= 0) return true;
+            int openHour = GetSessionOpenHour();
+            int windowEnd = openHour + EntryWindowBars;
+            if (windowEnd <= 24)
+                return utcHour >= openHour && utcHour < windowEnd;
+            return utcHour >= openHour || utcHour < (windowEnd % 24);
+        }
+
+        private int GetSessionOpenHour()
         {
             switch (SessionMode)
             {
-                case "Asian": return utcHour == 0;
-                case "Asian+London": return utcHour == 0;
-                case "London": return utcHour == 7;
-                case "NewYork": return utcHour == 12;
-                case "London+NewYork": return utcHour == 7;
-                case "Asian+London+NewYork": return utcHour == 0;
-                case "All": return utcHour == 0;
-                default: return utcHour == 7;
+                case "Asian": return 0;
+                case "Asian+London": return 0;
+                case "Asian+London+NewYork": return 0;
+                case "London": return 7;
+                case "NewYork": return 12;
+                case "London+NewYork": return 7;
+                case "All": return 0;
+                default: return 7;
             }
+        }
+
+        private bool IsSessionOpenCandle(int utcHour)
+        {
+            return utcHour == GetSessionOpenHour();
         }
 
         private bool IsNewsBlackout(DateTime currentTime)

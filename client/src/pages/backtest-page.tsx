@@ -125,6 +125,7 @@ export default function BacktestPage() {
       retestBuffer: 12.0,
       wickRatio: 0.6,
       sessionMode: "London+NewYork",
+      entryWindowBars: 0,
       maxTradesPerDay: 5,
       newsBeforeMin: 30,
       newsAfterMin: 30,
@@ -691,6 +692,20 @@ export default function BacktestPage() {
                             <SelectItem value="All">All Sessions (24h)</SelectItem>
                           </SelectContent>
                         </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )} />
+
+                    <FormField control={form.control} name="entryWindowBars" render={({ field }) => (
+                      <FormItem>
+                        <div className="flex items-center justify-between">
+                          <FormLabel>Entry Window (hours after open)</FormLabel>
+                          <span className="text-sm font-semibold text-primary">{values.entryWindowBars === 0 ? 'Off' : `${values.entryWindowBars}h`}</span>
+                        </div>
+                        <FormControl>
+                          <Slider min={0} max={6} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-entry-window" />
+                        </FormControl>
+                        <p className="text-xs text-muted-foreground">Only trade in the first N hours after session opens (0 = no limit)</p>
                         <FormMessage />
                       </FormItem>
                     )} />

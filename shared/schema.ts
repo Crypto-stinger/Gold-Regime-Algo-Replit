@@ -15,6 +15,7 @@ export const backtestConfigSchema = z.object({
   retestBuffer: z.number().min(0.5).max(50).default(12.0),
   wickRatio: z.number().min(0.3).max(5).default(0.6),
   sessionMode: z.enum(["London+NewYork", "London", "NewYork", "Asian", "Asian+London", "Asian+London+NewYork", "All"]).default("London+NewYork"),
+  entryWindowBars: z.number().min(0).max(12).default(0),
   maxTradesPerDay: z.number().min(1).max(10).default(5),
   newsBeforeMin: z.number().min(0).max(240).default(30),
   newsAfterMin: z.number().min(0).max(240).default(30),
@@ -101,6 +102,7 @@ export type BacktestDiagnostics = {
   blockedByWickRatio: number;
   blockedByCompression: number;
   blockedByExpansion: number;
+  blockedByEntryWindow: number;
   blockedByMaxTradesPerDay: number;
   blockedByMaxDrawdown: number;
   blockedByDailyLossLimit: number;
