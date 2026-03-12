@@ -6,6 +6,7 @@ import { backtestConfigSchema } from "../shared/schema";
 import { fetchXAUUSD, fetchEconomicEvents, fetchAsianMarkets, getCachedData, getDataStatus, hasApiKeys, loadCachedDataFromDB, getDbPriceStatus } from "./data-fetcher";
 import { getAdvisorAnalysis, analyzeRequestSchema, chatRequestSchema, checkRateLimit, getChatResponse, getChatHistory, clearChatHistory } from "./ai-advisor";
 import { runAutoTune, getAutoTuneProgress } from "./auto-tuner";
+import { generateCTraderBot, generateStrategyJSON } from "./ctrader-export";
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
 
@@ -426,6 +427,36 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       await storage.deleteStrategy(req.params.id);
       res.json({ deleted: true });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/strategies/:id/export/ctrader", async (req, res) => {
+    try {
+      const strategies = await storage.listStrategies();
+      const strategy = strategies.find(s => s.id === req.params.id);
+      if (!strategy) return res.status(404).json({ error: "Strategy not found" });
+      const code = generateCTraderBot(strategy);
+      const filename = strategy.name.replace(/[^a-zA-Z0-9_-]/g, "_") + ".algo.cs";
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+      res.send(code);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/strategies/:id/export/json", async (req, res) => {
+    try {
+      const strategies = await storage.listStrategies();
+      const strategy = strategies.find(s => s.id === req.params.id);
+      if (!strategy) return res.status(404).json({ error: "Strategy not found" });
+      const json = generateStrategyJSON(strategy);
+      const filename = strategy.name.replace(/[^a-zA-Z0-9_-]/g, "_") + ".strategy.json";
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+      res.send(json);
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }

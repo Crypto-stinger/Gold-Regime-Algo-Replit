@@ -50,7 +50,8 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 - `server/filters.ts` — Session filter, event blackout, midpoint block, wick/body rejection validators
 - `server/synthetic-data.ts` — Synthetic H1 generator with regime switching, candle aggregation
 - `server/data-fetcher.ts` — Twelve Data (XAUUSD + Asian indices) + built-in economic event calendar + Finnhub earnings
-- `server/routes.ts` — API endpoints: market data fetch + backtest + export (CSV/JSON/TXT)
+- `server/routes.ts` — API endpoints: market data fetch + backtest + export (CSV/JSON/TXT) + strategy CRUD + cTrader export
+- `server/ctrader-export.ts` — Generates cTrader cBot C# source code from saved strategies (all 33 params, full regime/risk logic)
 - `server/storage.ts` — PostgreSQL DatabaseStorage (backtest_results table with JSONB columns)
 
 ### Client
@@ -84,6 +85,11 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 | GET | `/api/market/events` | Get cached economic events |
 | POST | `/api/ai/analyze` | Run AI analysis on latest backtest + market context |
 | POST | `/api/ai/chat` | Ask AI advisor a specific question about strategy |
+| GET | `/api/strategies` | List all saved strategies |
+| POST | `/api/strategies` | Save a strategy (name, category, config, stats) |
+| DELETE | `/api/strategies/:id` | Delete a saved strategy |
+| GET | `/api/strategies/:id/export/ctrader` | Download strategy as cTrader cBot C# source (.algo.cs) |
+| GET | `/api/strategies/:id/export/json` | Download strategy as JSON config file |
 
 ## Environment Variables
 
@@ -92,7 +98,9 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 | `TWELVE_DATA_API_KEY` | Twelve Data | XAUUSD prices + Asian market quotes (free: 8 calls/min, 800/day) |
 | `FINNHUB_API_KEY` | Finnhub | Earnings calendar enrichment (optional — built-in events work without it) |
 | `SESSION_SECRET` | Internal | Express session secret |
-| `AI_INTEGRATIONS_OPENAI_API_KEY` | OpenAI (Replit AI Integrations) | Powers the AI Strategy Advisor |
+| `OPENAI_API_KEY` | OpenAI | User's own API key — uses gpt-4o directly (priority over Replit integration) |
+| `OPENAI_MODEL` | OpenAI | Override model name (optional, defaults to gpt-4o) |
+| `AI_INTEGRATIONS_OPENAI_API_KEY` | OpenAI (Replit AI Integrations) | Fallback if OPENAI_API_KEY not set |
 | `AI_INTEGRATIONS_OPENAI_BASE_URL` | OpenAI (Replit AI Integrations) | OpenAI API base URL |
 
 ## V3.3 Backtest Engine (Full Risk Management)

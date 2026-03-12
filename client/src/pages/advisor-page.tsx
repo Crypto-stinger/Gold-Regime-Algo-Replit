@@ -336,11 +336,14 @@ export default function AdvisorPage() {
                         return (
                           <div key={strat.id} className="border rounded-lg p-3 bg-background/80 text-xs space-y-2" data-testid={`strategy-card-${strat.id}`}>
                             <div className="flex items-center justify-between">
-                              <span className="font-semibold text-sm">{strat.name}</span>
+                              <div className="flex-1 min-w-0">
+                                <span className="font-semibold text-sm block truncate">{strat.name}</span>
+                                <span className="text-[10px] text-muted-foreground">{strat.createdAt ? new Date(strat.createdAt).toLocaleDateString() : ''} · XAUUSD H1</span>
+                              </div>
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                className="h-5 w-5 p-0 text-muted-foreground hover:text-red-500"
+                                className="h-5 w-5 p-0 text-muted-foreground hover:text-red-500 shrink-0"
                                 onClick={() => deleteStrategyMutation.mutate(strat.id)}
                                 data-testid={`button-delete-strategy-${strat.id}`}
                               >
@@ -350,13 +353,13 @@ export default function AdvisorPage() {
                             <div className="grid grid-cols-3 gap-1 font-mono text-muted-foreground">
                               <div>{strat.stats.totalTrades}t</div>
                               <div>{strat.stats.winRate}% WR</div>
-                              <div>{strat.stats.returnPct}% ret</div>
+                              <div className={strat.stats.returnPct >= 0 ? 'text-green-600' : 'text-red-500'}>{strat.stats.returnPct}% ret</div>
                               <div>PF {strat.stats.profitFactor}</div>
-                              <div>{strat.stats.maxDrawdownPct}% DD</div>
-                              <div>R/DD {rdr}</div>
+                              <div className={strat.stats.maxDrawdownPct <= 25 ? 'text-green-600' : 'text-amber-500'}>{strat.stats.maxDrawdownPct}% DD</div>
+                              <div className="font-semibold">R/DD {rdr}</div>
                             </div>
                             <div className="text-[10px] text-muted-foreground font-mono">
-                              RR={strat.config.rewardRatio} ATR={strat.config.atrStopMultiplier} Risk={strat.config.riskPerTradePct}% Lev={strat.config.leverage}x
+                              RR={strat.config.rewardRatio} ATR={strat.config.atrStopMultiplier} Risk={strat.config.riskPerTradePct}% Lev={strat.config.leverage}x · {strat.config.sessionMode}
                             </div>
                             {strat.notes && (
                               <p className="text-[10px] text-muted-foreground italic">{strat.notes}</p>
@@ -385,6 +388,32 @@ export default function AdvisorPage() {
                               >
                                 <Play className="w-3 h-3 mr-1" />
                                 Re-Run
+                              </Button>
+                            </div>
+                            <div className="flex gap-2 pt-1 border-t">
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                className="h-7 text-xs px-2.5 flex-1"
+                                onClick={() => {
+                                  window.open(`/api/strategies/${strat.id}/export/ctrader`, '_blank');
+                                }}
+                                data-testid={`button-export-ctrader-${strat.id}`}
+                              >
+                                <Download className="w-3 h-3 mr-1" />
+                                cTrader .cs
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                className="h-7 text-xs px-2.5 flex-1"
+                                onClick={() => {
+                                  window.open(`/api/strategies/${strat.id}/export/json`, '_blank');
+                                }}
+                                data-testid={`button-export-json-${strat.id}`}
+                              >
+                                <Download className="w-3 h-3 mr-1" />
+                                JSON
                               </Button>
                             </div>
                           </div>
