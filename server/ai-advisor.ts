@@ -1,5 +1,4 @@
 import { openai as replit_openai } from "./replit_integrations/audio/client";
-import OpenAI from "openai";
 import { z } from "zod";
 import type { BacktestResult, BacktestConfig, BacktestStats, Trade } from "../shared/schema";
 import { backtestConfigSchema } from "../shared/schema";
@@ -9,16 +8,13 @@ import { getCachedData } from "./data-fetcher";
 import { storage } from "./storage";
 import { calcATR, calcBBWidth, calcEMA } from "./regime-engine";
 
-const userOpenAIKey = process.env.OPENAI_API_KEY;
-const openai = userOpenAIKey
-  ? new OpenAI({ apiKey: userOpenAIKey })
-  : replit_openai;
+const openai = replit_openai;
 
 const AI_MODEL = process.env.OPENAI_MODEL || "gpt-4o";
-console.log(`[AI] Using model: ${AI_MODEL}${userOpenAIKey ? " (user API key)" : " (Replit integration)"}`);
+console.log(`[AI] Using model: ${AI_MODEL} (Replit integration)`);
 
 export function getAIModelInfo() {
-  return { model: AI_MODEL, source: userOpenAIKey ? "user_api_key" : "replit_integration" };
+  return { model: AI_MODEL, source: "replit_integration" };
 }
 
 export type HistoricalRunSummary = {
