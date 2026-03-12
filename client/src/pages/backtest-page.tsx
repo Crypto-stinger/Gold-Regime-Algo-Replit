@@ -25,13 +25,15 @@ import {
 type MarketStatus = {
   keys: { twelveData: boolean; finnhub: boolean };
   data: {
-    xauusd: { h1: number; h4: number; daily: number; lastFetched: string | null };
+    xauusd: { m1: number; m15: number; h1: number; h4: number; daily: number; lastFetched: string | null };
     events: { count: number; lastFetched: string | null };
     asian: { indices: string[]; lastFetched: string | null };
   };
 };
 
 type DbPriceStatus = {
+  m1: { count: number; range: { from: string; to: string } | null };
+  m15: { count: number; range: { from: string; to: string } | null };
   h1: { count: number; range: { from: string; to: string } | null };
   h4: { count: number; range: { from: string; to: string } | null };
   daily: { count: number; range: { from: string; to: string } | null };
@@ -124,6 +126,7 @@ export default function BacktestPage() {
       midpointBandPct: 0.10,
       retestBuffer: 12.0,
       wickRatio: 0.6,
+      executionTimeframe: "1h" as const,
       sessionMode: "London+NewYork",
       entryWindowBars: 0,
       maxTradesPerDay: 5,
@@ -173,17 +176,18 @@ export default function BacktestPage() {
 
   const fetchAllMutation = useMutation({
     mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/market/fetch-all");
+      const res = await apiRequest("POST", "/api/market/fetch-all-timeframes");
       return res.json();
     },
     onSuccess: (data) => {
       refetchStatus();
       refetchDbStatus();
       if (data.success) {
-        toast({ title: "Market data fetched & saved", description: `XAUUSD: ${data.results?.xauusd?.h1 ?? 0} H1 bars, ${data.results?.events?.count ?? 0} events loaded. Data persisted to database.` });
+        const r = data.results ?? {};
+        toast({ title: "All timeframes fetched & saved", description: `M1: ${r.m1??0} | M15: ${r.m15??0} | H1: ${r.h1??0} | H4: ${r.h4??0} | Daily: ${r.daily??0} candles stored in DB.` });
       } else {
         const errMsg = data.errors?.join("; ") ?? "Partial failure";
-        toast({ title: "Partial data fetch", description: errMsg, variant: "destructive" });
+        toast({ title: "Partial data fetch", description: `Some timeframes loaded. Errors: ${errMsg}`, variant: "destructive" });
       }
     },
     onError: (err: Error) => {
@@ -199,7 +203,7 @@ export default function BacktestPage() {
     onSuccess: (data) => {
       refetchStatus();
       refetchDbStatus();
-      toast({ title: "Data loaded from database", description: `${data.h1} H1, ${data.h4} H4, ${data.daily} Daily candles loaded` });
+      toast({ title: "Data loaded from database", description: `M1: ${data.m1??0} | M15: ${data.m15??0} | H1: ${data.h1} | H4: ${data.h4} | Daily: ${data.daily} candles loaded` });
     },
     onError: (err: Error) => {
       toast({ title: "Load from DB failed", description: err.message, variant: "destructive" });
@@ -413,9 +417,9 @@ export default function BacktestPage() {
                           data-testid="button-fetch-data"
                         >
                           {fetchAllMutation.isPending ? (
-                            <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Fetching...</>
+                            <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Fetching all TFs...</>
                           ) : (
-                            <><RefreshCw className="w-4 h-4 mr-2" />Fetch XAUUSD + Events</>
+                            <><RefreshCw className="w-4 h-4 mr-2" />Fetch All Timeframes</>
                           )}
                         </Button>
                         <Button
@@ -433,43 +437,44 @@ export default function BacktestPage() {
                           )}
                         </Button>
                       </div>
-                      <p className="text-xs text-muted-foreground">Fetch XAUUSD first, then wait ~1 min before fetching Asian markets (free tier rate limit: 8 calls/min).</p>
+                      <p className="text-xs text-muted-foreground">Fetches M1, M15, H1, H4, Daily sequentially with 1.5s delays between each to avoid rate limits. All data persisted to DB — only new candles are added.</p>
 
                       {/* Data Status — In Memory */}
                       {hasCachedData && (
-                        <div className="grid grid-cols-3 gap-2 text-xs">
-                          <div className="bg-muted/40 rounded-md p-2">
-                            <div className="text-muted-foreground">H1 Candles</div>
-                            <div className="font-semibold text-sm" data-testid="text-h1-count">{marketStatus?.data.xauusd.h1.toLocaleString()}</div>
-                          </div>
-                          <div className="bg-muted/40 rounded-md p-2">
-                            <div className="text-muted-foreground">H4 Candles</div>
-                            <div className="font-semibold text-sm" data-testid="text-h4-count">{marketStatus?.data.xauusd.h4.toLocaleString()}</div>
-                          </div>
-                          <div className="bg-muted/40 rounded-md p-2">
-                            <div className="text-muted-foreground">Daily Candles</div>
-                            <div className="font-semibold text-sm" data-testid="text-daily-count">{marketStatus?.data.xauusd.daily.toLocaleString()}</div>
-                          </div>
+                        <div className="grid grid-cols-5 gap-1.5 text-xs">
+                          {[
+                            { key: "m1", label: "1min", val: marketStatus?.data.xauusd.m1 },
+                            { key: "m15", label: "15min", val: marketStatus?.data.xauusd.m15 },
+                            { key: "h1", label: "H1", val: marketStatus?.data.xauusd.h1 },
+                            { key: "h4", label: "H4", val: marketStatus?.data.xauusd.h4 },
+                            { key: "daily", label: "Daily", val: marketStatus?.data.xauusd.daily },
+                          ].map(({ key, label, val }) => (
+                            <div key={key} className="bg-muted/40 rounded-md p-1.5">
+                              <div className="text-muted-foreground text-[10px]">{label}</div>
+                              <div className="font-semibold text-sm" data-testid={`text-${key}-count`}>{(val ?? 0).toLocaleString()}</div>
+                            </div>
+                          ))}
                         </div>
                       )}
 
                       {/* Price Database Status */}
-                      {(dbPriceStatus?.h1.count || dbPriceStatus?.h4.count || dbPriceStatus?.daily.count) ? (
+                      {(dbPriceStatus?.h1.count || dbPriceStatus?.h4.count || dbPriceStatus?.daily.count || dbPriceStatus?.m15.count || dbPriceStatus?.m1.count) ? (
                         <div className="border rounded-md p-3 space-y-2">
                           <div className="flex items-center gap-2 text-xs font-medium">
                             <HardDrive className="w-3.5 h-3.5 text-primary" />
-                            Price Database
+                            Price Database (persisted — survives restarts)
                           </div>
-                          <div className="grid grid-cols-3 gap-2 text-xs">
-                            {(["h1", "h4", "daily"] as const).map((tf) => {
+                          <div className="grid grid-cols-5 gap-1.5 text-xs">
+                            {(["m1", "m15", "h1", "h4", "daily"] as const).map((tf) => {
                               const d = dbPriceStatus?.[tf];
+                              const label = tf === "m1" ? "1min" : tf === "m15" ? "15min" : tf;
                               return (
-                                <div key={tf} className="bg-primary/5 rounded-md p-2" data-testid={`text-db-${tf}`}>
-                                  <div className="text-muted-foreground uppercase text-[10px]">{tf}</div>
+                                <div key={tf} className="bg-primary/5 rounded-md p-1.5" data-testid={`text-db-${tf}`}>
+                                  <div className="text-muted-foreground uppercase text-[10px]">{label}</div>
                                   <div className="font-semibold text-sm">{(d?.count ?? 0).toLocaleString()}</div>
                                   {d?.range && (
-                                    <div className="text-[10px] text-muted-foreground mt-0.5">
-                                      {d.range.from.substring(0, 10)} → {d.range.to.substring(0, 10)}
+                                    <div className="text-[10px] text-muted-foreground mt-0.5 leading-tight">
+                                      {d.range.from.substring(0, 10)}
                                     </div>
                                   )}
                                 </div>
@@ -669,6 +674,26 @@ export default function BacktestPage() {
                         <FormControl>
                           <Slider min={1} max={5} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-max-trades" />
                         </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )} />
+
+                    <FormField control={form.control} name="executionTimeframe" render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Execution Timeframe</FormLabel>
+                        <Select value={field.value} onValueChange={field.onChange}>
+                          <FormControl>
+                            <SelectTrigger data-testid="select-execution-timeframe">
+                              <SelectValue />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value="1h">H1 — Hourly (default)</SelectItem>
+                            <SelectItem value="15min">M15 — 15 Minute</SelectItem>
+                            <SelectItem value="1min">M1 — 1 Minute</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <p className="text-xs text-muted-foreground">Lower TF = more precise entries. H4 always used for regime detection.</p>
                         <FormMessage />
                       </FormItem>
                     )} />
@@ -1362,6 +1387,7 @@ export default function BacktestPage() {
                   ["Expansion", `${values.expansionThreshold}x`],
                   ["Midpoint band", `${(values.midpointBandPct * 100).toFixed(0)}%`],
                   ["Wick ratio", `${values.wickRatio}x`],
+                  ["Exec TF", `${values.executionTimeframe ?? "1h"}`],
                   ["Session", `${values.sessionMode}`],
                   ["Max/day", `${values.maxTradesPerDay}`],
                   ["Risk/trade", `${values.riskPerTradePct}%`],

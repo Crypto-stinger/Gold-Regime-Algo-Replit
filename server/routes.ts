@@ -3,7 +3,7 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { runBacktest } from "./backtest";
 import { backtestConfigSchema } from "../shared/schema";
-import { fetchXAUUSD, fetchEconomicEvents, fetchAsianMarkets, getCachedData, getDataStatus, hasApiKeys, loadCachedDataFromDB, getDbPriceStatus } from "./data-fetcher";
+import { fetchXAUUSD, fetchLowerTimeframes, fetchAllTimeframes, fetchEconomicEvents, fetchAsianMarkets, getCachedData, getDataStatus, hasApiKeys, loadCachedDataFromDB, getDbPriceStatus } from "./data-fetcher";
 import { getAdvisorAnalysis, analyzeRequestSchema, chatRequestSchema, checkRateLimit, getChatResponse, getChatHistory, clearChatHistory, getMarketSnapshot } from "./ai-advisor";
 import { runAutoTune, getAutoTuneProgress } from "./auto-tuner";
 import { generateCTraderBot, generateStrategyJSON } from "./ctrader-export";
@@ -83,6 +83,36 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     res.json({ success: errors.length === 0, results, errors: errors.length > 0 ? errors : undefined });
   });
 
+  app.post("/api/market/fetch-lower-timeframes", async (req, res) => {
+    const twelveKey = process.env.TWELVE_DATA_API_KEY;
+    if (!twelveKey) {
+      return res.status(400).json({ error: "TWELVE_DATA_API_KEY not configured" });
+    }
+    try {
+      const counts = await fetchLowerTimeframes(twelveKey);
+      res.json({ success: true, results: counts });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post("/api/market/fetch-all-timeframes", async (req, res) => {
+    const twelveKey = process.env.TWELVE_DATA_API_KEY;
+    if (!twelveKey) {
+      return res.status(400).json({ error: "TWELVE_DATA_API_KEY not configured" });
+    }
+    try {
+      const result = await fetchAllTimeframes(twelveKey);
+      res.json({
+        success: result.errors.length === 0,
+        results: { m1: result.m1, m15: result.m15, h1: result.h1, h4: result.h4, daily: result.daily },
+        errors: result.errors.length > 0 ? result.errors : undefined,
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   app.get("/api/market/db-status", async (req, res) => {
     try {
       const dbStatus = await getDbPriceStatus();
@@ -104,7 +134,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.get("/api/market/cached", async (req, res) => {
     const cached = getCachedData();
     res.json({
-      xauusd: { h1: cached.h1.length, h4: cached.h4.length, daily: cached.daily.length },
+      xauusd: { m1: cached.m1.length, m15: cached.m15.length, h1: cached.h1.length, h4: cached.h4.length, daily: cached.daily.length },
       events: cached.events.length,
       asian: cached.asian,
     });
@@ -135,6 +165,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         const cached = getCachedData();
         if (cached.h1.length > 0 && cached.h4.length > 0 && cached.daily.length > 0) {
           dataPayload = {
+            m1: cached.m1,
+            m15: cached.m15,
             h1: cached.h1,
             h4: cached.h4,
             daily: cached.daily,
@@ -524,6 +556,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       }
 
       const data = {
+        m1: cached.m1,
+        m15: cached.m15,
         h1: cached.h1,
         h4: cached.h4,
         daily: cached.daily,

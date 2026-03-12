@@ -20,11 +20,13 @@ export type EconomicEvent = {
 };
 
 export type MarketDataStatus = {
-  xauusd: { h1: number; h4: number; daily: number; lastFetched: string | null };
+  xauusd: { m1: number; m15: number; h1: number; h4: number; daily: number; lastFetched: string | null };
   events: { count: number; lastFetched: string | null };
   asian: { indices: string[]; lastFetched: string | null };
 };
 
+let cachedM1: Candle[] = [];
+let cachedM15: Candle[] = [];
 let cachedH1: Candle[] = [];
 let cachedH4: Candle[] = [];
 let cachedDaily: Candle[] = [];
@@ -48,48 +50,101 @@ function parseTwelveDataCandles(data: any): Candle[] {
     .reverse();
 }
 
+async function fetchInterval(apiKey: string, interval: string, outputsize: number): Promise<Candle[]> {
+  const url = `${TWELVE_DATA_BASE}/time_series?symbol=XAU/USD&interval=${interval}&outputsize=${outputsize}&apikey=${apiKey}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Twelve Data ${interval} fetch failed: ${res.status} ${res.statusText}`);
+  const data = await res.json();
+  if (data.status === "error") throw new Error(`Twelve Data error (${interval}): ${data.message}`);
+  return parseTwelveDataCandles(data);
+}
+
+async function fetchAndPersist(apiKey: string, interval: string, dbKey: string, outputsize: number): Promise<{ fetched: number; total: number }> {
+  console.log(`Fetching ${interval} data from Twelve Data (outputsize=${outputsize})...`);
+  const candles = await fetchInterval(apiKey, interval, outputsize);
+  if (candles.length === 0) return { fetched: 0, total: 0 };
+
+  await storage.upsertCandles(dbKey, candles);
+  const dbCandles = await storage.getCandles(dbKey);
+  const merged = dbCandles.length > candles.length ? dbCandles : candles;
+
+  switch (dbKey) {
+    case "1min": cachedM1 = merged; break;
+    case "15min": cachedM15 = merged; break;
+    case "1h": cachedH1 = merged; break;
+    case "4h": cachedH4 = merged; break;
+    case "1day": cachedDaily = merged; break;
+  }
+
+  console.log(`${interval}: fetched ${candles.length} new, total ${merged.length} in cache`);
+  return { fetched: candles.length, total: merged.length };
+}
+
 export async function fetchXAUUSD(apiKey: string): Promise<{ h1: Candle[]; h4: Candle[]; daily: Candle[] }> {
-  const fetchInterval = async (interval: string, outputsize: number): Promise<Candle[]> => {
-    const url = `${TWELVE_DATA_BASE}/time_series?symbol=XAU/USD&interval=${interval}&outputsize=${outputsize}&apikey=${apiKey}`;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`Twelve Data ${interval} fetch failed: ${res.status} ${res.statusText}`);
-    const data = await res.json();
-    if (data.status === "error") throw new Error(`Twelve Data error: ${data.message}`);
-    return parseTwelveDataCandles(data);
-  };
-
-  const [h1, h4, daily] = await Promise.all([
-    fetchInterval("1h", 5000),
-    fetchInterval("4h", 1250),
-    fetchInterval("1day", 500),
-  ]);
-
   try {
-    await Promise.all([
-      storage.upsertCandles("1h", h1),
-      storage.upsertCandles("4h", h4),
-      storage.upsertCandles("1day", daily),
-    ]);
-    console.log(`Saved to DB: ${h1.length} H1, ${h4.length} H4, ${daily.length} Daily candles`);
-
-    const [dbH1, dbH4, dbDaily] = await Promise.all([
-      storage.getCandles("1h"),
-      storage.getCandles("4h"),
-      storage.getCandles("1day"),
-    ]);
-
-    cachedH1 = dbH1.length > h1.length ? dbH1 : h1;
-    cachedH4 = dbH4.length > h4.length ? dbH4 : h4;
-    cachedDaily = dbDaily.length > daily.length ? dbDaily : daily;
+    await fetchAndPersist(apiKey, "1h", "1h", 5000);
+    await delay(1200);
+    await fetchAndPersist(apiKey, "4h", "4h", 1250);
+    await delay(1200);
+    await fetchAndPersist(apiKey, "1day", "1day", 500);
   } catch (err) {
-    console.error("Failed to persist/reload candles from DB:", err);
-    cachedH1 = h1;
-    cachedH4 = h4;
-    cachedDaily = daily;
+    console.error("Failed to fetch/persist core candles:", err);
   }
 
   lastXauFetch = new Date().toISOString();
   return { h1: cachedH1, h4: cachedH4, daily: cachedDaily };
+}
+
+export async function fetchLowerTimeframes(apiKey: string): Promise<{ m15: number; m1: number }> {
+  let m15Count = 0, m1Count = 0;
+
+  try {
+    const r15 = await fetchAndPersist(apiKey, "15min", "15min", 5000);
+    m15Count = r15.total;
+  } catch (err: any) {
+    console.error("Failed to fetch 15min data:", err.message);
+  }
+
+  await delay(1200);
+
+  try {
+    const r1 = await fetchAndPersist(apiKey, "1min", "1min", 5000);
+    m1Count = r1.total;
+  } catch (err: any) {
+    console.error("Failed to fetch 1min data:", err.message);
+  }
+
+  return { m15: m15Count, m1: m1Count };
+}
+
+export async function fetchAllTimeframes(apiKey: string): Promise<{
+  m1: number; m15: number; h1: number; h4: number; daily: number;
+  errors: string[];
+}> {
+  const errors: string[] = [];
+  const counts = { m1: 0, m15: 0, h1: 0, h4: 0, daily: 0 };
+
+  const steps: { interval: string; dbKey: string; outputsize: number; countKey: keyof typeof counts }[] = [
+    { interval: "1h", dbKey: "1h", outputsize: 5000, countKey: "h1" },
+    { interval: "4h", dbKey: "4h", outputsize: 1250, countKey: "h4" },
+    { interval: "1day", dbKey: "1day", outputsize: 500, countKey: "daily" },
+    { interval: "15min", dbKey: "15min", outputsize: 5000, countKey: "m15" },
+    { interval: "1min", dbKey: "1min", outputsize: 5000, countKey: "m1" },
+  ];
+
+  for (const step of steps) {
+    try {
+      const r = await fetchAndPersist(apiKey, step.interval, step.dbKey, step.outputsize);
+      counts[step.countKey] = r.total;
+    } catch (err: any) {
+      errors.push(`${step.interval}: ${err.message}`);
+      console.error(`Failed to fetch ${step.interval}:`, err.message);
+    }
+    await delay(1500);
+  }
+
+  lastXauFetch = new Date().toISOString();
+  return { ...counts, errors };
 }
 
 function generateRecurringEvents(fromDate: Date, toDate: Date): EconomicEvent[] {
@@ -287,41 +342,53 @@ export async function fetchAsianMarkets(apiKey: string): Promise<AsianMarketSnap
   return results;
 }
 
-export async function loadCachedDataFromDB(): Promise<{ h1: number; h4: number; daily: number }> {
+export async function loadCachedDataFromDB(): Promise<{ m1: number; m15: number; h1: number; h4: number; daily: number }> {
   try {
-    const [dbH1, dbH4, dbDaily] = await Promise.all([
+    const [dbM1, dbM15, dbH1, dbH4, dbDaily] = await Promise.all([
+      storage.getCandles("1min"),
+      storage.getCandles("15min"),
       storage.getCandles("1h"),
       storage.getCandles("4h"),
       storage.getCandles("1day"),
     ]);
+    if (dbM1.length > cachedM1.length) cachedM1 = dbM1;
+    if (dbM15.length > cachedM15.length) cachedM15 = dbM15;
     if (dbH1.length > cachedH1.length) cachedH1 = dbH1;
     if (dbH4.length > cachedH4.length) cachedH4 = dbH4;
     if (dbDaily.length > cachedDaily.length) cachedDaily = dbDaily;
     if (dbH1.length > 0 || dbH4.length > 0 || dbDaily.length > 0) {
       lastXauFetch = lastXauFetch || "loaded from database";
     }
-    console.log(`Loaded from DB: ${cachedH1.length} H1, ${cachedH4.length} H4, ${cachedDaily.length} Daily candles`);
-    return { h1: cachedH1.length, h4: cachedH4.length, daily: cachedDaily.length };
+    console.log(`Loaded from DB: ${cachedM1.length} M1, ${cachedM15.length} M15, ${cachedH1.length} H1, ${cachedH4.length} H4, ${cachedDaily.length} Daily candles`);
+    return { m1: cachedM1.length, m15: cachedM15.length, h1: cachedH1.length, h4: cachedH4.length, daily: cachedDaily.length };
   } catch (err) {
     console.error("Failed to load candles from DB:", err);
-    return { h1: 0, h4: 0, daily: 0 };
+    return { m1: 0, m15: 0, h1: 0, h4: 0, daily: 0 };
   }
 }
 
 export async function getDbPriceStatus(): Promise<{
+  m1: { count: number; range: { from: string; to: string } | null };
+  m15: { count: number; range: { from: string; to: string } | null };
   h1: { count: number; range: { from: string; to: string } | null };
   h4: { count: number; range: { from: string; to: string } | null };
   daily: { count: number; range: { from: string; to: string } | null };
 }> {
-  const [h1Count, h4Count, dailyCount, h1Range, h4Range, dailyRange] = await Promise.all([
+  const [m1Count, m15Count, h1Count, h4Count, dailyCount, m1Range, m15Range, h1Range, h4Range, dailyRange] = await Promise.all([
+    storage.getCandleCount("1min"),
+    storage.getCandleCount("15min"),
     storage.getCandleCount("1h"),
     storage.getCandleCount("4h"),
     storage.getCandleCount("1day"),
+    storage.getCandleDateRange("1min"),
+    storage.getCandleDateRange("15min"),
     storage.getCandleDateRange("1h"),
     storage.getCandleDateRange("4h"),
     storage.getCandleDateRange("1day"),
   ]);
   return {
+    m1: { count: m1Count, range: m1Range },
+    m15: { count: m15Count, range: m15Range },
     h1: { count: h1Count, range: h1Range },
     h4: { count: h4Count, range: h4Range },
     daily: { count: dailyCount, range: dailyRange },
@@ -330,6 +397,8 @@ export async function getDbPriceStatus(): Promise<{
 
 export function getCachedData() {
   return {
+    m1: cachedM1,
+    m15: cachedM15,
     h1: cachedH1,
     h4: cachedH4,
     daily: cachedDaily,
@@ -341,6 +410,8 @@ export function getCachedData() {
 export function getDataStatus(): MarketDataStatus {
   return {
     xauusd: {
+      m1: cachedM1.length,
+      m15: cachedM15.length,
       h1: cachedH1.length,
       h4: cachedH4.length,
       daily: cachedDaily.length,

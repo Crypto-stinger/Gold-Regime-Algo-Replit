@@ -14,6 +14,7 @@ export const backtestConfigSchema = z.object({
   midpointBandPct: z.number().min(0.01).max(0.5).default(0.10),
   retestBuffer: z.number().min(0.5).max(50).default(12.0),
   wickRatio: z.number().min(0.3).max(5).default(0.6),
+  executionTimeframe: z.enum(["1h", "15min", "1min"]).default("1h"),
   sessionMode: z.enum(["London+NewYork", "London", "NewYork", "Asian", "Asian+London", "Asian+London+NewYork", "All"]).default("London+NewYork"),
   entryWindowBars: z.number().min(0).max(12).default(0),
   maxTradesPerDay: z.number().min(1).max(10).default(5),
@@ -194,6 +195,8 @@ export type SavedStrategy = {
 };
 
 export type UploadedData = {
+  m1?: Candle[];
+  m15?: Candle[];
   h1: Candle[];
   h4: Candle[];
   daily: Candle[];

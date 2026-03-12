@@ -4,7 +4,7 @@
 A backtesting and monitoring application for the Gold Regime Playbook v2 strategy, which trades XAUUSD (Spot Gold) using:
 - **3-state regime classifier**: Range / Trend / No-Trade
 - H4 timeframe for market structure and regime detection
-- H1 timeframe for trade execution
+- Multi-timeframe execution: H1 (default), M15, or M1 candles for entries/exits
 - Midpoint no-trade band filter
 - Wick/body rejection validation for range entries
 - Trend acceptance confirmation for breakout entries
@@ -14,8 +14,8 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 - ATR-based dynamic stop losses, configurable R:R (default 4:1)
 - **Gap filter**: Detects large open-vs-previous-close gaps (relative to ATR), blocks entries for configurable cooldown bars
 - **Session Opening Range Bias**: Uses first H1 candle of active session as directional filter — only allows trades aligned with ORB direction
-- **Live market data fetching**: Twelve Data API (XAUUSD H1/H4/Daily + Asian indices) and Finnhub (earnings calendar)
-- **Persistent price database**: All fetched candles stored in PostgreSQL, auto-loaded on startup, accumulates over time
+- **Live market data fetching**: Twelve Data API (XAUUSD M1/M15/H1/H4/Daily + Asian indices) and Finnhub (earnings calendar)
+- **Persistent price database**: All fetched candles (all 5 timeframes) stored in PostgreSQL, auto-loaded on startup, accumulates over time — only new candles fetched each time
 - **AI Auto-Tuner**: Automated parameter optimization — AI runs multiple backtests iteratively, adjusting params to maximize Return/DD ratio
 - **Live Market Analysis**: AI can analyze current gold market conditions — regime state, ATR, key S/R levels, daily trend, upcoming events, entry suggestions with exact SL/TP levels
 - **Time-of-day analysis**: Every backtest includes hourly and day-of-week performance breakdown; market snapshot includes historical volatility by hour/session/day
@@ -81,7 +81,9 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 | GET | `/api/backtest/:id/export/csv` | Download trades as CSV |
 | GET | `/api/backtest/:id/export/json` | Download full result as JSON |
 | GET | `/api/backtest/:id/export/txt` | Download summary report as TXT |
-| POST | `/api/market/fetch-all` | Fetch XAUUSD H1/H4/Daily + generate economic events |
+| POST | `/api/market/fetch-all-timeframes` | Fetch all 5 timeframes (M1/M15/H1/H4/Daily) sequentially with rate limit delays |
+| POST | `/api/market/fetch-lower-timeframes` | Fetch M15 + M1 only |
+| POST | `/api/market/fetch-all` | Fetch XAUUSD H1/H4/Daily + generate economic events (legacy) |
 | POST | `/api/market/fetch-asian` | Fetch Asian market indices (separate to avoid rate limit) |
 | POST | `/api/market/fetch-events` | Generate/fetch economic events only |
 | GET | `/api/market/status` | API key status + cached data counts |
@@ -142,9 +144,10 @@ blockedBySession, blockedByNews, blockedByGap, blockedByMidpointBand, blockedByR
 - Shows total saved count
 
 ### Engine Flow
-1. Takes H1, H4, Daily candle data (real CSV or synthetic)
+1. Takes M1, M15, H1, H4, Daily candle data (real API/CSV or synthetic)
 2. Enriches H1 bars with: H1 ATR, H4 ATR, H4 BB Width, Daily EMA, Daily Close
-3. For each H1 bar: session filter → event blackout → regime classification
+3. For lower TF execution (M15/M1): maps each bar to parent H1's enriched features
+4. For each execution bar: session filter → event blackout → regime classification
 4. Risk controls check: max drawdown → daily loss limit → consecutive loss cooldown
 5. Position sizing: base risk% adjusted by after-loss reduction, ATR scaling, 2nd trade factor
 6. Range entries: rejection candle at H4 support/resistance with wick/body ratio validation

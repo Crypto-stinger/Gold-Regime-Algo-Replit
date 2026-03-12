@@ -8,11 +8,52 @@ import { addFeatures, classifyRegime } from "./regime-engine";
 import { inSession, inEntryWindow, eventBlackout, midpointBlock, isBearishRejection, isBullishRejection, isGapBar, isSessionOpenCandle, buildORB, orbAligns, type SessionORB } from "./filters";
 import { generateSyntheticH1, aggregateCandles, aggregateToDaily } from "./synthetic-data";
 
+function getParentH1Timestamp(ts: string): string {
+  const d = new Date(ts);
+  d.setUTCMinutes(0, 0, 0);
+  return d.toISOString();
+}
+
+function buildMultiTFData(
+  execCandles: Candle[],
+  h1Features: import("../shared/schema").EnrichedCandle[],
+): import("../shared/schema").EnrichedCandle[] {
+  const featureMap = new Map<string, import("../shared/schema").EnrichedCandle>();
+  for (const f of h1Features) {
+    featureMap.set(f.timestamp, f);
+  }
+
+  const result: import("../shared/schema").EnrichedCandle[] = [];
+  let lastFeatures: import("../shared/schema").EnrichedCandle | null = null;
+
+  for (const candle of execCandles) {
+    const parentTs = getParentH1Timestamp(candle.timestamp);
+    const features = featureMap.get(parentTs) ?? lastFeatures;
+    if (!features) continue;
+    lastFeatures = features;
+
+    result.push({
+      timestamp: candle.timestamp,
+      open: candle.open,
+      high: candle.high,
+      low: candle.low,
+      close: candle.close,
+      atr_h1: features.atr_h1,
+      atr_h4: features.atr_h4,
+      ema_daily: features.ema_daily,
+      daily_close: features.daily_close,
+      bb_width_h4: features.bb_width_h4,
+    });
+  }
+  return result;
+}
+
 export function runBacktest(
   config: BacktestConfig,
   uploadedData?: UploadedData
 ): BacktestResult {
   let h1: Candle[], h4: Candle[], daily: Candle[];
+  let m15: Candle[] = [], m1: Candle[] = [];
   let events: { timestamp: string }[] | undefined;
   let dataSource: "real" | "synthetic";
 
@@ -21,6 +62,8 @@ export function runBacktest(
     h4 = uploadedData.h4;
     daily = uploadedData.daily;
     events = uploadedData.events;
+    m15 = uploadedData.m15 ?? [];
+    m1 = uploadedData.m1 ?? [];
     dataSource = "real";
   } else {
     const from = new Date("2023-01-01");
@@ -37,15 +80,30 @@ export function runBacktest(
     h1 = h1.filter(c => new Date(c.timestamp).getTime() >= startMs);
     h4 = h4.filter(c => new Date(c.timestamp).getTime() >= startMs);
     daily = daily.filter(c => new Date(c.timestamp).getTime() >= startMs);
+    m15 = m15.filter(c => new Date(c.timestamp).getTime() >= startMs);
+    m1 = m1.filter(c => new Date(c.timestamp).getTime() >= startMs);
   }
   if (config.endDate) {
     const endMs = new Date(config.endDate + "T23:59:59Z").getTime();
     h1 = h1.filter(c => new Date(c.timestamp).getTime() <= endMs);
     h4 = h4.filter(c => new Date(c.timestamp).getTime() <= endMs);
     daily = daily.filter(c => new Date(c.timestamp).getTime() <= endMs);
+    m15 = m15.filter(c => new Date(c.timestamp).getTime() <= endMs);
+    m1 = m1.filter(c => new Date(c.timestamp).getTime() <= endMs);
   }
 
-  const data = addFeatures(h1, h4, daily, config.atrPeriod, 50);
+  const execTF = config.executionTimeframe ?? "1h";
+
+  const h1Enriched = addFeatures(h1, h4, daily, config.atrPeriod, 50);
+
+  let data: import("../shared/schema").EnrichedCandle[];
+  if (execTF === "15min" && m15.length > 0) {
+    data = buildMultiTFData(m15, h1Enriched);
+  } else if (execTF === "1min" && m1.length > 0) {
+    data = buildMultiTFData(m1, h1Enriched);
+  } else {
+    data = h1Enriched;
+  }
 
   let balance = config.startingBalance;
   let peak = config.startingBalance;
@@ -553,7 +611,7 @@ export function runBacktest(
   let maxDD = 0;
   let maxDDPct = 0;
 
-  equityCurve.push({ time: h1[0]?.timestamp?.substring(0, 10) ?? "", balance: runBal, drawdown: 0, drawdownPct: 0, tradeIndex: 0 });
+  equityCurve.push({ time: data[0]?.timestamp?.substring(0, 10) ?? "", balance: runBal, drawdown: 0, drawdownPct: 0, tradeIndex: 0 });
 
   for (let t = 0; t < trades.length; t++) {
     runBal = trades[t].balance;

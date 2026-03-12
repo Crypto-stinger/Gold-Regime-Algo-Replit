@@ -83,6 +83,9 @@ namespace cAlgo.Robots
         public double WickRatio { get; set; }
 
         // ── Session Filter ───────────────────────────────────────────
+        [Parameter("Execution Timeframe", Group = "Session", DefaultValue = "${c.executionTimeframe ?? '1h'}")]
+        public string ExecutionTimeframe { get; set; }
+
         [Parameter("Session Mode", Group = "Session", DefaultValue = "${c.sessionMode}")]
         public string SessionMode { get; set; }
 

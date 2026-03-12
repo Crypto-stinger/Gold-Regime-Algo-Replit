@@ -116,7 +116,8 @@ export function inEntryWindow(timestamp: string, sessionMode: string, entryWindo
 export function isSessionOpenCandle(timestamp: string, sessionMode: string): boolean {
   const d = new Date(timestamp);
   const hour = d.getUTCHours();
-  return hour === getSessionOpenHour(sessionMode);
+  const minute = d.getUTCMinutes();
+  return hour === getSessionOpenHour(sessionMode) && minute === 0;
 }
 
 export function buildORB(candle: Candle): SessionORB {

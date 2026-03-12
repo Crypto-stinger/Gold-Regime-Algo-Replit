@@ -102,7 +102,7 @@ app.use((req, res, next) => {
 
       loadCachedDataFromDB()
         .then((counts) => {
-          log(`Price DB loaded: ${counts.h1} H1, ${counts.h4} H4, ${counts.daily} Daily candles`, "startup");
+          log(`Price DB loaded: ${counts.m1} M1, ${counts.m15} M15, ${counts.h1} H1, ${counts.h4} H4, ${counts.daily} Daily candles`, "startup");
         })
         .catch((err: any) => {
           log(`Failed to load price data from DB: ${err.message}`, "startup");

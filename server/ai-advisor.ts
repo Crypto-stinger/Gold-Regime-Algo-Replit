@@ -128,6 +128,7 @@ const BACKTEST_TOOL_DEFINITION = {
         midpointBandPct: { type: "number", description: "No-trade zone width (0.01-0.5)" },
         retestBuffer: { type: "number", description: "Acceptance retest tolerance (0.5-50)" },
         wickRatio: { type: "number", description: "Rejection candle wick ratio (0.3-5)" },
+        executionTimeframe: { type: "string", enum: ["1h", "15min", "1min"], description: "Execution candle timeframe. H4 always used for regime detection. Lower TF = more precise entries but needs more data." },
         sessionMode: { type: "string", enum: ["London+NewYork", "London", "NewYork", "Asian", "Asian+London", "Asian+London+NewYork", "All"] },
         entryWindowBars: { type: "number", description: "Only allow entries in the first N hours after session open (0=disabled, 1-12). E.g. entryWindowBars=2 with London session = only trade 07:00-08:00 UTC" },
         maxTradesPerDay: { type: "number", description: "Max trades per day (1-10)" },
@@ -205,6 +206,7 @@ export function getMarketSnapshot(): string {
   const h1 = cached.h1;
   const h4 = cached.h4;
   const daily = cached.daily;
+  parts.push(`Data available: M1=${cached.m1.length} | M15=${cached.m15.length} | H1=${h1.length} | H4=${h4.length} | Daily=${daily.length}`);
 
   const latestH1 = h1[h1.length - 1];
   const prevH1 = h1.length > 1 ? h1[h1.length - 2] : null;
@@ -480,6 +482,8 @@ function executeBacktest(params: Record<string, any>): { success: boolean; resul
     }
 
     const result = runBacktest(parsed.data, {
+      m1: cached.m1,
+      m15: cached.m15,
       h1: cached.h1,
       h4: cached.h4,
       daily: cached.daily,
@@ -494,7 +498,7 @@ function executeBacktest(params: Record<string, any>): { success: boolean; resul
 
     const summary = [
       `BACKTEST RESULTS (ID: ${result.id})`,
-      `Config: RR=${parsed.data.rewardRatio}, risk=${parsed.data.riskPerTradePct}%, lev=${parsed.data.leverage}x, ATR stop=${parsed.data.atrStopMultiplier}, expansion=${parsed.data.expansionThreshold}, session=${parsed.data.sessionMode}${parsed.data.entryWindowBars > 0 ? `, entryWindow=${parsed.data.entryWindowBars}h` : ''}`,
+      `Config: RR=${parsed.data.rewardRatio}, risk=${parsed.data.riskPerTradePct}%, lev=${parsed.data.leverage}x, ATR stop=${parsed.data.atrStopMultiplier}, expansion=${parsed.data.expansionThreshold}, execTF=${parsed.data.executionTimeframe ?? '1h'}, session=${parsed.data.sessionMode}${parsed.data.entryWindowBars > 0 ? `, entryWindow=${parsed.data.entryWindowBars}h` : ''}`,
       `Risk controls: maxDD=${parsed.data.maxDrawdownPct}%, dailyLoss=${parsed.data.maxDailyLossPct}%, consecLimit=${parsed.data.maxConsecutiveLosses}, cooldown=${parsed.data.postLossCooldownBars}, reduceAfterLoss=${parsed.data.reduceSizeAfterLoss}`,
       ``,
       `Trades: ${s.totalTrades} total | ${s.wins}W / ${s.losses}L | Win Rate: ${s.winRate}%`,
@@ -571,7 +575,7 @@ STRATEGY OVERVIEW:
 - lotSize is auto-calculated from riskPerTradePct — do NOT set lotSize directly
 
 KEY PARAMETERS (with ranges):
-Entry/Structure: rewardRatio(1-20), atrStopMultiplier(0.5-5), compressionThreshold(0.001-0.1), expansionThreshold(1.01-3), rangeWidthBars(5-50), midpointBandPct(0.01-0.5), retestBuffer(0.5-50), wickRatio(0.3-5), sessionMode(London+NewYork|London|NewYork|Asian|Asian+London|Asian+London+NewYork|All), entryWindowBars(0-12, 0=disabled — limits entries to first N hours after session open), maxTradesPerDay(1-10)
+Entry/Structure: rewardRatio(1-20), atrStopMultiplier(0.5-5), compressionThreshold(0.001-0.1), expansionThreshold(1.01-3), rangeWidthBars(5-50), midpointBandPct(0.01-0.5), retestBuffer(0.5-50), wickRatio(0.3-5), executionTimeframe(1h|15min|1min — execution candle size; H4 always used for regime), sessionMode(London+NewYork|London|NewYork|Asian|Asian+London|Asian+London+NewYork|All), entryWindowBars(0-12, 0=disabled — limits entries to first N hours after session open), maxTradesPerDay(1-10)
 Risk: riskPerTradePct(0.1-10), leverage(1-200), maxDrawdownPct(5-100), maxDailyLossPct(0.5-20), maxConsecutiveLosses(1-20), postLossCooldownBars(0-20), reduceSizeAfterLoss(bool), reducedRiskPerTradePct(0.1-10), atrRiskScaleEnabled(bool), atrRiskScaleThreshold(1.01-5), atrRiskScaleFactor(0.1-1), secondTradeRiskFactor(0.1-1)
 
 OPTIMIZATION APPROACH:
@@ -844,6 +848,7 @@ Entry/Structure:
 - midpointBandPct (0.01-0.5, default 0.10) — no-trade zone width
 - retestBuffer (0.1-20, default 12.0) — acceptance retest tolerance
 - wickRatio (0.5-5, default 0.6) — rejection candle validation
+- executionTimeframe — 1h (default), 15min, 1min. Lower TF gives more precise entries. H4 always used for regime.
 - sessionMode — Asian, Asian+London, London, NewYork, London+NewYork, Asian+London+NewYork, All
 - entryWindowBars (0-12, default 0) — only allow entries in first N hours after session open (0=disabled)
 - maxTradesPerDay (1-20, default 5)
