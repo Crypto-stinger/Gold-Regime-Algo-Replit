@@ -13,7 +13,7 @@ const openai = userOpenAIKey
   ? new OpenAI({ apiKey: userOpenAIKey })
   : replit_openai;
 
-const AI_MODEL = userOpenAIKey ? "gpt-4o" : "gpt-4o";
+const AI_MODEL = process.env.OPENAI_MODEL || "gpt-4o";
 console.log(`[AI] Using model: ${AI_MODEL}${userOpenAIKey ? " (user API key)" : " (Replit integration)"}`);
 
 export function getAIModelInfo() {
