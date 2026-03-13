@@ -53,12 +53,62 @@ type DisplayMessage = {
   actions?: BacktestAction[];
 };
 
+async function fetchSSEChat(body: any, onProgress?: (msg: string) => void): Promise<ChatResponse> {
+  const res = await fetch("/api/ai/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    let msg = "AI chat failed";
+    try { msg = JSON.parse(text).error || msg; } catch {}
+    throw new Error(msg);
+  }
+
+  const reader = res.body?.getReader();
+  if (!reader) throw new Error("No response stream");
+
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let result: ChatResponse | null = null;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() || "";
+    for (const line of lines) {
+      if (line.startsWith("data: ")) {
+        const payload = line.slice(6).trim();
+        if (payload === "[DONE]") continue;
+        try {
+          const parsed = JSON.parse(payload);
+          if (parsed.type === "result") {
+            result = { reply: parsed.reply, actions: parsed.actions, history: parsed.history };
+          } else if (parsed.type === "error") {
+            throw new Error(parsed.error);
+          } else if (parsed.type === "progress") {
+            onProgress?.(parsed.message);
+          }
+        } catch (e: any) {
+          if (e.message && e.message !== "Unexpected end of JSON input") throw e;
+        }
+      }
+    }
+  }
+  if (!result) throw new Error("No response received from AI");
+  return result;
+}
+
 export default function AdvisorPage() {
   const { toast } = useToast();
   const [, navigate] = useLocation();
   const [chatInput, setChatInput] = useState("");
   const [analysis, setAnalysis] = useState<AdvisorResponse | null>(null);
   const [displayMessages, setDisplayMessages] = useState<DisplayMessage[]>([]);
+  const [chatProgress, setChatProgress] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"chat" | "analysis">("chat");
   const chatEndRef = useRef<HTMLDivElement>(null);
 
@@ -151,13 +201,14 @@ export default function AdvisorPage() {
 
   const chatMutation = useMutation({
     mutationFn: async (message: string) => {
-      const res = await apiRequest("POST", "/api/ai/chat", {
-        message,
-        context: { backtestId: latestBacktest?.id },
-      });
-      return res.json() as Promise<ChatResponse>;
+      setChatProgress("Connecting...");
+      return fetchSSEChat(
+        { message, context: { backtestId: latestBacktest?.id } },
+        (progressMsg) => setChatProgress(progressMsg)
+      );
     },
     onSuccess: (data) => {
+      setChatProgress(null);
       setDisplayMessages(prev => {
         const updated = [...prev];
         if (data.actions && data.actions.length > 0) {
@@ -179,6 +230,7 @@ export default function AdvisorPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/strategies"] });
     },
     onError: (err: Error, sentMessage: string) => {
+      setChatProgress(null);
       setDisplayMessages(prev => prev.filter((m, i) => !(i === prev.length - 1 && m.role === "user" && m.content === sentMessage)));
       setChatInput(sentMessage);
       toast({ title: "Chat Failed", description: err.message, variant: "destructive" });
@@ -200,13 +252,17 @@ export default function AdvisorPage() {
 
   const reRunMutation = useMutation({
     mutationFn: async (params: Record<string, any>) => {
-      const res = await apiRequest("POST", "/api/ai/chat", {
-        message: `Run a single backtest with exactly these parameters and report the results: ${JSON.stringify(params)}`,
-        context: { backtestId: latestBacktest?.id },
-      });
-      return res.json() as Promise<ChatResponse>;
+      setChatProgress("Running backtest...");
+      return fetchSSEChat(
+        {
+          message: `Run a single backtest with exactly these parameters and report the results: ${JSON.stringify(params)}`,
+          context: { backtestId: latestBacktest?.id },
+        },
+        (progressMsg) => setChatProgress(progressMsg)
+      );
     },
     onSuccess: (data) => {
+      setChatProgress(null);
       setDisplayMessages(prev => {
         const updated = [...prev];
         if (data.actions && data.actions.length > 0) {
@@ -223,6 +279,7 @@ export default function AdvisorPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/strategies"] });
     },
     onError: (err: Error) => {
+      setChatProgress(null);
       toast({ title: "Re-run failed", description: err.message, variant: "destructive" });
     },
   });
@@ -796,7 +853,7 @@ export default function AdvisorPage() {
                       <div className="bg-muted rounded-lg px-3 py-2 text-sm flex items-center gap-2">
                         <Loader2 className="w-4 h-4 animate-spin" />
                         <span className="text-xs text-muted-foreground">
-                          {reRunMutation.isPending ? "Re-running backtest..." : "Running backtests and analyzing..."}
+                          {chatProgress || (reRunMutation.isPending ? "Re-running backtest..." : "Running backtests and analyzing...")}
                         </span>
                       </div>
                     </div>

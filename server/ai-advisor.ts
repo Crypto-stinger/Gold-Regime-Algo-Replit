@@ -642,7 +642,8 @@ async function callOpenAIWithRetry(params: any, retries = 2): Promise<any> {
 
 export async function getChatResponse(
   message: string,
-  contextData: string
+  contextData: string,
+  onProgress?: (update: { type: string; message: string }) => void
 ): Promise<{ reply: string; actions: Array<{ type: string; params: Record<string, any>; result: string }> }> {
   const savedStrategies = await storage.listStrategies();
   const savedStrategiesSummary = savedStrategies.length > 0
@@ -672,6 +673,7 @@ export async function getChatResponse(
   let finalReply = "";
 
   for (let iteration = 0; iteration < MAX_TOOL_ITERATIONS + 1; iteration++) {
+    onProgress?.({ type: "thinking", message: iteration === 0 ? "Thinking..." : `Analyzing results (step ${iteration + 1})...` });
     const response = await callOpenAIWithRetry({
       model: AI_MODEL,
       messages,
@@ -696,6 +698,7 @@ export async function getChatResponse(
 
         if (toolCall.function.name === "run_backtest") {
           console.log(`[AI Chat] Running backtest iteration ${iteration + 1} with params:`, JSON.stringify(params));
+          onProgress?.({ type: "tool_call", message: `Running backtest ${actions.filter(a => a.type === "run_backtest").length + 1}...` });
           const toolResult = executeBacktest(params);
 
           const resultText = toolResult.success
@@ -786,6 +789,7 @@ export async function getChatResponse(
           }
         } else if (toolCall.function.name === "get_market_snapshot") {
           console.log(`[AI Chat] Getting market snapshot for live analysis`);
+          onProgress?.({ type: "tool_call", message: "Analyzing live market..." });
           const snapshot = getMarketSnapshot();
           actions.push({ type: "get_market_snapshot", params: {}, result: snapshot });
           messages.push({ role: "tool", tool_call_id: toolCall.id, content: snapshot });

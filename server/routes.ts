@@ -401,17 +401,42 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         contextParts.push(`Recent runs:\n${top3.join('\n')}`);
       }
 
-      req.setTimeout(180000);
-      res.setTimeout(180000);
+      req.setTimeout(300000);
+      res.setTimeout(300000);
 
-      const chatResult = await getChatResponse(message, contextParts.join('\n'));
-      res.json({ reply: chatResult.reply, actions: chatResult.actions, history: getChatHistory() });
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        'Connection': 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+
+      const keepAlive = setInterval(() => {
+        res.write(': keepalive\n\n');
+      }, 15000);
+
+      try {
+        const chatResult = await getChatResponse(message, contextParts.join('\n'), (update) => {
+          res.write(`data: ${JSON.stringify({ type: "progress", ...update })}\n\n`);
+        });
+
+        res.write(`data: ${JSON.stringify({ type: "result", reply: chatResult.reply, actions: chatResult.actions, history: getChatHistory() })}\n\n`);
+        res.write('data: [DONE]\n\n');
+      } catch (innerErr: any) {
+        console.error("AI Chat error:", innerErr);
+        const errorMsg = innerErr.code === 'ECONNRESET' || innerErr.code === 'ETIMEDOUT'
+          ? "Connection timed out — the AI was running too many backtests. Try a simpler request."
+          : innerErr.message || "AI chat failed";
+        res.write(`data: ${JSON.stringify({ type: "error", error: errorMsg })}\n\n`);
+      } finally {
+        clearInterval(keepAlive);
+        res.end();
+      }
     } catch (err: any) {
-      console.error("AI Chat error:", err);
-      const errorMsg = err.code === 'ECONNRESET' || err.code === 'ETIMEDOUT'
-        ? "Connection timed out — the AI was running too many backtests. Try a simpler request."
-        : err.message || "AI chat failed";
-      res.status(500).json({ error: errorMsg });
+      console.error("AI Chat setup error:", err);
+      if (!res.headersSent) {
+        res.status(500).json({ error: err.message || "AI chat failed" });
+      }
     }
   });
 
