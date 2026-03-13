@@ -72,15 +72,24 @@ async function fetchSSEChat(body: any, onProgress?: (msg: string) => void): Prom
   const decoder = new TextDecoder();
   let buffer = "";
   let result: ChatResponse | null = null;
+  let sseError: string | null = null;
 
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop() || "";
-    for (const line of lines) {
-      if (line.startsWith("data: ")) {
+
+    const eventBoundary = buffer.lastIndexOf("\n\n");
+    if (eventBoundary === -1) continue;
+
+    const complete = buffer.substring(0, eventBoundary);
+    buffer = buffer.substring(eventBoundary + 2);
+
+    const events = complete.split("\n\n");
+    for (const event of events) {
+      const lines = event.split("\n");
+      for (const line of lines) {
+        if (!line.startsWith("data: ")) continue;
         const payload = line.slice(6).trim();
         if (payload === "[DONE]") continue;
         try {
@@ -88,16 +97,35 @@ async function fetchSSEChat(body: any, onProgress?: (msg: string) => void): Prom
           if (parsed.type === "result") {
             result = { reply: parsed.reply, actions: parsed.actions, history: parsed.history };
           } else if (parsed.type === "error") {
-            throw new Error(parsed.error);
+            sseError = parsed.error;
           } else if (parsed.type === "progress") {
             onProgress?.(parsed.message);
           }
-        } catch (e: any) {
-          if (e.message && e.message !== "Unexpected end of JSON input") throw e;
+        } catch {
         }
       }
     }
   }
+
+  if (buffer.trim()) {
+    const remaining = buffer.split("\n");
+    for (const line of remaining) {
+      if (!line.startsWith("data: ")) continue;
+      const payload = line.slice(6).trim();
+      if (payload === "[DONE]") continue;
+      try {
+        const parsed = JSON.parse(payload);
+        if (parsed.type === "result") {
+          result = { reply: parsed.reply, actions: parsed.actions, history: parsed.history };
+        } else if (parsed.type === "error") {
+          sseError = parsed.error;
+        }
+      } catch {
+      }
+    }
+  }
+
+  if (sseError) throw new Error(sseError);
   if (!result) throw new Error("No response received from AI");
   return result;
 }
