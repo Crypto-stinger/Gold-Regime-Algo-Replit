@@ -407,6 +407,65 @@ export function getCachedData() {
   };
 }
 
+export function getDataFreshness(): { latestTimestamp: string | null; ageMinutes: number; isStale: boolean; warning: string | null } {
+  const h1 = cachedH1;
+  if (h1.length === 0) {
+    return { latestTimestamp: null, ageMinutes: Infinity, isStale: true, warning: "No market data loaded." };
+  }
+  const latestTs = h1[h1.length - 1].timestamp;
+  const latestDate = new Date(latestTs);
+  const now = new Date();
+  const ageMs = now.getTime() - latestDate.getTime();
+  const ageMinutes = Math.max(0, Math.round(ageMs / 60000));
+  const isWeekend = now.getUTCDay() === 0 || now.getUTCDay() === 6;
+  const staleThresholdMinutes = isWeekend ? 48 * 60 : 120;
+  const isStale = ageMinutes > staleThresholdMinutes;
+
+  let warning: string | null = null;
+  if (isStale) {
+    const ageHours = Math.round(ageMinutes / 60);
+    if (ageHours >= 24) {
+      const ageDays = Math.round(ageHours / 24);
+      warning = `WARNING: Market data is ${ageDays} day(s) old (latest candle: ${latestTs}). Prices shown may NOT reflect current market. Data refresh recommended.`;
+    } else {
+      warning = `WARNING: Market data is ${ageHours} hour(s) old (latest candle: ${latestTs}). Prices shown may NOT reflect current market. Data refresh recommended.`;
+    }
+  }
+  return { latestTimestamp: latestTs, ageMinutes, isStale, warning };
+}
+
+export async function autoRefreshIfStale(): Promise<boolean> {
+  const freshness = getDataFreshness();
+  if (!freshness.isStale) {
+    console.log(`[auto-refresh] Data is fresh (${freshness.ageMinutes} min old). No fetch needed.`);
+    return false;
+  }
+
+  const apiKey = process.env.TWELVE_DATA_API_KEY;
+  if (!apiKey) {
+    console.log("[auto-refresh] Data is stale but no TWELVE_DATA_API_KEY set. Skipping auto-refresh.");
+    return false;
+  }
+
+  console.log(`[auto-refresh] Data is stale (${freshness.ageMinutes} min old). Fetching fresh data...`);
+  try {
+    const result = await fetchAllTimeframes(apiKey);
+    console.log(`[auto-refresh] Fetched: M1=${result.m1}, M15=${result.m15}, H1=${result.h1}, H4=${result.h4}, Daily=${result.daily}`);
+    if (result.errors.length > 0) {
+      console.warn(`[auto-refresh] Partial failure (${result.errors.length} timeframe(s)):`, result.errors);
+    }
+    const postRefresh = getDataFreshness();
+    if (postRefresh.isStale) {
+      console.warn(`[auto-refresh] Data still stale after refresh (${postRefresh.ageMinutes} min old). Check API key or connectivity.`);
+      return false;
+    }
+    return true;
+  } catch (err: any) {
+    console.error(`[auto-refresh] Failed to refresh data:`, err.message);
+    return false;
+  }
+}
+
 export function getDataStatus(): MarketDataStatus {
   return {
     xauusd: {

@@ -2,7 +2,7 @@ import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
-import { loadCachedDataFromDB } from "./data-fetcher";
+import { loadCachedDataFromDB, autoRefreshIfStale } from "./data-fetcher";
 
 const app = express();
 const httpServer = createServer(app);
@@ -101,11 +101,15 @@ app.use((req, res, next) => {
       log(`serving on port ${port}`);
 
       loadCachedDataFromDB()
-        .then((counts) => {
+        .then(async (counts) => {
           log(`Price DB loaded: ${counts.m1} M1, ${counts.m15} M15, ${counts.h1} H1, ${counts.h4} H4, ${counts.daily} Daily candles`, "startup");
+          const refreshed = await autoRefreshIfStale();
+          if (refreshed) {
+            log(`Auto-refresh complete — data updated to latest`, "startup");
+          }
         })
         .catch((err: any) => {
-          log(`Failed to load price data from DB: ${err.message}`, "startup");
+          log(`Failed to load/refresh price data: ${err.message}`, "startup");
         });
     },
   );

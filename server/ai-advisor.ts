@@ -4,7 +4,7 @@ import type { BacktestResult, BacktestConfig, BacktestStats, Trade } from "../sh
 import { backtestConfigSchema } from "../shared/schema";
 import type { AsianMarketSnapshot, EconomicEvent } from "./data-fetcher";
 import { runBacktest } from "./backtest";
-import { getCachedData } from "./data-fetcher";
+import { getCachedData, getDataFreshness } from "./data-fetcher";
 import { storage } from "./storage";
 import { calcATR, calcBBWidth, calcEMA } from "./regime-engine";
 
@@ -203,6 +203,14 @@ export function getMarketSnapshot(): string {
   const h4 = cached.h4;
   const daily = cached.daily;
   parts.push(`Data available: M1=${cached.m1.length} | M15=${cached.m15.length} | H1=${h1.length} | H4=${h4.length} | Daily=${daily.length}`);
+
+  const freshness = getDataFreshness();
+  if (freshness.warning) {
+    parts.push(`\n⚠️ ${freshness.warning}`);
+    parts.push(`Data age: ${freshness.ageMinutes} minutes. All prices and analysis below are based on OUTDATED data and should NOT be treated as current market conditions.\n`);
+  } else {
+    parts.push(`Data freshness: ${freshness.ageMinutes} min old (OK)`);
+  }
 
   const latestH1 = h1[h1.length - 1];
   const prevH1 = h1.length > 1 ? h1[h1.length - 2] : null;
@@ -590,7 +598,8 @@ MAX DRAWDOWN: >30%=F, 25-30%=D, 15-25%=C, 5-15%=B, <5%=A
 RETURN/DD: <0.5=F, 0.5-1.5=D, 1.5-4.0=C, 4.0-8.0=B, >8.0=A
 
 LIVE MARKET ANALYSIS:
-- You have access to get_market_snapshot which returns the CURRENT gold price, ATR, regime state, key S/R levels, daily trend, upcoming events, and Asian market sentiment
+- You have access to get_market_snapshot which returns the gold price, ATR, regime state, key S/R levels, daily trend, upcoming events, and Asian market sentiment
+- The snapshot includes a DATA FRESHNESS check. If it contains a WARNING about stale/outdated data, you MUST prominently warn the user that the data is NOT current and recommend they refresh data before trusting any prices or analysis. NEVER present stale data as if it were current market conditions.
 - After running backtests or when the user asks about current market conditions, ALWAYS call get_market_snapshot
 - When providing market analysis, include:
   1. Whether the backtested strategy suits the CURRENT market regime (range/trend/no-trade)
