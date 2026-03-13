@@ -35,6 +35,7 @@ let cachedAsian: AsianMarketSnapshot[] = [];
 let lastXauFetch: string | null = null;
 let lastEventsFetch: string | null = null;
 let lastAsianFetch: string | null = null;
+let lastActualFetchTime: string | null = null;
 
 function parseTwelveDataCandles(data: any): Candle[] {
   if (!data?.values || !Array.isArray(data.values)) return [];
@@ -78,6 +79,23 @@ async function fetchAndPersist(apiKey: string, interval: string, dbKey: string, 
 
   console.log(`${interval}: fetched ${candles.length} new, total ${merged.length} in cache`);
   return { fetched: candles.length, total: merged.length };
+}
+
+export async function fetchLivePrice(): Promise<{ price: number; timestamp: string } | null> {
+  const apiKey = process.env.TWELVE_DATA_API_KEY;
+  if (!apiKey) return null;
+  try {
+    const url = `${TWELVE_DATA_BASE}/price?symbol=XAU/USD&apikey=${apiKey}`;
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data.price) {
+      return { price: parseFloat(data.price), timestamp: new Date().toISOString() };
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchXAUUSD(apiKey: string): Promise<{ h1: Candle[]; h4: Candle[]; daily: Candle[] }> {
@@ -144,6 +162,7 @@ export async function fetchAllTimeframes(apiKey: string): Promise<{
   }
 
   lastXauFetch = new Date().toISOString();
+  lastActualFetchTime = lastXauFetch;
   return { ...counts, errors };
 }
 
@@ -407,16 +426,24 @@ export function getCachedData() {
   };
 }
 
-export function getDataFreshness(): { latestTimestamp: string | null; ageMinutes: number; isStale: boolean; warning: string | null } {
+export function getDataFreshness(): { latestTimestamp: string | null; ageMinutes: number; isStale: boolean; warning: string | null; lastFetchTime: string | null } {
   const h1 = cachedH1;
   if (h1.length === 0) {
-    return { latestTimestamp: null, ageMinutes: Infinity, isStale: true, warning: "No market data loaded." };
+    return { latestTimestamp: null, ageMinutes: Infinity, isStale: true, warning: "No market data loaded.", lastFetchTime: null };
   }
-  const latestTs = h1[h1.length - 1].timestamp;
-  const latestDate = new Date(latestTs);
+
   const now = new Date();
-  const ageMs = now.getTime() - latestDate.getTime();
-  const ageMinutes = Math.max(0, Math.round(ageMs / 60000));
+  let ageMinutes: number;
+
+  if (lastActualFetchTime) {
+    const fetchDate = new Date(lastActualFetchTime);
+    ageMinutes = Math.max(0, Math.round((now.getTime() - fetchDate.getTime()) / 60000));
+  } else {
+    const latestDate = new Date(h1[h1.length - 1].timestamp);
+    ageMinutes = Math.max(0, Math.round((now.getTime() - latestDate.getTime()) / 60000));
+  }
+
+  const latestTs = h1[h1.length - 1].timestamp;
   const isWeekend = now.getUTCDay() === 0 || now.getUTCDay() === 6;
   const staleThresholdMinutes = isWeekend ? 48 * 60 : 120;
   const isStale = ageMinutes > staleThresholdMinutes;
@@ -426,12 +453,12 @@ export function getDataFreshness(): { latestTimestamp: string | null; ageMinutes
     const ageHours = Math.round(ageMinutes / 60);
     if (ageHours >= 24) {
       const ageDays = Math.round(ageHours / 24);
-      warning = `WARNING: Market data is ${ageDays} day(s) old (latest candle: ${latestTs}). Prices shown may NOT reflect current market. Data refresh recommended.`;
+      warning = `WARNING: Candle data is ${ageDays} day(s) old (last fetch: ${lastActualFetchTime || 'unknown'}). Candle-based analysis may be outdated. Data refresh recommended.`;
     } else {
-      warning = `WARNING: Market data is ${ageHours} hour(s) old (latest candle: ${latestTs}). Prices shown may NOT reflect current market. Data refresh recommended.`;
+      warning = `WARNING: Candle data is ${ageHours} hour(s) old (last fetch: ${lastActualFetchTime || 'unknown'}). Candle-based analysis may be outdated. Data refresh recommended.`;
     }
   }
-  return { latestTimestamp: latestTs, ageMinutes, isStale, warning };
+  return { latestTimestamp: latestTs, ageMinutes, isStale, warning, lastFetchTime: lastActualFetchTime };
 }
 
 export async function autoRefreshIfStale(): Promise<boolean> {

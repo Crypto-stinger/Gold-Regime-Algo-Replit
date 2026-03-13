@@ -4,7 +4,7 @@ import type { BacktestResult, BacktestConfig, BacktestStats, Trade } from "../sh
 import { backtestConfigSchema } from "../shared/schema";
 import type { AsianMarketSnapshot, EconomicEvent } from "./data-fetcher";
 import { runBacktest } from "./backtest";
-import { getCachedData, getDataFreshness } from "./data-fetcher";
+import { getCachedData, getDataFreshness, fetchLivePrice } from "./data-fetcher";
 import { storage } from "./storage";
 import { calcATR, calcBBWidth, calcEMA } from "./regime-engine";
 
@@ -192,7 +192,7 @@ const GET_MARKET_SNAPSHOT_TOOL_DEFINITION = {
   },
 };
 
-export function getMarketSnapshot(): string {
+export async function getMarketSnapshot(): Promise<string> {
   const cached = getCachedData();
   if (cached.h1.length === 0) {
     return "No market data loaded. Fetch market data first to get a live snapshot.";
@@ -204,19 +204,25 @@ export function getMarketSnapshot(): string {
   const daily = cached.daily;
   parts.push(`Data available: M1=${cached.m1.length} | M15=${cached.m15.length} | H1=${h1.length} | H4=${h4.length} | Daily=${daily.length}`);
 
+  const livePrice = await fetchLivePrice();
+  if (livePrice) {
+    parts.push(`\n🔴 LIVE SPOT PRICE: $${livePrice.price.toFixed(2)} (fetched ${livePrice.timestamp})`);
+    parts.push(`Use this as the CURRENT price — candle close prices below may be delayed.`);
+  }
+
   const freshness = getDataFreshness();
   if (freshness.warning) {
     parts.push(`\n⚠️ ${freshness.warning}`);
-    parts.push(`Data age: ${freshness.ageMinutes} minutes. All prices and analysis below are based on OUTDATED data and should NOT be treated as current market conditions.\n`);
+    parts.push(`Candle data age: ${freshness.ageMinutes} minutes since last full fetch. Technical indicators (ATR, EMA, BB) are based on cached candles.\n`);
   } else {
-    parts.push(`Data freshness: ${freshness.ageMinutes} min old (OK)`);
+    parts.push(`Candle data: ${freshness.ageMinutes} min since last fetch (OK)`);
   }
 
   const latestH1 = h1[h1.length - 1];
   const prevH1 = h1.length > 1 ? h1[h1.length - 2] : null;
-  parts.push(`=== CURRENT GOLD MARKET SNAPSHOT ===`);
+  parts.push(`=== GOLD MARKET SNAPSHOT ===`);
   parts.push(`Latest H1 candle: ${latestH1.timestamp}`);
-  parts.push(`Price: ${latestH1.close.toFixed(2)} (O:${latestH1.open.toFixed(2)} H:${latestH1.high.toFixed(2)} L:${latestH1.low.toFixed(2)} C:${latestH1.close.toFixed(2)})`);
+  parts.push(`Candle close: ${latestH1.close.toFixed(2)} (O:${latestH1.open.toFixed(2)} H:${latestH1.high.toFixed(2)} L:${latestH1.low.toFixed(2)} C:${latestH1.close.toFixed(2)})`);
   if (prevH1) {
     const change = latestH1.close - prevH1.close;
     const changePct = (change / prevH1.close) * 100;
@@ -598,8 +604,10 @@ MAX DRAWDOWN: >30%=F, 25-30%=D, 15-25%=C, 5-15%=B, <5%=A
 RETURN/DD: <0.5=F, 0.5-1.5=D, 1.5-4.0=C, 4.0-8.0=B, >8.0=A
 
 LIVE MARKET ANALYSIS:
-- You have access to get_market_snapshot which returns the gold price, ATR, regime state, key S/R levels, daily trend, upcoming events, and Asian market sentiment
-- The snapshot includes a DATA FRESHNESS check. If it contains a WARNING about stale/outdated data, you MUST prominently warn the user that the data is NOT current and recommend they refresh data before trusting any prices or analysis. NEVER present stale data as if it were current market conditions.
+- You have access to get_market_snapshot which returns a LIVE SPOT PRICE (real-time from API), plus cached candle data for ATR, regime state, key S/R levels, daily trend, upcoming events, and Asian market sentiment
+- The snapshot shows "LIVE SPOT PRICE" at the top — ALWAYS use this as the current price when reporting to the user. The candle close prices below it may be minutes to hours old.
+- If the snapshot contains a WARNING about stale candle data, note that technical indicators (ATR, BB, EMA) are based on older candles but the live spot price is still real-time. Recommend refreshing if the candle data is very old.
+- NEVER present candle close prices as the "current price" — always use the LIVE SPOT PRICE.
 - After running backtests or when the user asks about current market conditions, ALWAYS call get_market_snapshot
 - When providing market analysis, include:
   1. Whether the backtested strategy suits the CURRENT market regime (range/trend/no-trade)
@@ -789,8 +797,8 @@ export async function getChatResponse(
           }
         } else if (toolCall.function.name === "get_market_snapshot") {
           console.log(`[AI Chat] Getting market snapshot for live analysis`);
-          onProgress?.({ type: "tool_call", message: "Analyzing live market..." });
-          const snapshot = getMarketSnapshot();
+          onProgress?.({ type: "tool_call", message: "Fetching live price & analyzing market..." });
+          const snapshot = await getMarketSnapshot();
           actions.push({ type: "get_market_snapshot", params: {}, result: snapshot });
           messages.push({ role: "tool", tool_call_id: toolCall.id, content: snapshot });
         }

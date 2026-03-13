@@ -449,9 +449,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     res.json({ cleared: true });
   });
 
-  app.get("/api/ai/market-snapshot", (req, res) => {
+  app.get("/api/ai/market-snapshot", async (req, res) => {
     try {
-      const snapshot = getMarketSnapshot();
+      const snapshot = await getMarketSnapshot();
       res.json({ snapshot });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
