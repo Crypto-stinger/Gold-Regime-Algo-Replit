@@ -190,7 +190,8 @@ export default function BacktestPage() {
       refetchDbStatus();
       if (data.success) {
         const r = data.results ?? {};
-        toast({ title: "All timeframes fetched & saved", description: `M1: ${r.m1??0} | M15: ${r.m15??0} | H1: ${r.h1??0} | H4: ${r.h4??0} | Daily: ${r.daily??0} candles stored in DB.` });
+        const skippedMsg = data.skipped?.length ? ` (${data.skipped.join(", ")} already fresh)` : "";
+        toast({ title: "Data updated", description: `M1: ${r.m1??0} | M15: ${r.m15??0} | H1: ${r.h1??0} | H4: ${r.h4??0} | Daily: ${r.daily??0} candles${skippedMsg}` });
       } else {
         const errMsg = data.errors?.join("; ") ?? "Partial failure";
         toast({ title: "Partial data fetch", description: `Some timeframes loaded. Errors: ${errMsg}`, variant: "destructive" });
@@ -313,10 +314,6 @@ export default function BacktestPage() {
   });
 
   const onSubmit = (config: BacktestConfig) => {
-    if (dataMode === "auto" && (!marketStatus?.data.xauusd.h1 || marketStatus.data.xauusd.h1 === 0)) {
-      toast({ title: "No data available", description: "Fetch live market data first using the button above", variant: "destructive" });
-      return;
-    }
     if (dataMode === "csv" && (!h1Data || !h4Data || !dailyData)) {
       toast({ title: "Missing data", description: "Upload H1, H4, and Daily CSV files", variant: "destructive" });
       return;
@@ -330,7 +327,7 @@ export default function BacktestPage() {
   const csvReady = h1Data && h4Data && dailyData;
 
   const canRunBacktest =
-    (dataMode === "auto" && hasCachedData) ||
+    dataMode === "auto" ||
     (dataMode === "csv" && csvReady);
 
   return (
@@ -402,46 +399,36 @@ export default function BacktestPage() {
                           )}
                           <span className="text-xs">Finnhub</span>
                         </div>
-                        {hasCachedData && (
-                          <Badge variant="outline" className="text-xs border-emerald-500/40 text-emerald-600 dark:text-emerald-400 ml-auto">
-                            <CheckCircle2 className="w-3 h-3 mr-1" />
-                            Data Ready
-                          </Badge>
-                        )}
+                        <Badge variant="outline" className={`text-xs ml-auto ${hasCachedData ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400" : "border-amber-500/40 text-amber-600 dark:text-amber-400"}`}>
+                          {hasCachedData ? (
+                            <><CheckCircle2 className="w-3 h-3 mr-1" />Data Ready</>
+                          ) : (
+                            <><Loader2 className="w-3 h-3 mr-1 animate-spin" />Auto-loading...</>
+                          )}
+                        </Badge>
                       </div>
 
-                      {/* Fetch Buttons */}
-                      <div className="grid grid-cols-2 gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          className="w-full"
-                          onClick={() => fetchAllMutation.mutate()}
-                          disabled={fetchAllMutation.isPending || !hasKeys?.twelveData}
-                          data-testid="button-fetch-data"
-                        >
-                          {fetchAllMutation.isPending ? (
-                            <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Fetching all TFs...</>
-                          ) : (
-                            <><RefreshCw className="w-4 h-4 mr-2" />Fetch All Timeframes</>
-                          )}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          className="w-full"
-                          onClick={() => fetchAsianMutation.mutate()}
-                          disabled={fetchAsianMutation.isPending || !hasKeys?.twelveData}
-                          data-testid="button-fetch-asian"
-                        >
-                          {fetchAsianMutation.isPending ? (
-                            <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Fetching...</>
-                          ) : (
-                            <><Globe className="w-4 h-4 mr-2" />Fetch Asian Markets</>
-                          )}
-                        </Button>
+                      <div className="flex items-start gap-2 p-2.5 rounded-md bg-muted/40">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-primary mt-0.5 shrink-0" />
+                        <p className="text-xs text-muted-foreground">Data loads automatically from the database and refreshes stale timeframes before each backtest. Only new candles are fetched from the API.</p>
                       </div>
-                      <p className="text-xs text-muted-foreground">Fetches M1, M15, H1, H4, Daily sequentially with 1.5s delays between each to avoid rate limits. All data persisted to DB — only new candles are added.</p>
+
+                      {/* Manual refresh button */}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="w-full"
+                        onClick={() => fetchAllMutation.mutate()}
+                        disabled={fetchAllMutation.isPending || !hasKeys?.twelveData}
+                        data-testid="button-fetch-data"
+                      >
+                        {fetchAllMutation.isPending ? (
+                          <><Loader2 className="w-3.5 h-3.5 mr-2 animate-spin" />Updating...</>
+                        ) : (
+                          <><RefreshCw className="w-3.5 h-3.5 mr-2" />Manual Refresh</>
+                        )}
+                      </Button>
 
                       {/* Data Status — In Memory */}
                       {hasCachedData && (
@@ -1300,7 +1287,7 @@ export default function BacktestPage() {
                 {backtestMutation.isPending ? (
                   <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Running Simulation...</>
                 ) : (
-                  <><FlaskConical className="w-4 h-4 mr-2" />Run Backtest{dataMode === "auto" ? " (Live Data)" : dataMode === "csv" ? " (CSV Data)" : " (Synthetic)"}</>
+                  <><FlaskConical className="w-4 h-4 mr-2" />Run Backtest{dataMode === "auto" ? " (Live Data)" : " (CSV Data)"}</>
                 )}
               </Button>
             </form>
@@ -1522,7 +1509,7 @@ export default function BacktestPage() {
                   ["Daily loss cap", `${values.maxDailyLossPct}%`],
                   ["Consec loss limit", `${values.maxConsecutiveLosses}`],
                   ["2nd trade factor", `${values.secondTradeRiskFactor}x`],
-                  ["Data source", dataMode === "auto" ? "Live API" : dataMode === "csv" ? "CSV Upload" : "Synthetic"],
+                  ["Data source", dataMode === "auto" ? "Live API" : "CSV Upload"],
                 ].map(([label, val]) => (
                   <div key={label} className="flex items-center justify-between gap-2">
                     <span className="text-muted-foreground">{label}</span>

@@ -4,7 +4,7 @@ import type { BacktestResult, BacktestConfig, BacktestStats, Trade } from "../sh
 import { backtestConfigSchema } from "../shared/schema";
 import type { AsianMarketSnapshot, EconomicEvent } from "./data-fetcher";
 import { runBacktest } from "./backtest";
-import { getCachedData, getDataFreshness, fetchLivePrice } from "./data-fetcher";
+import { getCachedData, getDataFreshness, fetchLivePrice, ensureDataReady } from "./data-fetcher";
 import { storage } from "./storage";
 import { calcATR, calcBBWidth, calcEMA } from "./regime-engine";
 
@@ -471,8 +471,9 @@ export async function getMarketSnapshot(): Promise<string> {
   return parts.join('\n');
 }
 
-function executeBacktest(params: Record<string, any>): { success: boolean; result?: string; error?: string; backtestId?: string; fullConfig?: Record<string, any> } {
+async function executeBacktest(params: Record<string, any>): Promise<{ success: boolean; result?: string; error?: string; backtestId?: string; fullConfig?: Record<string, any> }> {
   try {
+    await ensureDataReady();
     const cached = getCachedData();
     if (cached.h1.length === 0) {
       return { success: false, error: "No market data loaded. Cannot run backtest." };
@@ -707,7 +708,7 @@ export async function getChatResponse(
         if (toolCall.function.name === "run_backtest") {
           console.log(`[AI Chat] Running backtest iteration ${iteration + 1} with params:`, JSON.stringify(params));
           onProgress?.({ type: "tool_call", message: `Running backtest ${actions.filter(a => a.type === "run_backtest").length + 1}...` });
-          const toolResult = executeBacktest(params);
+          const toolResult = await executeBacktest(params);
 
           const resultText = toolResult.success
             ? toolResult.result!

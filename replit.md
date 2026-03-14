@@ -23,9 +23,10 @@ A backtesting and monitoring application for XAUUSD (Spot Gold) supporting two s
 
 ### Shared Features
 - Session filter (Asian, London, NewYork, Asian+London, London+NewYork, Asian+London+NewYork, All)
-- Real CSV data upload support (H1/H4/Daily) or synthetic data generation
+- Real CSV data upload support (H1/H4/Daily)
 - **Live market data fetching**: Twelve Data API (XAUUSD M1/M15/H1/H4/Daily + Asian indices) and Finnhub (earnings calendar)
 - **Persistent price database**: All fetched candles (all 5 timeframes) stored in PostgreSQL, auto-loaded on startup, accumulates over time — only new candles fetched each time
+- **Auto-loading data pipeline**: On startup, loads all candles from DB into memory. Before each backtest, `ensureDataReady()` checks cache → loads from DB if empty → fetches only stale timeframes from API → auto-loads economic events and Asian market data. No manual fetch required.
 - **AI Auto-Tuner**: Automated parameter optimization — AI runs multiple backtests iteratively, adjusting params to maximize Return/DD ratio
 - **Live Market Analysis**: AI can analyze current gold market conditions — regime state, ATR, key S/R levels, daily trend, upcoming events, entry suggestions with exact SL/TP levels
 - **Live spot price**: Real-time XAUUSD price from Twelve Data /price endpoint, always shown in market snapshots

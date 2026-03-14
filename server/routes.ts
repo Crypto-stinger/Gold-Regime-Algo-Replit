@@ -4,7 +4,7 @@ import { storage } from "./storage";
 import { runBacktest } from "./backtest";
 import { runRSIBacktest } from "./rsi-backtest";
 import { backtestConfigSchema } from "../shared/schema";
-import { fetchXAUUSD, fetchLowerTimeframes, fetchAllTimeframes, fetchEconomicEvents, fetchAsianMarkets, getCachedData, getDataStatus, hasApiKeys, loadCachedDataFromDB, getDbPriceStatus } from "./data-fetcher";
+import { fetchXAUUSD, fetchLowerTimeframes, fetchAllTimeframes, fetchEconomicEvents, fetchAsianMarkets, getCachedData, getDataStatus, hasApiKeys, loadCachedDataFromDB, getDbPriceStatus, ensureDataReady } from "./data-fetcher";
 import { getAdvisorAnalysis, analyzeRequestSchema, chatRequestSchema, checkRateLimit, getChatResponse, getChatHistory, clearChatHistory, getMarketSnapshot } from "./ai-advisor";
 import { runAutoTune, getAutoTuneProgress } from "./auto-tuner";
 import { generateCTraderBot, generateStrategyJSON } from "./ctrader-export";
@@ -103,11 +103,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       return res.status(400).json({ error: "TWELVE_DATA_API_KEY not configured" });
     }
     try {
-      const result = await fetchAllTimeframes(twelveKey);
+      const forceAll = req.body?.forceAll === true;
+      const result = await fetchAllTimeframes(twelveKey, forceAll);
       res.json({
         success: result.errors.length === 0,
         results: { m1: result.m1, m15: result.m15, h1: result.h1, h4: result.h4, daily: result.daily },
         errors: result.errors.length > 0 ? result.errors : undefined,
+        skipped: result.skipped.length > 0 ? result.skipped : undefined,
       });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -163,6 +165,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       let dataPayload = uploadedData;
 
       if (useAutoData) {
+        await ensureDataReady();
         const cached = getCachedData();
         if (cached.h1.length > 0 && cached.h4.length > 0 && cached.daily.length > 0) {
           dataPayload = {
@@ -174,7 +177,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
             events: cached.events.map((e) => ({ timestamp: e.timestamp })),
           };
         } else {
-          return res.status(400).json({ error: "No market data cached. Fetch data first using the Fetch Data button." });
+          return res.status(400).json({ error: "No market data available. Configure TWELVE_DATA_API_KEY or upload CSV files." });
         }
       }
 

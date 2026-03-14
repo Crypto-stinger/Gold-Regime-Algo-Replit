@@ -135,11 +135,46 @@ export async function fetchLowerTimeframes(apiKey: string): Promise<{ m15: numbe
   return { m15: m15Count, m1: m1Count };
 }
 
-export async function fetchAllTimeframes(apiKey: string): Promise<{
+function getCacheForKey(dbKey: string): Candle[] {
+  switch (dbKey) {
+    case "1min": return cachedM1;
+    case "15min": return cachedM15;
+    case "1h": return cachedH1;
+    case "4h": return cachedH4;
+    case "1day": return cachedDaily;
+    default: return [];
+  }
+}
+
+function getExpectedCandleIntervalMs(dbKey: string): number {
+  switch (dbKey) {
+    case "1min": return 60_000;
+    case "15min": return 15 * 60_000;
+    case "1h": return 60 * 60_000;
+    case "4h": return 4 * 60 * 60_000;
+    case "1day": return 24 * 60 * 60_000;
+    default: return 60 * 60_000;
+  }
+}
+
+function isTimeframeFresh(dbKey: string): boolean {
+  const candles = getCacheForKey(dbKey);
+  if (candles.length === 0) return false;
+  const latest = new Date(candles[candles.length - 1].timestamp).getTime();
+  const now = Date.now();
+  const interval = getExpectedCandleIntervalMs(dbKey);
+  const staleness = now - latest;
+  const threshold = Math.max(interval * 3, 2 * 60 * 60_000);
+  return staleness < threshold;
+}
+
+export async function fetchAllTimeframes(apiKey: string, forceAll = false): Promise<{
   m1: number; m15: number; h1: number; h4: number; daily: number;
   errors: string[];
+  skipped: string[];
 }> {
   const errors: string[] = [];
+  const skipped: string[] = [];
   const counts = { m1: 0, m15: 0, h1: 0, h4: 0, daily: 0 };
 
   const steps: { interval: string; dbKey: string; outputsize: number; countKey: keyof typeof counts }[] = [
@@ -150,20 +185,30 @@ export async function fetchAllTimeframes(apiKey: string): Promise<{
     { interval: "1min", dbKey: "1min", outputsize: 5000, countKey: "m1" },
   ];
 
+  let needsDelay = false;
   for (const step of steps) {
+    if (!forceAll && isTimeframeFresh(step.dbKey)) {
+      counts[step.countKey] = getCacheForKey(step.dbKey).length;
+      skipped.push(step.interval);
+      console.log(`[fetch] ${step.interval}: fresh (${counts[step.countKey]} candles), skipping API call`);
+      continue;
+    }
     try {
+      if (needsDelay) await delay(1500);
       const r = await fetchAndPersist(apiKey, step.interval, step.dbKey, step.outputsize);
       counts[step.countKey] = r.total;
+      needsDelay = true;
     } catch (err: any) {
       errors.push(`${step.interval}: ${err.message}`);
       console.error(`Failed to fetch ${step.interval}:`, err.message);
+      counts[step.countKey] = getCacheForKey(step.dbKey).length;
+      needsDelay = true;
     }
-    await delay(1500);
   }
 
   lastXauFetch = new Date().toISOString();
   lastActualFetchTime = lastXauFetch;
-  return { ...counts, errors };
+  return { ...counts, errors, skipped };
 }
 
 function generateRecurringEvents(fromDate: Date, toDate: Date): EconomicEvent[] {
@@ -424,6 +469,72 @@ export function getCachedData() {
     events: cachedEvents,
     asian: cachedAsian,
   };
+}
+
+let ensureDataPromise: Promise<void> | null = null;
+
+export async function ensureDataReady(): Promise<{ loaded: boolean; refreshed: boolean; errors: string[] }> {
+  if (ensureDataPromise) {
+    await ensureDataPromise;
+    return { loaded: true, refreshed: false, errors: [] };
+  }
+
+  const errors: string[] = [];
+  let loaded = false;
+  let refreshed = false;
+
+  const doWork = async () => {
+    try {
+      if (cachedH1.length === 0 || cachedH4.length === 0 || cachedDaily.length === 0) {
+        console.log("[ensureDataReady] Cache empty, loading from DB...");
+        await loadCachedDataFromDB();
+        loaded = true;
+      }
+
+      if (cachedH1.length === 0 || cachedH4.length === 0 || cachedDaily.length === 0) {
+        const apiKey = process.env.TWELVE_DATA_API_KEY;
+        if (apiKey) {
+          console.log("[ensureDataReady] DB empty too, fetching from API...");
+          const result = await fetchAllTimeframes(apiKey);
+          if (result.errors.length > 0) errors.push(...result.errors);
+          refreshed = true;
+        } else {
+          errors.push("No data in database and TWELVE_DATA_API_KEY not set");
+        }
+      } else {
+        const apiKey = process.env.TWELVE_DATA_API_KEY;
+        const coreFresh = isTimeframeFresh("1h") && isTimeframeFresh("4h") && isTimeframeFresh("1day");
+        if (!coreFresh && apiKey) {
+          console.log("[ensureDataReady] Core data stale, refreshing only stale timeframes...");
+          const result = await fetchAllTimeframes(apiKey);
+          if (result.errors.length > 0) errors.push(...result.errors);
+          refreshed = true;
+        }
+      }
+
+      if (cachedEvents.length === 0) {
+        console.log("[ensureDataReady] Loading economic events...");
+        const finnhubKey = process.env.FINNHUB_API_KEY;
+        await fetchEconomicEvents(finnhubKey);
+      }
+
+      const apiKey = process.env.TWELVE_DATA_API_KEY;
+      if (apiKey && cachedAsian.length === 0) {
+        console.log("[ensureDataReady] Loading Asian market data...");
+        try {
+          await fetchAsianMarkets(apiKey);
+        } catch (err: any) {
+          console.error("[ensureDataReady] Asian market fetch failed:", err.message);
+        }
+      }
+    } finally {
+      ensureDataPromise = null;
+    }
+  };
+
+  ensureDataPromise = doWork();
+  await ensureDataPromise;
+  return { loaded, refreshed, errors };
 }
 
 export function getDataFreshness(): { latestTimestamp: string | null; ageMinutes: number; isStale: boolean; warning: string | null; lastFetchTime: string | null } {
