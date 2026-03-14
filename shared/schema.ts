@@ -2,12 +2,20 @@ import { z } from "zod";
 
 export type RegimeState = "range" | "trend" | "no_trade";
 
+export type StrategyMode = "regime" | "rsi_bot";
+
 export const backtestConfigSchema = z.object({
+  strategyMode: z.enum(["regime", "rsi_bot"]).default("regime"),
   startingBalance: z.number().min(100).max(1000000).default(1500),
   lotSize: z.number().min(0.01).max(100).default(1),
   atrPeriod: z.number().min(5).max(50).default(14),
   atrStopMultiplier: z.number().min(0.5).max(5).default(2.0),
   rewardRatio: z.number().min(1).max(20).default(2.0),
+  rsiPeriod: z.number().min(5).max(50).default(14),
+  rsiOverbought: z.number().min(50).max(95).default(70),
+  rsiOversold: z.number().min(5).max(50).default(30),
+  rsiRewardRatio: z.number().min(0).max(20).default(0),
+  maxDailyLossUSD: z.number().min(0).max(100000).default(500),
   compressionThreshold: z.number().min(0.001).max(0.1).default(0.022),
   expansionThreshold: z.number().min(1.01).max(3).default(1.05),
   rangeWidthBars: z.number().min(5).max(50).default(8),

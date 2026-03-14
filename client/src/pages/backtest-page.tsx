@@ -115,11 +115,17 @@ export default function BacktestPage() {
   const form = useForm<BacktestConfig>({
     resolver: zodResolver(backtestConfigSchema),
     defaultValues: {
+      strategyMode: "regime",
       startingBalance: 1500,
       lotSize: 1,
       atrPeriod: 14,
       atrStopMultiplier: 2.0,
       rewardRatio: 2.0,
+      rsiPeriod: 14,
+      rsiOverbought: 70,
+      rsiOversold: 30,
+      rsiRewardRatio: 0,
+      maxDailyLossUSD: 500,
       compressionThreshold: 0.022,
       expansionThreshold: 1.05,
       rangeWidthBars: 8,
@@ -140,7 +146,7 @@ export default function BacktestPage() {
       sessionORBEnabled: true,
       trailingStopEnabled: false,
       trailingStopTriggerR: 1.0,
-      riskPerTradePct: 0.75,
+      riskPerTradePct: 1.0,
       leverage: 1,
       maxDrawdownPct: 25,
       maxDailyLossPct: 2.0,
@@ -331,9 +337,9 @@ export default function BacktestPage() {
   return (
     <div className="flex flex-col h-full overflow-auto">
       <div className="p-6 border-b bg-background/80 backdrop-blur-sm sticky top-0 z-10">
-        <h1 className="text-xl font-semibold" data-testid="heading-backtest">Configure Backtest v2</h1>
+        <h1 className="text-xl font-semibold" data-testid="heading-backtest">Configure Backtest v3</h1>
         <p className="text-sm text-muted-foreground mt-0.5">
-          Regime-based XAUUSD strategy with live data fetching, event blackout, and Asian market context
+          XAUUSD backtesting lab — regime classifier or RSI bot strategy with live data, risk controls, and AI optimization
         </p>
       </div>
 
@@ -615,6 +621,110 @@ export default function BacktestPage() {
                 </CardContent>
               </Card>
 
+              {/* Strategy Mode */}
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                    <Brain className="w-4 h-4 text-primary" />
+                    Strategy Mode
+                  </CardTitle>
+                  <CardDescription className="text-xs">Select which trading strategy engine to backtest</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <FormField control={form.control} name="strategyMode" render={({ field }) => (
+                    <FormItem>
+                      <div className="grid grid-cols-2 gap-3">
+                        {([
+                          { value: "regime" as const, label: "Regime Classifier", desc: "3-state range/trend/no-trade with S/R rejection signals" },
+                          { value: "rsi_bot" as const, label: "RSI cTrader Bot", desc: "RSI oversold/overbought entries with ATR stop loss" },
+                        ]).map(({ value, label, desc }) => (
+                          <button
+                            key={value}
+                            type="button"
+                            onClick={() => field.onChange(value)}
+                            className={`rounded-md border p-3 text-left transition-colors ${
+                              field.value === value
+                                ? "border-primary bg-primary/5"
+                                : "border-border hover:border-primary/40"
+                            }`}
+                            data-testid={`button-strategy-${value}`}
+                          >
+                            <div className="text-xs font-medium">{label}</div>
+                            <div className="text-xs text-muted-foreground mt-0.5">{desc}</div>
+                          </button>
+                        ))}
+                      </div>
+                      <FormMessage />
+                    </FormItem>
+                  )} />
+
+                  {values.strategyMode === "rsi_bot" && (
+                    <div className="space-y-4 pt-2 border-t">
+                      <div className="grid grid-cols-3 gap-4">
+                        <FormField control={form.control} name="rsiPeriod" render={({ field }) => (
+                          <FormItem>
+                            <div className="flex items-center justify-between">
+                              <FormLabel className="text-xs">RSI Period</FormLabel>
+                              <span className="text-xs font-semibold text-primary">{values.rsiPeriod}</span>
+                            </div>
+                            <FormControl>
+                              <Slider min={5} max={50} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-rsi-period" />
+                            </FormControl>
+                          </FormItem>
+                        )} />
+                        <FormField control={form.control} name="rsiOversold" render={({ field }) => (
+                          <FormItem>
+                            <div className="flex items-center justify-between">
+                              <FormLabel className="text-xs">Oversold</FormLabel>
+                              <span className="text-xs font-semibold text-green-500">&lt;{values.rsiOversold}</span>
+                            </div>
+                            <FormControl>
+                              <Slider min={10} max={45} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-rsi-oversold" />
+                            </FormControl>
+                          </FormItem>
+                        )} />
+                        <FormField control={form.control} name="rsiOverbought" render={({ field }) => (
+                          <FormItem>
+                            <div className="flex items-center justify-between">
+                              <FormLabel className="text-xs">Overbought</FormLabel>
+                              <span className="text-xs font-semibold text-red-500">&gt;{values.rsiOverbought}</span>
+                            </div>
+                            <FormControl>
+                              <Slider min={55} max={90} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-rsi-overbought" />
+                            </FormControl>
+                          </FormItem>
+                        )} />
+                      </div>
+                      <div className="grid grid-cols-2 gap-4">
+                        <FormField control={form.control} name="rsiRewardRatio" render={({ field }) => (
+                          <FormItem>
+                            <div className="flex items-center justify-between">
+                              <FormLabel className="text-xs">Take Profit R:R</FormLabel>
+                              <span className="text-xs font-semibold text-primary">{values.rsiRewardRatio === 0 ? "RSI exit" : `${values.rsiRewardRatio}:1`}</span>
+                            </div>
+                            <FormControl>
+                              <Slider min={0} max={10} step={0.5} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-rsi-reward-ratio" />
+                            </FormControl>
+                            <FormDescription className="text-xs">0 = close on opposite RSI signal (matches cTrader bot)</FormDescription>
+                          </FormItem>
+                        )} />
+                        <FormField control={form.control} name="maxDailyLossUSD" render={({ field }) => (
+                          <FormItem>
+                            <div className="flex items-center justify-between">
+                              <FormLabel className="text-xs">Max Daily Loss (USD)</FormLabel>
+                              <span className="text-xs font-semibold text-red-500">${values.maxDailyLossUSD}</span>
+                            </div>
+                            <FormControl>
+                              <Slider min={50} max={5000} step={50} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-max-daily-loss-usd" />
+                            </FormControl>
+                          </FormItem>
+                        )} />
+                      </div>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
               {/* Capital & Risk */}
               <Card>
                 <CardHeader className="pb-3">
@@ -650,19 +760,21 @@ export default function BacktestPage() {
                     </FormItem>
                   )} />
 
-                  <FormField control={form.control} name="rewardRatio" render={({ field }) => (
-                    <FormItem>
-                      <div className="flex items-center justify-between">
-                        <FormLabel>Reward : Risk Ratio</FormLabel>
-                        <span className="text-sm font-semibold text-primary">{values.rewardRatio}:1</span>
-                      </div>
-                      <FormControl>
-                        <Slider min={1} max={10} step={0.5} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-reward-ratio" />
-                      </FormControl>
-                      <FormDescription className="text-xs">Playbook default is 4:1</FormDescription>
-                      <FormMessage />
-                    </FormItem>
-                  )} />
+                  {values.strategyMode !== "rsi_bot" && (
+                    <FormField control={form.control} name="rewardRatio" render={({ field }) => (
+                      <FormItem>
+                        <div className="flex items-center justify-between">
+                          <FormLabel>Reward : Risk Ratio</FormLabel>
+                          <span className="text-sm font-semibold text-primary">{values.rewardRatio}:1</span>
+                        </div>
+                        <FormControl>
+                          <Slider min={1} max={10} step={0.5} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-reward-ratio" />
+                        </FormControl>
+                        <FormDescription className="text-xs">Playbook default is 4:1</FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )} />
+                  )}
 
                   <div className="grid grid-cols-2 gap-4">
                     <FormField control={form.control} name="maxTradesPerDay" render={({ field }) => (
@@ -738,8 +850,8 @@ export default function BacktestPage() {
                 </CardContent>
               </Card>
 
-              {/* ATR & Regime */}
-              <Card>
+              {/* ATR & Regime — regime mode only */}
+              {values.strategyMode !== "rsi_bot" && <Card>
                 <CardHeader className="pb-3">
                   <CardTitle className="text-sm font-semibold flex items-center gap-2">
                     <Target className="w-4 h-4 text-primary" />
@@ -801,10 +913,10 @@ export default function BacktestPage() {
                     </FormItem>
                   )} />
                 </CardContent>
-              </Card>
+              </Card>}
 
-              {/* Midpoint & Entry Validation */}
-              <Card>
+              {/* Midpoint & Entry Validation — regime mode only */}
+              {values.strategyMode !== "rsi_bot" && <Card>
                 <CardHeader className="pb-3">
                   <CardTitle className="text-sm font-semibold flex items-center gap-2">
                     <Shield className="w-4 h-4 text-primary" />
@@ -867,10 +979,10 @@ export default function BacktestPage() {
                     </FormItem>
                   )} />
                 </CardContent>
-              </Card>
+              </Card>}
 
-              {/* News Blackout */}
-              <Card>
+              {/* News Blackout — regime mode only */}
+              {values.strategyMode !== "rsi_bot" && <Card>
                 <CardHeader className="pb-3">
                   <CardTitle className="text-sm font-semibold flex items-center gap-2">
                     <AlertCircle className="w-4 h-4 text-primary" />
@@ -903,10 +1015,10 @@ export default function BacktestPage() {
                     </FormItem>
                   )} />
                 </CardContent>
-              </Card>
+              </Card>}
 
-              {/* Open Candle Analysis */}
-              <Card>
+              {/* Open Candle Analysis — regime mode only */}
+              {values.strategyMode !== "rsi_bot" && <Card>
                 <CardHeader className="pb-3">
                   <CardTitle className="text-sm font-semibold flex items-center gap-2">
                     <BarChart3 className="w-4 h-4 text-primary" />
@@ -981,6 +1093,19 @@ export default function BacktestPage() {
                       </FormControl>
                     </FormItem>
                   )} />
+                </CardContent>
+              </Card>}
+
+              {/* Risk Controls */}
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                    <Shield className="w-4 h-4 text-primary" />
+                    Risk Controls
+                  </CardTitle>
+                  <CardDescription className="text-xs">Position sizing, drawdown limits, and loss management</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-5">
 
                   <FormField control={form.control} name="trailingStopEnabled" render={({ field }) => (
                     <FormItem className="flex items-center justify-between rounded-md border p-3">
@@ -1197,11 +1322,23 @@ export default function BacktestPage() {
         <div className="space-y-4">
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-semibold">v2 Strategy Rules</CardTitle>
-              <CardDescription className="text-xs">Gold Regime Playbook</CardDescription>
+              <CardTitle className="text-sm font-semibold">
+                {values.strategyMode === "rsi_bot" ? "RSI Bot Strategy Rules" : "v3 Regime Strategy Rules"}
+              </CardTitle>
+              <CardDescription className="text-xs">
+                {values.strategyMode === "rsi_bot" ? "cTrader RSI Bot" : "Gold Regime Playbook"}
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
-              {[
+              {(values.strategyMode === "rsi_bot" ? [
+                { icon: CheckCircle2, title: "RSI Oversold BUY", desc: `Enter long when RSI(${values.rsiPeriod}) < ${values.rsiOversold}` },
+                { icon: CheckCircle2, title: "RSI Overbought SELL", desc: `Enter short when RSI(${values.rsiPeriod}) > ${values.rsiOverbought}` },
+                { icon: Target, title: "ATR Stop Loss", desc: `Previous bar low/high ± ${values.atrStopMultiplier}x ATR` },
+                { icon: Shield, title: "Take Profit", desc: values.rsiRewardRatio === 0 ? "Close on opposite RSI signal" : `${values.rsiRewardRatio}:1 reward ratio` },
+                { icon: CheckCircle2, title: "Daily Loss Limit", desc: `$${values.maxDailyLossUSD} max daily loss` },
+                { icon: Globe, title: "Session Filter", desc: "Configurable session hours" },
+                { icon: CheckCircle2, title: "One Position", desc: "Only one open trade at a time" },
+              ] : [
                 { icon: CheckCircle2, title: "3-State Regime", desc: "Range / Trend / No-Trade classification" },
                 { icon: Shield, title: "Midpoint Filter", desc: "No trades in H4 midpoint dead zone" },
                 { icon: CheckCircle2, title: "Rejection Validation", desc: "Wick/body ratio required for range entries" },
@@ -1209,7 +1346,7 @@ export default function BacktestPage() {
                 { icon: Globe, title: "Session Filter", desc: "London + New York hours only" },
                 { icon: Newspaper, title: "Event Blackout", desc: "Live economic calendar from Finnhub" },
                 { icon: CheckCircle2, title: "Max 2 Trades/Day", desc: "Prevents overtrading" },
-              ].map(({ icon: Icon, title, desc }) => (
+              ]).map(({ icon: Icon, title, desc }) => (
                 <div key={title} className="flex items-start gap-2">
                   <Icon className="w-4 h-4 text-primary mt-0.5 shrink-0" />
                   <div>

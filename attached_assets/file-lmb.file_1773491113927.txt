@@ -1,0 +1,125 @@
+using cAlgo.API;
+using cAlgo.API.Indicators;
+using cAlgo.API.Models;
+using System;
+
+[Robot(TimeZone = TimeZoneInfo.Utc, AccessRights = AccessRights.None)]
+public class XAUUSDBot : Robot
+{
+    [Parameter("Daily Risk %", DefaultValue = 1.0)]
+    public double DailyRiskPercent { get; set; }
+    
+    [Parameter("RSI Period", DefaultValue = 14)]
+    public int RSIPeriod { get; set; }
+    
+    [Parameter("RSI Overbought", DefaultValue = 70)]
+    public int RSIOverbought { get; set; }
+    
+    [Parameter("RSI Oversold", DefaultValue = 30)]
+    public int RSIOversold { get; set; }
+    
+    [Parameter("ATR Multiplier for SL", DefaultValue = 2.0)]
+    public double ATRMultiplier { get; set; }
+    
+    [Parameter("Max Daily Loss USD", DefaultValue = 500)]
+    public double MaxDailyLoss { get; set; }
+    
+    private RelativeStrengthIndex rsi;
+    private AverageTrueRange atr;
+    private double dailyLossAccumulated = 0;
+    private DateTime lastTradingDay;
+
+    protected override void OnStart()
+    {
+        rsi = Indicators.RelativeStrengthIndex(Bars.ClosePrices, RSIPeriod);
+        atr = Indicators.AverageTrueRange(ATRMultiplier);
+        
+        AddIndicator(rsi);
+        AddIndicator(atr);
+        
+        lastTradingDay = Server.TimeInUtc.Date;
+    }
+
+    protected override void OnBar()
+    {
+        // Reset daily loss counter
+        if (Server.TimeInUtc.Date > lastTradingDay)
+        {
+            dailyLossAccumulated = 0;
+            lastTradingDay = Server.TimeInUtc.Date;
+        }
+        
+        // Check if already in position
+        if (HasOpenPosition())
+            return;
+        
+        // Check daily loss limit
+        if (dailyLossAccumulated >= MaxDailyLoss)
+            return;
+
+        double rsiValue = rsi.Result.Last(1);
+        double atrValue = atr.Result.Last(1);
+        
+        // Oversold condition - BUY
+        if (rsiValue < RSIOversold)
+        {
+            double stopLoss = Bars.LowPrices.Last(1) - atrValue;
+            ExecuteTrade(TradeType.Buy, stopLoss);
+        }
+        
+        // Overbought condition - SELL
+        else if (rsiValue > RSIOverbought)
+        {
+            double stopLoss = Bars.HighPrices.Last(1) + atrValue;
+            ExecuteTrade(TradeType.Sell, stopLoss);
+        }
+    }
+
+    private void ExecuteTrade(TradeType tradeType, double stopLoss)
+    {
+        double accountBalance = Account.Balance;
+        double riskAmount = accountBalance * (DailyRiskPercent / 100);
+        
+        double entryPrice = Symbol.Ask;
+        double pipDistance = Math.Abs(entryPrice - stopLoss) / Symbol.PipSize;
+        
+        if (pipDistance == 0)
+            return;
+        
+        double volume = (riskAmount / (pipDistance * Symbol.PipValue));
+        volume = Symbol.NormalizeVolumeInUnits(volume);
+        
+        if (volume < Symbol.MinTradeVolume)
+        {
+            Print("Volume too small");
+            return;
+        }
+
+        var result = ExecuteMarketOrder(tradeType, Symbol, volume, "XAU_Bot", stopLoss, null);
+        
+        if (result.IsSuccessful)
+        {
+            Print($"Order placed: {tradeType} {volume} at {entryPrice}");
+        }
+    }
+
+    private bool HasOpenPosition()
+    {
+        foreach (var position in Positions)
+        {
+            if (position.SymbolCode == Symbol.Code)
+                return true;
+        }
+        return false;
+    }
+
+    protected override void OnStop()
+    {
+        // Close all positions on stop
+        foreach (var position in Positions)
+        {
+            if (position.SymbolCode == Symbol.Code)
+                ClosePosition(position);
+        }
+    }
+}

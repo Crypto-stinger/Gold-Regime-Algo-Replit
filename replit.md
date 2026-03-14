@@ -1,23 +1,34 @@
 # Gold Regime Lab v3 — XAUUSD Backtest & Monitor
 
 ## Overview
-A backtesting and monitoring application for the Gold Regime Playbook v2 strategy, which trades XAUUSD (Spot Gold) using:
+A backtesting and monitoring application for XAUUSD (Spot Gold) supporting two strategy engines:
+
+### Strategy 1: Gold Regime Classifier
 - **3-state regime classifier**: Range / Trend / No-Trade
 - H4 timeframe for market structure and regime detection
 - Multi-timeframe execution: H1 (default), M15, or M1 candles for entries/exits
 - Midpoint no-trade band filter
 - Wick/body rejection validation for range entries
 - Trend acceptance confirmation for breakout entries
-- Session filter (Asian, London, NewYork, Asian+London, London+NewYork, Asian+London+NewYork, All)
-- Event blackout loader (suppress entries around news)
-- Real CSV data upload support (H1/H4/Daily) or synthetic data generation
 - ATR-based dynamic stop losses, configurable R:R (default 4:1)
-- **Gap filter**: Detects large open-vs-previous-close gaps (relative to ATR), blocks entries for configurable cooldown bars
-- **Session Opening Range Bias**: Uses first H1 candle of active session as directional filter — only allows trades aligned with ORB direction
+- Gap filter, Session Opening Range Bias, Event blackout
+
+### Strategy 2: RSI cTrader Bot
+- Imported from cTrader C# bot code — RSI mean-reversion strategy
+- RSI oversold (<30) = BUY, RSI overbought (>70) = SELL
+- ATR-based stop loss (previous bar low/high ± ATR * multiplier)
+- Dual exit modes: fixed R:R take profit OR close on opposite RSI signal (rsiRewardRatio=0)
+- Max daily loss USD limit, one position at a time
+- Configurable RSI period, overbought/oversold thresholds
+
+### Shared Features
+- Session filter (Asian, London, NewYork, Asian+London, London+NewYork, Asian+London+NewYork, All)
+- Real CSV data upload support (H1/H4/Daily) or synthetic data generation
 - **Live market data fetching**: Twelve Data API (XAUUSD M1/M15/H1/H4/Daily + Asian indices) and Finnhub (earnings calendar)
 - **Persistent price database**: All fetched candles (all 5 timeframes) stored in PostgreSQL, auto-loaded on startup, accumulates over time — only new candles fetched each time
 - **AI Auto-Tuner**: Automated parameter optimization — AI runs multiple backtests iteratively, adjusting params to maximize Return/DD ratio
 - **Live Market Analysis**: AI can analyze current gold market conditions — regime state, ATR, key S/R levels, daily trend, upcoming events, entry suggestions with exact SL/TP levels
+- **Live spot price**: Real-time XAUUSD price from Twelve Data /price endpoint, always shown in market snapshots
 - **Time-of-day analysis**: Every backtest includes hourly and day-of-week performance breakdown; market snapshot includes historical volatility by hour/session/day
 - **Built-in economic event calendar**: Auto-generates NFP, CPI, FOMC, PPI, Retail Sales schedules for event blackout filter
 - **Asian market context**: Dashboard banner showing Nikkei 225, Hang Seng, China Large-Cap ETF data
@@ -47,8 +58,9 @@ A backtesting and monitoring application for the Gold Regime Playbook v2 strateg
 
 ### Server
 - `server/ai-advisor.ts` — OpenAI-powered strategy advisor (analyzes backtest results + market context, suggests parameter tweaks)
-- `server/backtest.ts` — Main V2 backtest engine
-- `server/regime-engine.ts` — ATR, EMA, BB Width calculators, 3-state regime classifier
+- `server/backtest.ts` — Main regime backtest engine
+- `server/rsi-backtest.ts` — RSI cTrader bot backtest engine (RSI entries, ATR stops, signal-based or fixed TP exits)
+- `server/regime-engine.ts` — ATR, EMA, BB Width, RSI calculators, 3-state regime classifier
 - `server/filters.ts` — Session filter, event blackout, midpoint block, wick/body rejection validators
 - `server/synthetic-data.ts` — Synthetic H1 generator with regime switching, candle aggregation
 - `server/data-fetcher.ts` — Twelve Data (XAUUSD + Asian indices) + built-in economic event calendar + Finnhub earnings

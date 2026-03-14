@@ -2,6 +2,7 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { runBacktest } from "./backtest";
+import { runRSIBacktest } from "./rsi-backtest";
 import { backtestConfigSchema } from "../shared/schema";
 import { fetchXAUUSD, fetchLowerTimeframes, fetchAllTimeframes, fetchEconomicEvents, fetchAsianMarkets, getCachedData, getDataStatus, hasApiKeys, loadCachedDataFromDB, getDbPriceStatus } from "./data-fetcher";
 import { getAdvisorAnalysis, analyzeRequestSchema, chatRequestSchema, checkRateLimit, getChatResponse, getChatHistory, clearChatHistory, getMarketSnapshot } from "./ai-advisor";
@@ -177,7 +178,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         }
       }
 
-      const result = runBacktest(parsed.data, dataPayload);
+      const strategyMode = parsed.data.strategyMode ?? "regime";
+      const result = strategyMode === "rsi_bot"
+        ? runRSIBacktest(parsed.data, dataPayload)
+        : runBacktest(parsed.data, dataPayload);
       await storage.saveBacktestResult(result);
       res.json(result);
     } catch (err: any) {
