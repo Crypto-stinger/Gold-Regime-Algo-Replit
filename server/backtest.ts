@@ -6,7 +6,6 @@ import type {
 } from "../shared/schema";
 import { addFeatures, classifyRegime } from "./regime-engine";
 import { inSession, inEntryWindow, eventBlackout, midpointBlock, isBearishRejection, isBullishRejection, isGapBar, isSessionOpenCandle, buildORB, orbAligns, type SessionORB } from "./filters";
-import { generateSyntheticH1, aggregateCandles, aggregateToDaily } from "./synthetic-data";
 
 function getParentH1Timestamp(ts: string): string {
   const d = new Date(ts);
@@ -66,13 +65,7 @@ export function runBacktest(
     m1 = uploadedData.m1 ?? [];
     dataSource = "real";
   } else {
-    const from = new Date("2023-01-01");
-    const to = new Date("2024-12-31");
-    h1 = generateSyntheticH1(from, to);
-    h4 = aggregateCandles(h1, 4);
-    daily = aggregateToDaily(h1);
-    events = undefined;
-    dataSource = "synthetic";
+    throw new Error("No market data available. Fetch live data or upload CSV files before running a backtest.");
   }
 
   if (config.startDate) {

@@ -6,7 +6,6 @@ import type {
 } from "../shared/schema";
 import { calcATR, calcRSI } from "./regime-engine";
 import { inSession } from "./filters";
-import { generateSyntheticH1, aggregateCandles, aggregateToDaily } from "./synthetic-data";
 
 export function runRSIBacktest(
   config: BacktestConfig,
@@ -24,12 +23,7 @@ export function runRSIBacktest(
     m1 = uploadedData.m1 ?? [];
     dataSource = "real";
   } else {
-    const from = new Date("2023-01-01");
-    const to = new Date("2024-12-31");
-    h1 = generateSyntheticH1(from, to);
-    h4 = aggregateCandles(h1, 4);
-    daily = aggregateToDaily(h1);
-    dataSource = "synthetic";
+    throw new Error("No market data available. Fetch live data or upload CSV files before running a backtest.");
   }
 
   if (config.startDate) {

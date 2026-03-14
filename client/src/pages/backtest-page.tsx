@@ -71,7 +71,7 @@ type AutoTuneResult = {
   message: string;
 };
 
-type DataMode = "auto" | "csv" | "synthetic";
+type DataMode = "auto" | "csv";
 
 export default function BacktestPage() {
   const [, navigate] = useLocation();
@@ -330,7 +330,6 @@ export default function BacktestPage() {
   const csvReady = h1Data && h4Data && dailyData;
 
   const canRunBacktest =
-    dataMode === "synthetic" ||
     (dataMode === "auto" && hasCachedData) ||
     (dataMode === "csv" && csvReady);
 
@@ -359,11 +358,10 @@ export default function BacktestPage() {
                 </CardHeader>
                 <CardContent className="space-y-4">
                   {/* Mode Selector */}
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 gap-2">
                     {([
                       { mode: "auto" as DataMode, label: "Live Fetch", icon: Globe, desc: "Twelve Data API" },
                       { mode: "csv" as DataMode, label: "CSV Upload", icon: Upload, desc: "Manual files" },
-                      { mode: "synthetic" as DataMode, label: "Synthetic", icon: BarChart3, desc: "Generated data" },
                     ]).map(({ mode, label, icon: Icon, desc }) => (
                       <button
                         key={mode}
@@ -566,15 +564,6 @@ export default function BacktestPage() {
                     </div>
                   )}
 
-                  {/* Synthetic Mode */}
-                  {dataMode === "synthetic" && (
-                    <div className="flex items-start gap-2 p-3 rounded-md bg-muted/40">
-                      <AlertCircle className="w-4 h-4 text-muted-foreground mt-0.5 shrink-0" />
-                      <p className="text-xs text-muted-foreground">
-                        Synthetic data will be generated for ~2 years of XAUUSD H1 candles with regime-switching behavior. Useful for testing the UI but not for real strategy validation.
-                      </p>
-                    </div>
-                  )}
                 </CardContent>
               </Card>
 
