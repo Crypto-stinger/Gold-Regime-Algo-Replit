@@ -501,7 +501,19 @@ async function executeBacktest(params: Record<string, any>): Promise<{ success: 
       events: cached.events.map(e => ({ timestamp: e.timestamp })),
     });
 
-    storage.saveBacktestResult(result).catch(err => console.error("Failed to save backtest:", err));
+    const existingResults = await storage.listBacktestResults();
+    const isDup = existingResults.some(e =>
+      e.stats.returnPct === result.stats.returnPct &&
+      e.stats.maxDrawdownPct === result.stats.maxDrawdownPct &&
+      e.stats.totalTrades === result.stats.totalTrades &&
+      e.stats.winRate === result.stats.winRate &&
+      e.stats.netPnl === result.stats.netPnl
+    );
+    if (!isDup) {
+      storage.saveBacktestResult(result).catch(err => console.error("Failed to save backtest:", err));
+    } else {
+      console.log(`[AI Backtest] Skipping duplicate: ${result.stats.returnPct}% ret, ${result.stats.totalTrades} trades`);
+    }
 
     const s = result.stats;
     const rdr = s.maxDrawdownPct > 0 ? (s.returnPct / s.maxDrawdownPct).toFixed(2) : (s.returnPct > 0 ? "999" : "0");

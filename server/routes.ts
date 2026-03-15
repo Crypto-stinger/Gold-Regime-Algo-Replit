@@ -185,7 +185,20 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const result = strategyMode === "rsi_bot"
         ? runRSIBacktest(parsed.data, dataPayload)
         : runBacktest(parsed.data, dataPayload);
-      await storage.saveBacktestResult(result);
+
+      const existing = await storage.listBacktestResults();
+      const isDuplicate = existing.some(e =>
+        e.stats.returnPct === result.stats.returnPct &&
+        e.stats.maxDrawdownPct === result.stats.maxDrawdownPct &&
+        e.stats.totalTrades === result.stats.totalTrades &&
+        e.stats.winRate === result.stats.winRate &&
+        e.stats.netPnl === result.stats.netPnl
+      );
+      if (!isDuplicate) {
+        await storage.saveBacktestResult(result);
+      } else {
+        console.log(`[Backtest] Skipping duplicate save: ${result.stats.returnPct}% ret, ${result.stats.totalTrades} trades`);
+      }
       res.json(result);
     } catch (err: any) {
       console.error("Backtest error:", err);
@@ -204,13 +217,21 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   app.get("/api/backtests/leaderboard", async (req, res) => {
     const results = await storage.listBacktestResults();
-    const ranked = results
+    const withRDD = results
       .filter(r => r.stats.totalTrades >= 5 && r.dataSource === "real")
       .map(r => {
         const rdd = r.stats.maxDrawdownPct > 0 ? r.stats.returnPct / r.stats.maxDrawdownPct : 0;
         return { ...r, returnDD: Math.round(rdd * 100) / 100 };
       })
-      .sort((a, b) => b.stats.returnPct - a.stats.returnPct || b.returnDD - a.returnDD)
+      .sort((a, b) => b.stats.returnPct - a.stats.returnPct || b.returnDD - a.returnDD);
+
+    const seen = new Set<string>();
+    const ranked = withRDD.filter(r => {
+      const key = `${r.stats.returnPct}_${r.stats.maxDrawdownPct}_${r.stats.totalTrades}_${r.stats.winRate}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
       .slice(0, 5)
       .map(({ trades, equityCurve, ...rest }) => ({
         ...rest,
