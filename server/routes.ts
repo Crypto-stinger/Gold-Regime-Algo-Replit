@@ -202,6 +202,23 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     res.json(summaries);
   });
 
+  app.get("/api/backtests/leaderboard", async (req, res) => {
+    const results = await storage.listBacktestResults();
+    const ranked = results
+      .filter(r => r.stats.totalTrades >= 5 && r.dataSource === "real")
+      .map(r => {
+        const rdd = r.stats.maxDrawdownPct > 0 ? r.stats.returnPct / r.stats.maxDrawdownPct : 0;
+        return { ...r, returnDD: Math.round(rdd * 100) / 100 };
+      })
+      .sort((a, b) => b.returnDD - a.returnDD)
+      .slice(0, 5)
+      .map(({ trades, equityCurve, ...rest }) => ({
+        ...rest,
+        tradeCount: trades.length,
+      }));
+    res.json(ranked);
+  });
+
   app.get("/api/backtest/:id", async (req, res) => {
     const result = await storage.getBacktestResult(req.params.id);
     if (!result) return res.status(404).json({ error: "Not found" });
@@ -400,12 +417,37 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         contextParts.push(`Range: ${s.rangeTrades}t ${s.rangeWinRate}%WR $${s.rangePnl.toFixed(0)} | Trend: ${s.trendTrades}t ${s.trendWinRate}%WR $${s.trendPnl.toFixed(0)}`);
       }
       if (allResults.length > 1) {
-        contextParts.push(`Total saved backtests: ${allResults.length}`);
-        const top3 = allResults.slice(0, 3).map(r => {
+        contextParts.push(`\nTOTAL BACKTEST HISTORY: ${allResults.length} runs`);
+
+        const sorted = [...allResults]
+          .filter(r => r.stats.totalTrades > 0)
+          .sort((a, b) => {
+            const rddA = a.stats.maxDrawdownPct > 0 ? a.stats.returnPct / a.stats.maxDrawdownPct : 0;
+            const rddB = b.stats.maxDrawdownPct > 0 ? b.stats.returnPct / b.stats.maxDrawdownPct : 0;
+            return rddB - rddA;
+          });
+
+        if (sorted.length > 0) {
+          const top5 = sorted.slice(0, 5).map((r, i) => {
+            const rdr = r.stats.maxDrawdownPct > 0 ? (r.stats.returnPct / r.stats.maxDrawdownPct).toFixed(2) : 'N/A';
+            return `  #${i+1} BEST: ${r.stats.totalTrades}t, ${r.stats.winRate}%WR, ${r.stats.returnPct}%ret, ${r.stats.maxDrawdownPct}%DD, R/DD=${rdr} | session=${r.config.sessionMode}, RR=${r.config.rewardRatio}, risk=${r.config.riskPerTradePct}%, lev=${r.config.leverage}x, ATRstop=${r.config.atrStopMultiplier}, expansion=${r.config.expansionThreshold}, compression=${r.config.compressionThreshold}, rangeWidth=${r.config.rangeWidthBars}, midpoint=${r.config.midpointBandPct}, retest=${r.config.retestBuffer}, wickRatio=${r.config.wickRatio}, maxTrades=${r.config.maxTradesPerDay}, consec=${r.config.maxConsecutiveLosses}`;
+          });
+          contextParts.push(`TOP 5 BEST RUNS (by Return/DD — LEARN FROM THESE):\n${top5.join('\n')}`);
+        }
+
+        const worst5 = sorted.slice(-5).reverse().map((r, i) => {
           const rdr = r.stats.maxDrawdownPct > 0 ? (r.stats.returnPct / r.stats.maxDrawdownPct).toFixed(2) : 'N/A';
-          return `  ${r.dataSource}: ${r.stats.totalTrades}t, ${r.stats.winRate}%WR, ${r.stats.returnPct}%ret, ${r.stats.maxDrawdownPct}%DD, R/DD=${rdr}, RR=${r.config.rewardRatio}`;
+          return `  #${i+1} WORST: ${r.stats.totalTrades}t, ${r.stats.winRate}%WR, ${r.stats.returnPct}%ret, ${r.stats.maxDrawdownPct}%DD, R/DD=${rdr} | RR=${r.config.rewardRatio}, session=${r.config.sessionMode}, risk=${r.config.riskPerTradePct}%, lev=${r.config.leverage}x`;
         });
-        contextParts.push(`Recent runs:\n${top3.join('\n')}`);
+        if (worst5.length > 0) {
+          contextParts.push(`WORST 5 RUNS (AVOID these settings):\n${worst5.join('\n')}`);
+        }
+
+        const recent5 = allResults.slice(0, 5).map((r, i) => {
+          const rdr = r.stats.maxDrawdownPct > 0 ? (r.stats.returnPct / r.stats.maxDrawdownPct).toFixed(2) : 'N/A';
+          return `  ${r.createdAt?.substring(0, 16)}: ${r.stats.totalTrades}t, ${r.stats.returnPct}%ret, ${r.stats.maxDrawdownPct}%DD, R/DD=${rdr}, RR=${r.config.rewardRatio}`;
+        });
+        contextParts.push(`RECENT 5 RUNS (chronological):\n${recent5.join('\n')}`);
       }
 
       req.setTimeout(300000);

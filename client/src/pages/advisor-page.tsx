@@ -13,6 +13,7 @@ import {
   MessageSquare, Send, Loader2, RefreshCw, ChevronRight,
   Database, Download, CheckCircle2, XCircle, Trash2, User,
   Play, ArrowRight, Bookmark, ChevronDown, ChevronUp, X,
+  Trophy, Crown, Medal,
 } from "lucide-react";
 import type { BacktestResult, SavedStrategy } from "@shared/schema";
 
@@ -152,6 +153,14 @@ export default function AdvisorPage() {
 
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [strategiesOpen, setStrategiesOpen] = useState(false);
+  const [leaderboardOpen, setLeaderboardOpen] = useState(true);
+
+  type LeaderboardEntry = BacktestSummary & { returnDD: number };
+
+  const { data: leaderboard } = useQuery<LeaderboardEntry[]>({
+    queryKey: ["/api/backtests/leaderboard"],
+    refetchInterval: 30000,
+  });
 
   const { data: savedStrategies, refetch: refetchStrategies } = useQuery<SavedStrategy[]>({
     queryKey: ["/api/strategies"],
@@ -626,6 +635,76 @@ export default function AdvisorPage() {
             )}
           </CardContent>
         </Card>
+
+        {/* Top 5 Leaderboard */}
+        {leaderboard && leaderboard.length > 0 && (
+          <Card className="border-amber-500/30 bg-gradient-to-r from-amber-500/5 to-transparent" data-testid="leaderboard-card">
+            <CardContent className="py-3 px-5">
+              <button
+                type="button"
+                className="flex items-center gap-2 w-full text-left"
+                onClick={() => setLeaderboardOpen(!leaderboardOpen)}
+                data-testid="button-toggle-leaderboard"
+              >
+                <Trophy className="w-4 h-4 text-amber-500" />
+                <span className="text-sm font-semibold text-amber-700 dark:text-amber-400">Top 5 Leaderboard</span>
+                <span className="text-xs text-muted-foreground ml-1">— the scores to beat</span>
+                {leaderboardOpen ? <ChevronUp className="w-3.5 h-3.5 ml-auto text-muted-foreground" /> : <ChevronDown className="w-3.5 h-3.5 ml-auto text-muted-foreground" />}
+              </button>
+              {leaderboardOpen && (
+                <div className="mt-3 space-y-1.5">
+                  {leaderboard.map((entry, i) => {
+                    const icon = i === 0 ? <Crown className="w-3.5 h-3.5 text-amber-500" /> : i <= 2 ? <Medal className="w-3.5 h-3.5 text-amber-400/70" /> : <span className="w-3.5 h-3.5 text-center text-[10px] font-bold text-muted-foreground">#{i+1}</span>;
+                    return (
+                      <div
+                        key={entry.id}
+                        className={`flex items-center gap-3 p-2.5 rounded-lg text-xs transition-colors ${
+                          i === 0 ? 'bg-amber-500/10 border border-amber-500/20' : 'bg-muted/30 hover:bg-muted/50'
+                        }`}
+                        data-testid={`leaderboard-entry-${i}`}
+                      >
+                        <div className="shrink-0 flex items-center justify-center w-5">{icon}</div>
+                        <div className="flex-1 min-w-0 grid grid-cols-5 gap-x-3 gap-y-0.5 font-mono">
+                          <div className="font-semibold text-amber-700 dark:text-amber-400">R/DD {entry.returnDD}</div>
+                          <div className={entry.stats.returnPct >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'}>{entry.stats.returnPct}% ret</div>
+                          <div>{entry.stats.maxDrawdownPct}% DD</div>
+                          <div>{entry.stats.totalTrades}t · {entry.stats.winRate}%WR</div>
+                          <div className="text-muted-foreground">PF {entry.stats.profitFactor}</div>
+                        </div>
+                        <div className="shrink-0 flex gap-1.5">
+                          <Button
+                            size="sm"
+                            variant={i === 0 ? "default" : "outline"}
+                            className="h-6 text-[10px] px-2"
+                            onClick={() => handleImplementConfig(entry.config as any)}
+                            data-testid={`button-implement-leaderboard-${i}`}
+                          >
+                            <ArrowRight className="w-3 h-3 mr-0.5" />
+                            Use
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-6 text-[10px] px-2"
+                            onClick={() => {
+                              reRunMutation.mutate(entry.config as any);
+                              setActiveTab("chat");
+                            }}
+                            disabled={reRunMutation.isPending}
+                            data-testid={`button-rerun-leaderboard-${i}`}
+                          >
+                            <Play className="w-3 h-3 mr-0.5" />
+                            Re-test
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
         {/* Chat Tab */}
         {activeTab === "chat" && (

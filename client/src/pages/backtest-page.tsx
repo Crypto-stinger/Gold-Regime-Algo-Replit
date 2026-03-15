@@ -19,7 +19,8 @@ import { Progress } from "@/components/ui/progress";
 import {
   FlaskConical, Loader2, TrendingUp, Target, AlertCircle, Upload,
   FileCheck, CheckCircle2, Shield, RefreshCw, Globe, Newspaper, BarChart3,
-  Wifi, WifiOff, Database, CalendarDays, HardDrive, Zap, Brain
+  Wifi, WifiOff, Database, CalendarDays, HardDrive, Zap, Brain,
+  Sparkles, Play, X,
 } from "lucide-react";
 
 type MarketStatus = {
@@ -161,6 +162,8 @@ export default function BacktestPage() {
     },
   });
 
+  const [aiSettingsApplied, setAiSettingsApplied] = useState(false);
+
   useEffect(() => {
     const stored = localStorage.getItem("advisorSuggestedConfig");
     if (stored) {
@@ -174,7 +177,7 @@ export default function BacktestPage() {
           }
         }
         form.reset(merged);
-        toast({ title: "AI settings applied", description: "The backtest form has been pre-filled with the AI advisor's suggested parameters. Review and run when ready." });
+        setAiSettingsApplied(true);
       } catch {}
       localStorage.removeItem("advisorSuggestedConfig");
     }
@@ -301,6 +304,7 @@ export default function BacktestPage() {
     },
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ["/api/backtests"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/backtests/leaderboard"] });
       queryClient.setQueryData(["/api/backtest", result.id], result);
       toast({
         title: "Backtest complete",
@@ -338,6 +342,31 @@ export default function BacktestPage() {
           XAUUSD backtesting lab — regime classifier or RSI bot strategy with live data, risk controls, and AI optimization
         </p>
       </div>
+
+      {aiSettingsApplied && (
+        <div className="mx-6 mt-4 p-4 rounded-lg border-2 border-primary bg-primary/5 flex items-center gap-4" data-testid="ai-settings-banner">
+          <div className="flex items-center gap-2 flex-1">
+            <Sparkles className="w-5 h-5 text-primary shrink-0" />
+            <div>
+              <p className="text-sm font-semibold text-primary">AI-Optimized Settings Applied</p>
+              <p className="text-xs text-muted-foreground">Parameters pre-filled from AI advisor. Review and click Run Backtest below.</p>
+            </div>
+          </div>
+          <Button
+            size="sm"
+            className="h-9 px-4 font-semibold"
+            onClick={() => { form.handleSubmit(onSubmit)(); setAiSettingsApplied(false); }}
+            disabled={backtestMutation.isPending}
+            data-testid="button-run-ai-backtest"
+          >
+            {backtestMutation.isPending ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Play className="w-4 h-4 mr-1" />}
+            Run Backtest Now
+          </Button>
+          <button type="button" className="text-muted-foreground hover:text-foreground" onClick={() => setAiSettingsApplied(false)} data-testid="button-dismiss-ai-banner">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       <div className="p-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2">

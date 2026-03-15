@@ -589,14 +589,22 @@ KEY PARAMETERS (with ranges):
 Entry/Structure: rewardRatio(1-20), atrStopMultiplier(0.5-5), compressionThreshold(0.001-0.1), expansionThreshold(1.01-3), rangeWidthBars(5-50), midpointBandPct(0.01-0.5), retestBuffer(0.5-50), wickRatio(0.3-5), executionTimeframe(1h|15min|1min — execution candle size; H4 always used for regime), sessionMode(London+NewYork|London|NewYork|Asian|Asian+London|Asian+London+NewYork|All), entryWindowBars(0-12, 0=disabled — limits entries to first N hours after session open), maxTradesPerDay(1-10)
 Risk: riskPerTradePct(0.1-10), leverage(1-200), maxDrawdownPct(5-100), maxDailyLossPct(0.5-20), maxConsecutiveLosses(1-20), postLossCooldownBars(0-20), reduceSizeAfterLoss(bool), reducedRiskPerTradePct(0.1-10), atrRiskScaleEnabled(bool), atrRiskScaleThreshold(1.01-5), atrRiskScaleFactor(0.1-1), secondTradeRiskFactor(0.1-1)
 
+CRITICAL LEARNING RULES:
+- You are given the TOP 5 BEST and WORST 5 historical runs with their FULL configs. STUDY THEM before running any backtest.
+- NEVER repeat parameter combinations that appear in the WORST runs. ALWAYS start from the BEST known config and make incremental improvements.
+- Track what parameters improve vs degrade performance across iterations. If a change makes things worse, REVERT it immediately — never drift away from known-good settings.
+- After finding a good config (R/DD > 4), ALWAYS save it using save_strategy with a descriptive name so it is remembered permanently.
+- When you see a pattern (e.g. "lower wickRatio always helps", "expansion > 1.1 hurts"), state it explicitly and follow it consistently.
+
 OPTIMIZATION APPROACH:
-1. When asked to optimize, start by running a baseline with current/default params
+1. FIRST: Study the TOP 5 BEST historical runs. Start your first backtest from the BEST known config, NOT from defaults.
 2. Analyze what's working and what isn't — look at diagnostics to find bottlenecks
-3. Change 1-3 parameters at a time (controlled experimentation)
-4. Run the backtest and compare. If it improved, push further in that direction. If it worsened, revert and try something else.
-5. You can run up to 12 iterations per conversation turn
+3. Change 1-2 parameters at a time (controlled experimentation). NEVER change more than 2 params at once.
+4. Run the backtest and compare. If it improved, push further in that direction. If it worsened, IMMEDIATELY revert to the last good config and try a different parameter.
+5. You can run up to 12 iterations per conversation turn. Use all of them.
 6. Primary metric: Return/DD ratio. Secondary: absolute return, win rate, profit factor
 7. Target: maximize return while keeping drawdown under 25%
+8. After optimization, ALWAYS auto-save the best result using save_strategy
 
 EVALUATION GRADES (apply mechanically):
 WIN RATE (R:R context): R:R>=3: <20%=F, 20-30%=D, 30-40%=C, 40-50%=B, >50%=A | R:R>=2: <30%=F, 30-40%=D, 40-50%=C, 50-55%=B, >55%=A
@@ -815,6 +823,62 @@ export async function getChatResponse(
     finalReply = "I ran the backtests above. Check the results for details.";
   }
 
+  const backtestRuns = actions.filter(a => a.type === "run_backtest" && !a.result.startsWith('ERROR:'));
+  if (backtestRuns.length >= 2) {
+    const bestRun = backtestRuns.reduce((best, cur) => {
+      const getReturnDD = (r: string) => { const m = r.match(/Return\/DD(?:\s+Ratio)?:\s*([\d.]+)/); return m ? parseFloat(m[1]) : 0; };
+      return getReturnDD(cur.result) > getReturnDD(best.result) ? cur : best;
+    });
+    const rddMatch = bestRun.result.match(/Return\/DD(?:\s+Ratio)?:\s*([\d.]+)/);
+    const rdd = rddMatch ? parseFloat(rddMatch[1]) : 0;
+    const retMatch = bestRun.result.match(/Return:\s*([\d.]+)%/);
+    const retPct = retMatch ? parseFloat(retMatch[1]) : 0;
+    if (rdd >= 2 && retPct > 0) {
+      const alreadySaved = actions.some(a => a.type === "save_strategy");
+      if (!alreadySaved) {
+        try {
+          const existingStrategies = await storage.listStrategies();
+          const existingRDDs = existingStrategies.map(s =>
+            s.stats.maxDrawdownPct > 0 ? s.stats.returnPct / s.stats.maxDrawdownPct : 0
+          );
+          const maxExisting = existingRDDs.length > 0 ? Math.max(...existingRDDs) : 0;
+          if (rdd > maxExisting * 0.9 || existingStrategies.length < 5) {
+            const text = bestRun.result;
+            const grab = (rx: RegExp) => { const m = text.match(rx); return m ? parseFloat(m[1]) || 0 : 0; };
+            const totalTrades = grab(/Trades:\s*([\d]+)/);
+            const winRate = grab(/Win Rate:\s*([\d.]+)%/);
+            const netPnl = grab(/P&L:\s*\$?([\-\d.]+)/);
+            const profitFactor = grab(/Profit Factor:\s*([\d.]+)/);
+            const maxDrawdown = grab(/Drawdown:\s*\$?([\d.]+)/);
+            const maxDrawdownPct = grab(/\(([\d.]+)%\)/);
+            const avgR = grab(/Avg R:\s*([\-\d.]+)/);
+            const id = `auto-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+            await storage.saveStrategy({
+              id,
+              name: `AI Optimized R/DD ${rdd.toFixed(1)} (${retPct.toFixed(0)}% ret)`,
+              category: rdd >= 8 ? "HIGH" : rdd >= 4 ? "MED" : "LOW",
+              config: bestRun.params as any,
+              stats: {
+                totalTrades, winRate, netPnl, returnPct: retPct, profitFactor, maxDrawdown,
+                maxDrawdownPct, avgR,
+                wins: 0, losses: 0, rangeTrades: 0, trendTrades: 0, noTradeBarCount: 0,
+                rangeWins: 0, rangeLosses: 0, trendWins: 0, trendLosses: 0,
+                rangePnl: 0, trendPnl: 0, rangeWinRate: 0, trendWinRate: 0,
+                finalBalance: 0, avgHoldingBars: 0, consecutiveWins: 0, consecutiveLosses: 0,
+              },
+              notes: `Auto-saved from AI optimization (${backtestRuns.length} iterations)`,
+              createdAt: new Date().toISOString(),
+            });
+            finalReply += `\n\n📊 **Auto-saved** this config to your Strategy Library as "${id}" (R/DD ${rdd.toFixed(1)}).`;
+            console.log(`[AI Chat] Auto-saved best strategy: R/DD=${rdd.toFixed(2)}, ret=${retPct}%`);
+          }
+        } catch (err: any) {
+          console.error("[AI Chat] Failed to auto-save strategy:", err.message);
+        }
+      }
+    }
+  }
+
   const userSummary = message.length > 500 ? message.substring(0, 500) + "..." : message;
   chatHistory.push({ role: "user", content: userSummary });
 
@@ -887,7 +951,14 @@ Risk Management:
 
 Diagnostics counters tracked: blockedBySession, blockedByNews, blockedByGap, blockedByMidpointBand, blockedByRetestDistance, blockedByWickRatio, blockedByCompression, blockedByExpansion, blockedByMaxTradesPerDay, blockedByMaxDrawdown, blockedByDailyLossLimit, blockedByConsecutiveLossLimit, reducedSizeAfterLossCount, atrScaledRiskCount, secondTradeReducedRiskCount, buyCandidates, sellCandidates, acceptedBuyTrades, acceptedSellTrades
 
-CRITICAL: You will receive FULL BACKTEST HISTORY showing all previous runs with their configs, stats, and diagnostics. You MUST:
+CRITICAL LEARNING RULES:
+- Always start from the best known configuration (highest R/DD ratio) and make incremental changes
+- Never repeat parameter combinations from the WORST runs
+- After multi-run optimization (2+ runs), the system auto-saves good results to the Strategy Library
+- Target: 100%+ return with <25% drawdown (R/DD > 4.0)
+- The TOP 5 LEADERBOARD shows the scores to beat — only configs that rank higher will be saved
+
+BACKTEST HISTORY: You will receive FULL BACKTEST HISTORY showing all previous runs with their configs, stats, and diagnostics. You MUST:
 1. Compare runs chronologically to identify which parameter changes improved or worsened performance
 2. Identify patterns: which configs produce the best return/DD ratio
 3. Learn from failures: if a parameter change hurt performance, explain why and warn against repeating it
