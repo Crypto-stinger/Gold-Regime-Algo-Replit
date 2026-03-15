@@ -838,11 +838,9 @@ export async function getChatResponse(
       if (!alreadySaved) {
         try {
           const existingStrategies = await storage.listStrategies();
-          const existingRDDs = existingStrategies.map(s =>
-            s.stats.maxDrawdownPct > 0 ? s.stats.returnPct / s.stats.maxDrawdownPct : 0
-          );
-          const maxExisting = existingRDDs.length > 0 ? Math.max(...existingRDDs) : 0;
-          if (rdd > maxExisting * 0.9 || existingStrategies.length < 5) {
+          const existingReturns = existingStrategies.map(s => s.stats.returnPct);
+          const maxExistingReturn = existingReturns.length > 0 ? Math.max(...existingReturns) : 0;
+          if (retPct > maxExistingReturn * 0.8 || existingStrategies.length < 5) {
             const text = bestRun.result;
             const grab = (rx: RegExp) => { const m = text.match(rx); return m ? parseFloat(m[1]) || 0 : 0; };
             const totalTrades = grab(/Trades:\s*([\d]+)/);
@@ -952,11 +950,11 @@ Risk Management:
 Diagnostics counters tracked: blockedBySession, blockedByNews, blockedByGap, blockedByMidpointBand, blockedByRetestDistance, blockedByWickRatio, blockedByCompression, blockedByExpansion, blockedByMaxTradesPerDay, blockedByMaxDrawdown, blockedByDailyLossLimit, blockedByConsecutiveLossLimit, reducedSizeAfterLossCount, atrScaledRiskCount, secondTradeReducedRiskCount, buyCandidates, sellCandidates, acceptedBuyTrades, acceptedSellTrades
 
 CRITICAL LEARNING RULES:
-- Always start from the best known configuration (highest R/DD ratio) and make incremental changes
+- Always start from the best known configuration (highest return %) and make incremental changes
 - Never repeat parameter combinations from the WORST runs
 - After multi-run optimization (2+ runs), the system auto-saves good results to the Strategy Library
-- Target: 100%+ return with <25% drawdown (R/DD > 4.0)
-- The TOP 5 LEADERBOARD shows the scores to beat — only configs that rank higher will be saved
+- Primary goal: MAXIMIZE RETURN % (target 100%+). Secondary goal: reduce drawdown below 25% while preserving as much return as possible
+- The TOP 5 LEADERBOARD is ranked by return % — these are the scores to beat. When optimizing, NEVER sacrifice more than 20% of return to reduce drawdown. Preserve profits first, then tighten risk.
 
 BACKTEST HISTORY: You will receive FULL BACKTEST HISTORY showing all previous runs with their configs, stats, and diagnostics. You MUST:
 1. Compare runs chronologically to identify which parameter changes improved or worsened performance

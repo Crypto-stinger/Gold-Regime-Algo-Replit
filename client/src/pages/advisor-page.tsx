@@ -665,9 +665,9 @@ export default function AdvisorPage() {
                       >
                         <div className="shrink-0 flex items-center justify-center w-5">{icon}</div>
                         <div className="flex-1 min-w-0 grid grid-cols-5 gap-x-3 gap-y-0.5 font-mono">
-                          <div className="font-semibold text-amber-700 dark:text-amber-400">R/DD {entry.returnDD}</div>
-                          <div className={entry.stats.returnPct >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'}>{entry.stats.returnPct}% ret</div>
-                          <div>{entry.stats.maxDrawdownPct}% DD</div>
+                          <div className={`font-semibold ${entry.stats.returnPct >= 100 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>{entry.stats.returnPct}% ret</div>
+                          <div className={entry.stats.maxDrawdownPct <= 25 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'}>{entry.stats.maxDrawdownPct}% DD</div>
+                          <div className="text-muted-foreground">R/DD {entry.returnDD}</div>
                           <div>{entry.stats.totalTrades}t · {entry.stats.winRate}%WR</div>
                           <div className="text-muted-foreground">PF {entry.stats.profitFactor}</div>
                         </div>

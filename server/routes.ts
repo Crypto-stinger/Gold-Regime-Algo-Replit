@@ -210,7 +210,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         const rdd = r.stats.maxDrawdownPct > 0 ? r.stats.returnPct / r.stats.maxDrawdownPct : 0;
         return { ...r, returnDD: Math.round(rdd * 100) / 100 };
       })
-      .sort((a, b) => b.returnDD - a.returnDD)
+      .sort((a, b) => b.stats.returnPct - a.stats.returnPct || b.returnDD - a.returnDD)
       .slice(0, 5)
       .map(({ trades, equityCurve, ...rest }) => ({
         ...rest,
@@ -421,18 +421,17 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
         const sorted = [...allResults]
           .filter(r => r.stats.totalTrades > 0)
-          .sort((a, b) => {
-            const rddA = a.stats.maxDrawdownPct > 0 ? a.stats.returnPct / a.stats.maxDrawdownPct : 0;
-            const rddB = b.stats.maxDrawdownPct > 0 ? b.stats.returnPct / b.stats.maxDrawdownPct : 0;
-            return rddB - rddA;
-          });
+          .sort((a, b) => b.stats.returnPct - a.stats.returnPct || (
+            (b.stats.maxDrawdownPct > 0 ? b.stats.returnPct / b.stats.maxDrawdownPct : 0) -
+            (a.stats.maxDrawdownPct > 0 ? a.stats.returnPct / a.stats.maxDrawdownPct : 0)
+          ));
 
         if (sorted.length > 0) {
           const top5 = sorted.slice(0, 5).map((r, i) => {
             const rdr = r.stats.maxDrawdownPct > 0 ? (r.stats.returnPct / r.stats.maxDrawdownPct).toFixed(2) : 'N/A';
-            return `  #${i+1} BEST: ${r.stats.totalTrades}t, ${r.stats.winRate}%WR, ${r.stats.returnPct}%ret, ${r.stats.maxDrawdownPct}%DD, R/DD=${rdr} | session=${r.config.sessionMode}, RR=${r.config.rewardRatio}, risk=${r.config.riskPerTradePct}%, lev=${r.config.leverage}x, ATRstop=${r.config.atrStopMultiplier}, expansion=${r.config.expansionThreshold}, compression=${r.config.compressionThreshold}, rangeWidth=${r.config.rangeWidthBars}, midpoint=${r.config.midpointBandPct}, retest=${r.config.retestBuffer}, wickRatio=${r.config.wickRatio}, maxTrades=${r.config.maxTradesPerDay}, consec=${r.config.maxConsecutiveLosses}`;
+            return `  #${i+1} BEST: ${r.stats.returnPct}%ret, ${r.stats.maxDrawdownPct}%DD, R/DD=${rdr}, ${r.stats.totalTrades}t, ${r.stats.winRate}%WR, PF=${r.stats.profitFactor} | session=${r.config.sessionMode}, RR=${r.config.rewardRatio}, risk=${r.config.riskPerTradePct}%, lev=${r.config.leverage}x, ATRstop=${r.config.atrStopMultiplier}, expansion=${r.config.expansionThreshold}, compression=${r.config.compressionThreshold}, rangeWidth=${r.config.rangeWidthBars}, midpoint=${r.config.midpointBandPct}, retest=${r.config.retestBuffer}, wickRatio=${r.config.wickRatio}, maxTrades=${r.config.maxTradesPerDay}, consec=${r.config.maxConsecutiveLosses}`;
           });
-          contextParts.push(`TOP 5 BEST RUNS (by Return/DD — LEARN FROM THESE):\n${top5.join('\n')}`);
+          contextParts.push(`TOP 5 BEST RUNS (by Return % — PRESERVE THIS RETURN, then reduce DD):\n${top5.join('\n')}`);
         }
 
         const worst5 = sorted.slice(-5).reverse().map((r, i) => {
