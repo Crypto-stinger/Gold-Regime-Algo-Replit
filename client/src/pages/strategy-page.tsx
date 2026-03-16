@@ -7,7 +7,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import {
   TrendingUp, Activity, Target, BarChart3, Clock, ArrowUpRight, ArrowDownRight,
-  Minus, Shield, Ban, Crown, Download, Zap, Gauge,
+  Minus, Shield, Ban, Download, Zap, Gauge,
 } from "lucide-react";
 import type { BacktestResult } from "@shared/schema";
 
@@ -19,7 +19,9 @@ export default function StrategyPage() {
     queryKey: ["/api/backtests/leaderboard"],
   });
 
-  const champion = leaderboard?.[0];
+  const champion = leaderboard
+    ? leaderboard.reduce((safest, e) => e.stats.maxDrawdownPct < safest.stats.maxDrawdownPct ? e : safest, leaderboard[0])
+    : undefined;
   const c = champion?.config as Record<string, any> | undefined;
 
   const handleDownload = async () => {
@@ -57,13 +59,13 @@ export default function StrategyPage() {
             <CardContent className="py-6"><Skeleton className="h-32 w-full" /></CardContent>
           </Card>
         ) : champion && c ? (
-          <Card className="border-amber-500/30 bg-gradient-to-r from-amber-500/5 to-transparent" data-testid="champion-card">
+          <Card className="border-emerald-500/30 bg-gradient-to-r from-emerald-500/5 to-transparent" data-testid="champion-card">
             <CardHeader className="pb-3">
               <div className="flex items-center gap-2">
-                <Crown className="w-5 h-5 text-amber-500" />
-                <CardTitle className="text-base">Current Champion</CardTitle>
-                <Badge className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30 text-xs ml-auto">
-                  R/DD {champion.returnDD}
+                <Shield className="w-5 h-5 text-emerald-500" />
+                <CardTitle className="text-base">Recommended Strategy</CardTitle>
+                <Badge className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-xs ml-auto">
+                  Lowest DD — Safest
                 </Badge>
               </div>
             </CardHeader>

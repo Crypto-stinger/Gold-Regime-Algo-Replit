@@ -226,11 +226,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         const rdd = r.stats.maxDrawdownPct > 0 ? r.stats.returnPct / r.stats.maxDrawdownPct : 0;
         return { ...r, returnDD: Math.round(rdd * 100) / 100 };
       })
-      .sort((a, b) => b.stats.returnPct - a.stats.returnPct || b.returnDD - a.returnDD);
+      .sort((a, b) => b.returnDD - a.returnDD || b.stats.returnPct - a.stats.returnPct);
 
     const seen = new Set<string>();
     const ranked = withRDD.filter(r => {
-      const key = `${r.stats.returnPct}_${r.stats.maxDrawdownPct}_${r.stats.totalTrades}_${r.stats.winRate}`;
+      const key = `${r.stats.returnPct}_${r.stats.maxDrawdownPct}_${r.stats.totalTrades}_${r.stats.winRate}_${r.stats.profitFactor}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;

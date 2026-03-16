@@ -13,7 +13,7 @@ import {
   MessageSquare, Send, Loader2, RefreshCw, ChevronRight,
   Database, Download, CheckCircle2, XCircle, Trash2, User,
   Play, ArrowRight, Bookmark, ChevronDown, ChevronUp, X,
-  Trophy, Crown, Medal, Zap,
+  Trophy, Crown, Medal, Zap, Shield,
 } from "lucide-react";
 import type { BacktestResult, SavedStrategy } from "@shared/schema";
 
@@ -721,31 +721,39 @@ export default function AdvisorPage() {
               >
                 <Trophy className="w-4 h-4 text-amber-500" />
                 <span className="text-sm font-semibold text-amber-700 dark:text-amber-400">Top 5 Leaderboard</span>
-                <span className="text-xs text-muted-foreground ml-1">— the scores to beat</span>
+                <span className="text-xs text-muted-foreground ml-1">— ranked by Return/DD ratio (best risk-adjusted)</span>
                 {leaderboardOpen ? <ChevronUp className="w-3.5 h-3.5 ml-auto text-muted-foreground" /> : <ChevronDown className="w-3.5 h-3.5 ml-auto text-muted-foreground" />}
               </button>
               {leaderboardOpen && (
                 <div className="mt-3 space-y-1.5">
                   {leaderboard.map((entry, i) => {
+                    const lowestDD = Math.min(...leaderboard.map(e => e.stats.maxDrawdownPct));
+                    const isSafest = entry.stats.maxDrawdownPct === lowestDD;
                     const icon = i === 0 ? <Crown className="w-4 h-4 text-amber-500" /> : i <= 2 ? <Medal className="w-3.5 h-3.5 text-amber-400/70" /> : <span className="w-3.5 h-3.5 text-center text-[10px] font-bold text-muted-foreground">#{i+1}</span>;
                     return (
                       <div
                         key={entry.id}
                         className={`flex flex-col gap-1.5 p-2.5 rounded-lg text-xs transition-colors ${
-                          i === 0 ? 'bg-amber-500/10 border-2 border-amber-500/40 shadow-sm' : 'bg-muted/30 hover:bg-muted/50'
+                          isSafest ? 'bg-emerald-500/10 border-2 border-emerald-500/40 shadow-sm' : i === 0 ? 'bg-amber-500/10 border border-amber-500/20' : 'bg-muted/30 hover:bg-muted/50'
                         }`}
                         data-testid={`leaderboard-entry-${i}`}
                       >
-                        {i === 0 && (
+                        {isSafest && (
+                          <div className="flex items-center gap-1.5 mb-0.5">
+                            <Shield className="w-3.5 h-3.5 text-emerald-500" />
+                            <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Recommended — Safest (Lowest DD)</span>
+                          </div>
+                        )}
+                        {i === 0 && !isSafest && (
                           <div className="flex items-center gap-1.5 mb-0.5">
                             <Crown className="w-3.5 h-3.5 text-amber-500" />
-                            <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">Champion — Use This One</span>
+                            <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">Best R/DD Ratio</span>
                           </div>
                         )}
                         <div className="flex items-center gap-3">
                           <div className="shrink-0 flex items-center justify-center w-5">{icon}</div>
                           <div className="flex-1 min-w-0 grid grid-cols-5 gap-x-3 gap-y-0.5 font-mono">
-                            <div className={`font-semibold ${i === 0 ? 'text-amber-600 dark:text-amber-300 text-[13px]' : entry.stats.returnPct >= 100 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>{entry.stats.returnPct}% ret</div>
+                            <div className={`font-semibold ${isSafest ? 'text-emerald-600 dark:text-emerald-300 text-[13px]' : i === 0 ? 'text-amber-600 dark:text-amber-300' : entry.stats.returnPct >= 100 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>{entry.stats.returnPct}% ret</div>
                             <div className={entry.stats.maxDrawdownPct <= 25 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'}>{entry.stats.maxDrawdownPct}% DD</div>
                             <div className="text-muted-foreground">R/DD {entry.returnDD}</div>
                             <div>{entry.stats.totalTrades}t · {entry.stats.winRate}%WR</div>
@@ -755,8 +763,8 @@ export default function AdvisorPage() {
                         <div className="shrink-0 flex gap-1.5">
                           <Button
                             size="sm"
-                            variant={i === 0 ? "default" : "outline"}
-                            className="h-6 text-[10px] px-2"
+                            variant={isSafest ? "default" : "outline"}
+                            className={`h-6 text-[10px] px-2 ${isSafest ? 'bg-emerald-600 hover:bg-emerald-700' : ''}`}
                             onClick={() => handleImplementConfig(entry.config as any)}
                             data-testid={`button-implement-leaderboard-${i}`}
                           >
