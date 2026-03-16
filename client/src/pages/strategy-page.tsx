@@ -1,19 +1,119 @@
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { useQuery } from "@tanstack/react-query";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { TrendingUp, Activity, Target, BarChart3, Clock, ArrowUpRight, ArrowDownRight, Minus, Shield, Ban } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import {
+  TrendingUp, Activity, Target, BarChart3, Clock, ArrowUpRight, ArrowDownRight,
+  Minus, Shield, Ban, Crown, Download, Zap, Gauge,
+} from "lucide-react";
+import type { BacktestResult } from "@shared/schema";
+
+type LeaderboardEntry = BacktestResult & { returnDD: number };
 
 export default function StrategyPage() {
+  const { toast } = useToast();
+  const { data: leaderboard, isLoading } = useQuery<LeaderboardEntry[]>({
+    queryKey: ["/api/backtests/leaderboard"],
+  });
+
+  const champion = leaderboard?.[0];
+  const c = champion?.config as Record<string, any> | undefined;
+
+  const handleDownload = async () => {
+    if (!champion) return;
+    try {
+      const res = await apiRequest("POST", "/api/strategies/export/ctrader-from-config", {
+        config: champion.config,
+        stats: champion.stats,
+      });
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `GoldRegime_Champion_${champion.stats.returnPct}pct.algo.cs`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast({ title: "Export failed", variant: "destructive" });
+    }
+  };
+
   return (
     <div className="flex flex-col h-full overflow-auto">
       <div className="p-6 border-b bg-background/80 backdrop-blur-sm sticky top-0 z-10">
-        <h1 className="text-xl font-semibold" data-testid="heading-strategy">Strategy Documentation v2</h1>
+        <h1 className="text-xl font-semibold" data-testid="heading-strategy">Strategy Documentation</h1>
         <p className="text-sm text-muted-foreground mt-0.5">
-          Gold Regime Playbook - Corrected 3-state regime engine with strict no-trade conditions
+          Gold Regime Playbook — 3-state regime engine with optimized parameters
         </p>
       </div>
 
       <div className="p-6 space-y-5 max-w-4xl">
-        {/* Overview */}
+
+        {isLoading ? (
+          <Card className="border-amber-500/30">
+            <CardContent className="py-6"><Skeleton className="h-32 w-full" /></CardContent>
+          </Card>
+        ) : champion && c ? (
+          <Card className="border-amber-500/30 bg-gradient-to-r from-amber-500/5 to-transparent" data-testid="champion-card">
+            <CardHeader className="pb-3">
+              <div className="flex items-center gap-2">
+                <Crown className="w-5 h-5 text-amber-500" />
+                <CardTitle className="text-base">Current Champion</CardTitle>
+                <Badge className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30 text-xs ml-auto">
+                  R/DD {champion.returnDD}
+                </Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4 text-sm">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="bg-amber-500/5 border border-amber-500/20 rounded-md p-3 text-center">
+                  <div className="text-xs text-muted-foreground mb-0.5">Return</div>
+                  <div className="text-lg font-bold text-emerald-600 dark:text-emerald-400" data-testid="text-champion-return">{champion.stats.returnPct}%</div>
+                </div>
+                <div className="bg-amber-500/5 border border-amber-500/20 rounded-md p-3 text-center">
+                  <div className="text-xs text-muted-foreground mb-0.5">Max DD</div>
+                  <div className="text-lg font-bold text-amber-700 dark:text-amber-400" data-testid="text-champion-dd">{champion.stats.maxDrawdownPct}%</div>
+                </div>
+                <div className="bg-amber-500/5 border border-amber-500/20 rounded-md p-3 text-center">
+                  <div className="text-xs text-muted-foreground mb-0.5">Win Rate</div>
+                  <div className="text-lg font-bold" data-testid="text-champion-wr">{champion.stats.winRate}%</div>
+                </div>
+                <div className="bg-amber-500/5 border border-amber-500/20 rounded-md p-3 text-center">
+                  <div className="text-xs text-muted-foreground mb-0.5">Trades</div>
+                  <div className="text-lg font-bold" data-testid="text-champion-trades">{champion.stats.totalTrades}</div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {[
+                  { label: "Profit Factor", value: champion.stats.profitFactor },
+                  { label: "Session", value: c.sessionMode },
+                  { label: "Leverage", value: `${c.leverage}x` },
+                  { label: "Risk/Trade", value: `${c.riskPerTradePct}%` },
+                ].map(({ label, value }) => (
+                  <div key={label} className="bg-muted/40 rounded-md p-2">
+                    <div className="text-[10px] text-muted-foreground">{label}</div>
+                    <div className="font-semibold text-xs">{value}</div>
+                  </div>
+                ))}
+              </div>
+
+              <Button
+                size="sm"
+                className="w-full h-8 text-xs bg-amber-600 hover:bg-amber-700 text-white"
+                onClick={handleDownload}
+                data-testid="button-download-champion"
+              >
+                <Download className="w-3.5 h-3.5 mr-1.5" />
+                Download Champion .algo.cs for cTrader
+              </Button>
+            </CardContent>
+          </Card>
+        ) : null}
+
         <Card>
           <CardHeader className="pb-3">
             <div className="flex items-center gap-2">
@@ -25,7 +125,7 @@ export default function StrategyPage() {
           </CardHeader>
           <CardContent className="space-y-4 text-sm">
             <p className="text-muted-foreground leading-relaxed">
-              The <strong className="text-foreground">Gold Regime Playbook v2</strong> trades XAUUSD using a strict 3-state regime classifier (Range / Trend / No-Trade). It uses H4 market structure for regime detection and H1 for execution, with liquidity-aware entries, rejection validation, and acceptance confirmation.
+              The <strong className="text-foreground">Gold Regime Playbook</strong> trades XAUUSD using a strict 3-state regime classifier (Range / Trend / No-Trade). It uses H4 market structure for regime detection and H1 for execution, with liquidity-aware entries, rejection validation, and acceptance confirmation.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {[
@@ -43,7 +143,46 @@ export default function StrategyPage() {
           </CardContent>
         </Card>
 
-        {/* 3-State Regime */}
+        {c && (
+          <Card data-testid="optimized-params-card">
+            <CardHeader className="pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-md bg-primary/10 flex items-center justify-center">
+                  <Zap className="w-3.5 h-3.5 text-primary" />
+                </div>
+                <CardTitle className="text-base">Optimized Parameters</CardTitle>
+                <Badge variant="outline" className="text-[10px] ml-auto">Hill-Climb Tuned</Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="text-sm">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {[
+                  { label: "Reward:Risk", value: `${c.rewardRatio}:1`, desc: "Take profit ratio" },
+                  { label: "ATR Stop", value: `${c.atrStopMultiplier}x`, desc: "Stop loss multiplier" },
+                  { label: "Risk/Trade", value: `${c.riskPerTradePct}%`, desc: "Position sizing" },
+                  { label: "Leverage", value: `${c.leverage}x`, desc: "Account leverage" },
+                  { label: "Compression", value: c.compressionThreshold, desc: "BB width threshold" },
+                  { label: "Expansion", value: `${c.expansionThreshold}x`, desc: "ATR expansion trigger" },
+                  { label: "Range Bars", value: c.rangeWidthBars, desc: "H4 lookback bars" },
+                  { label: "Midpoint Band", value: `${(c.midpointBandPct * 100).toFixed(0)}%`, desc: "No-trade zone width" },
+                  { label: "Retest Buffer", value: c.retestBuffer, desc: "Breakout retest buffer" },
+                  { label: "Wick Ratio", value: c.wickRatio, desc: "Min rejection wick" },
+                  { label: "2nd Trade Risk", value: `${c.secondTradeRiskFactor}x`, desc: "Reduced for 2nd daily" },
+                  { label: "ATR Risk Scale", value: `${c.atrRiskScaleFactor}x`, desc: "High-vol reduction" },
+                ].map(({ label, value, desc }) => (
+                  <div key={label} className="bg-muted/40 rounded-md p-2.5">
+                    <div className="flex items-baseline justify-between">
+                      <span className="text-xs text-muted-foreground">{label}</span>
+                      <span className="font-mono font-semibold text-xs text-foreground">{value}</span>
+                    </div>
+                    <div className="text-[10px] text-muted-foreground mt-0.5">{desc}</div>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
         <Card>
           <CardHeader className="pb-3">
             <div className="flex items-center gap-2">
@@ -89,7 +228,6 @@ export default function StrategyPage() {
           </CardContent>
         </Card>
 
-        {/* Midpoint Filter */}
         <Card>
           <CardHeader className="pb-3">
             <div className="flex items-center gap-2">
@@ -101,7 +239,7 @@ export default function StrategyPage() {
           </CardHeader>
           <CardContent className="text-sm">
             <p className="text-muted-foreground leading-relaxed mb-3">
-              Compute the recent H4 range high and low. The midpoint is the center of this range, surrounded by a configurable no-trade band (default 8% of range width on each side). No entries are taken while price is inside this band.
+              Compute the recent H4 range high and low. The midpoint is the center of this range, surrounded by a configurable no-trade band ({c ? `${(c.midpointBandPct * 100).toFixed(0)}%` : "10%"} of range width on each side). No entries are taken while price is inside this band.
             </p>
             <div className="bg-muted/40 rounded-md p-3 font-mono text-xs space-y-1">
               <div>mid = (range_high + range_low) / 2</div>
@@ -111,7 +249,6 @@ export default function StrategyPage() {
           </CardContent>
         </Card>
 
-        {/* Entry Rules */}
         <Card>
           <CardHeader className="pb-3">
             <div className="flex items-center gap-2">
@@ -132,14 +269,14 @@ export default function StrategyPage() {
                   <ArrowUpRight className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
                   <div>
                     <div className="font-medium text-xs">Buy at Support</div>
-                    <div className="text-xs text-muted-foreground">Price near H4 range low + bullish rejection candle (wick/body ratio validated) + daily bias not bearish</div>
+                    <div className="text-xs text-muted-foreground">Price near H4 range low + bullish rejection candle (wick ratio &ge; {c?.wickRatio || 0.6}) + daily bias not bearish</div>
                   </div>
                 </div>
                 <div className="flex items-start gap-2">
                   <ArrowDownRight className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
                   <div>
                     <div className="font-medium text-xs">Sell at Resistance</div>
-                    <div className="text-xs text-muted-foreground">Price near H4 range high + bearish rejection candle (wick/body ratio validated) + daily bias not bullish</div>
+                    <div className="text-xs text-muted-foreground">Price near H4 range high + bearish rejection candle (wick ratio &ge; {c?.wickRatio || 0.6}) + daily bias not bullish</div>
                   </div>
                 </div>
               </div>
@@ -155,14 +292,14 @@ export default function StrategyPage() {
                   <ArrowUpRight className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
                   <div>
                     <div className="font-medium text-xs">Long Breakout</div>
-                    <div className="text-xs text-muted-foreground">Previous H1 close below range high, current closes above it, retest holds (low stays above range high minus buffer), daily bullish bias</div>
+                    <div className="text-xs text-muted-foreground">Previous H1 close below range high, current closes above it, retest holds (buffer: {c?.retestBuffer || 12}), daily bullish bias</div>
                   </div>
                 </div>
                 <div className="flex items-start gap-2">
                   <ArrowDownRight className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
                   <div>
                     <div className="font-medium text-xs">Short Breakout</div>
-                    <div className="text-xs text-muted-foreground">Previous H1 close above range low, current closes below it, retest fails (high stays below range low plus buffer), daily bearish bias</div>
+                    <div className="text-xs text-muted-foreground">Previous H1 close above range low, current closes below it, retest fails (buffer: {c?.retestBuffer || 12}), daily bearish bias</div>
                   </div>
                 </div>
               </div>
@@ -170,7 +307,6 @@ export default function StrategyPage() {
           </CardContent>
         </Card>
 
-        {/* Liquidity Logic */}
         <Card>
           <CardHeader className="pb-3">
             <div className="flex items-center gap-2">
@@ -196,7 +332,6 @@ export default function StrategyPage() {
           </CardContent>
         </Card>
 
-        {/* Stop & Target */}
         <Card>
           <CardHeader className="pb-3">
             <div className="flex items-center gap-2">
@@ -210,19 +345,49 @@ export default function StrategyPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="bg-muted/40 rounded-md p-3 space-y-1">
                 <div className="font-medium text-xs">Stop Loss (ATR-based)</div>
-                <div className="font-mono text-base text-primary">SL = 2.0 x H1 ATR(14)</div>
+                <div className="font-mono text-base text-primary">SL = {c?.atrStopMultiplier || 2} x H1 ATR(14)</div>
                 <div className="text-xs text-muted-foreground">Dynamic, scales with volatility.</div>
               </div>
               <div className="bg-muted/40 rounded-md p-3 space-y-1">
                 <div className="font-medium text-xs">Take Profit (Fixed R:R)</div>
-                <div className="font-mono text-base text-primary">TP = Entry +/- (SL x 4)</div>
-                <div className="text-xs text-muted-foreground">Default 4:1. Needs ~25%+ win rate to be profitable.</div>
+                <div className="font-mono text-base text-primary">TP = Entry +/- (SL x {c?.rewardRatio || 4})</div>
+                <div className="text-xs text-muted-foreground">{c?.rewardRatio || 4}:1 reward-to-risk ratio.</div>
               </div>
             </div>
           </CardContent>
         </Card>
 
-        {/* Trade Management */}
+        <Card>
+          <CardHeader className="pb-3">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-md bg-primary/10 flex items-center justify-center">
+                <Gauge className="w-3.5 h-3.5 text-primary" />
+              </div>
+              <CardTitle className="text-base">Risk Management</CardTitle>
+            </div>
+          </CardHeader>
+          <CardContent className="text-sm">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {[
+                { label: "Max Drawdown", value: `${c?.maxDrawdownPct || 25}%`, desc: "Circuit breaker — stops all trading" },
+                { label: "Daily Loss Cap", value: `${c?.maxDailyLossPct || 2}%`, desc: "Max daily realized loss" },
+                { label: "Consecutive Loss Pause", value: `${c?.maxConsecutiveLosses || 2} losses`, desc: `Sit out ${c?.postLossCooldownBars || 2} bars after streak` },
+                { label: "After-Loss Risk", value: `${c?.reducedRiskPerTradePct || 0.5}%`, desc: "Reduced sizing on next trade" },
+                { label: "ATR Risk Scaling", value: c?.atrRiskScaleEnabled ? "Enabled" : "Disabled", desc: `Scale to ${c?.atrRiskScaleFactor || 0.65}x when ATR > ${c?.atrRiskScaleThreshold || 1.25}x avg` },
+                { label: "2nd Trade Factor", value: `${c?.secondTradeRiskFactor || 0.75}x`, desc: "Reduced risk on 2nd+ daily trade" },
+              ].map(({ label, value, desc }) => (
+                <div key={label} className="bg-muted/40 rounded-md p-2.5">
+                  <div className="flex items-baseline justify-between">
+                    <span className="text-xs font-medium">{label}</span>
+                    <span className="font-mono font-semibold text-xs text-primary">{value}</span>
+                  </div>
+                  <div className="text-[10px] text-muted-foreground mt-0.5">{desc}</div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+
         <Card>
           <CardHeader className="pb-3">
             <div className="flex items-center gap-2">
@@ -236,10 +401,10 @@ export default function StrategyPage() {
             <ul className="space-y-2 text-sm">
               {[
                 "Max 1 open position. Wait for full close before re-entering.",
-                "Max 2 trades per day by default (configurable).",
-                "Session filter: Only trade London + New York hours (configurable).",
-                "Event blackout: No entries within configurable window around news events.",
-                "No midpoint trades. If price is in the dead zone, wait for extremes.",
+                `Max ${c?.maxTradesPerDay || 5} trades per day (configurable).`,
+                `Session filter: ${c?.sessionMode || "London+NewYork"} hours only.`,
+                `Event blackout: No entries within ${c?.newsBeforeMin || 30}/${c?.newsAfterMin || 30} min before/after news.`,
+                `No midpoint trades. Dead zone = ${c ? (c.midpointBandPct * 100).toFixed(0) : 10}% band around range center.`,
                 "Do NOT move stop loss to breakeven. Trust ATR-based placement.",
                 "Do NOT take partial profits. Full target or full stop.",
                 "When uncertain about regime, classify as no_trade.",
