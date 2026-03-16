@@ -29,8 +29,9 @@ A backtesting and monitoring application for XAUUSD (Spot Gold) supporting two s
 - **Auto-loading data pipeline**: On startup, loads all candles from DB into memory. Before each backtest, `ensureDataReady()` checks cache → loads from DB if empty → fetches only stale timeframes from API → auto-loads economic events and Asian market data. No manual fetch required.
 - **AI Auto-Tuner**: Automated parameter optimization — AI runs multiple backtests iteratively, adjusting params to maximize Return/DD ratio
 - **Top 5 Leaderboard**: Always-visible gold-themed leaderboard on advisor page showing the 5 best backtests by Return/DD ratio. Each entry has "Use" (implement config) and "Re-test" buttons. AI auto-saves winning configs to Strategy Library when R/DD ≥ 2 and results beat existing strategies.
-- **Hill-Climb Optimizer**: Seeds from your top 5 existing backtests and mutates 14 parameters (reward ratio, ATR stop, risk%, compression, range width, midpoint band, retest buffer, expansion, wick ratio, leverage, entry window, ATR risk scale, etc.) in small steps trying to beat the current best. Only saves results that improve on or closely match the current best return %. Background job with live progress polling, auto-saves new-best strategies.
-- **Bulk cTrader Export**: `/api/strategies/export/ctrader-all` downloads all saved strategies as a single combined C# source file for cTrader/cAlgo import.
+- **Hill-Climb Optimizer**: Seeds from your top 5 existing backtests and mutates 14 parameters (reward ratio, ATR stop, risk%, compression, range width, midpoint band, retest buffer, expansion, wick ratio, leverage, entry window, ATR risk scale, etc.) in small steps trying to beat the current best. Only saves results that improve on or closely match the current best return %. Background job with live progress polling, auto-saves new-best strategies. Supports `maxDD` parameter to cap max drawdown in results (e.g., maxDD=20 only seeds/saves configs with DD ≤ 20%).
+- **cTrader Export**: Per-strategy export (.algo.cs), bulk export (all strategies combined), and direct config-to-cTrader export from leaderboard entries. Download buttons on each leaderboard row for easy mobile access.
+- **Champion Config (15,907% ret / 18.47% DD)**: RR=4:1, ATR Stop=3, Risk=1.75%, Lev=10x, Compression=0.022, Expansion=1.15, RangeWidthBars=7, MidpointBand=0.1, RetestBuffer=12, WickRatio=0.5, Session=London+NewYork
 - **AI Settings Banner**: When implementing AI-suggested configs, the backtest page shows a prominent banner with a "Run Backtest Now" button for quick execution
 - **Live Market Analysis**: AI can analyze current gold market conditions — regime state, ATR, key S/R levels, daily trend, upcoming events, entry suggestions with exact SL/TP levels
 - **Live spot price**: Real-time XAUUSD price from Twelve Data /price endpoint, always shown in market snapshots
@@ -113,6 +114,7 @@ A backtesting and monitoring application for XAUUSD (Spot Gold) supporting two s
 | DELETE | `/api/strategies/:id` | Delete a saved strategy |
 | GET | `/api/strategies/:id/export/ctrader` | Download strategy as cTrader cBot C# source (.algo.cs) |
 | GET | `/api/strategies/:id/export/json` | Download strategy as JSON config file |
+| POST | `/api/strategies/export/ctrader-from-config` | Generate cTrader .algo.cs from raw config+stats (for leaderboard exports) |
 
 ## Environment Variables
 

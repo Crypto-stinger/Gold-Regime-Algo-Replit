@@ -657,8 +657,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         events: cached.events.map(e => ({ timestamp: e.timestamp })),
       };
 
+      const maxDD = req.body.maxDD || 25;
       const existingResults = await storage.listBacktestResults();
-      const sorted = [...existingResults].sort((a, b) => b.stats.returnPct - a.stats.returnPct);
+      const sorted = maxDD < 25
+        ? [...existingResults].filter(r => r.stats.maxDrawdownPct <= maxDD && r.stats.maxDrawdownPct > 0).sort((a, b) => b.stats.returnPct - a.stats.returnPct)
+        : [...existingResults].sort((a, b) => b.stats.returnPct - a.stats.returnPct);
       const currentBest = sorted[0]?.stats.returnPct || 0;
       const seedConfigs = sorted.slice(0, 5).map(r => r.config);
 
@@ -747,7 +750,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
                 e.stats.netPnl === result.stats.netPnl
               );
 
-              if (result.stats.returnPct > currentBest * 0.9) {
+              if (result.stats.returnPct > currentBest * 0.9 && (maxDD >= 25 || result.stats.maxDrawdownPct <= maxDD)) {
                 if (!isDup) {
                   await storage.saveBacktestResult(result);
                   existingResults.push(result);
@@ -846,6 +849,46 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   app.get("/api/batch-sweep/progress", (_req, res) => {
     res.json(sweepProgress || { running: false, done: false });
+  });
+
+  // ─── cTrader Export from Config ──────────────────────────────────
+  app.post("/api/strategies/export/ctrader-from-config", (req, res) => {
+    try {
+      const { config, stats } = req.body.config ? req.body : { config: req.body, stats: {} };
+      if (!config || typeof config !== "object") return res.status(400).json({ error: "Missing config object" });
+      const defaults: Record<string, any> = {
+        lotSize: 1, leverage: 1, atrPeriod: 14, wickRatio: 0.6, rewardRatio: 2,
+        sessionMode: "London+NewYork", newsAfterMin: 30, retestBuffer: 12, newsBeforeMin: 30,
+        maxDrawdownPct: 25, rangeWidthBars: 8, gapCooldownBars: 2, gapThresholdAtr: 0.5,
+        maxDailyLossPct: 2, maxTradesPerDay: 5, midpointBandPct: 0.1, riskPerTradePct: 1,
+        startingBalance: 1500, gapFilterEnabled: true, atrStopMultiplier: 2,
+        sessionORBEnabled: true, atrRiskScaleFactor: 0.65, expansionThreshold: 1.05,
+        atrRiskScaleEnabled: true, reduceSizeAfterLoss: true, trailingStopEnabled: false,
+        compressionThreshold: 0.022, maxConsecutiveLosses: 2, postLossCooldownBars: 2,
+        trailingStopTriggerR: 1, atrRiskScaleThreshold: 1.25, secondTradeRiskFactor: 0.75,
+        reducedRiskPerTradePct: 0.5, entryWindowBars: 3,
+      };
+      const safeConfig = { ...defaults, ...config };
+      const retPct = stats?.returnPct || 0;
+      const ddPct = stats?.maxDrawdownPct || 0;
+      const wins = stats?.wins || Math.round((stats?.totalTrades || 0) * (stats?.winRate || 0) / 100);
+      const losses = (stats?.totalTrades || 0) - wins;
+      const category = retPct >= 500 ? "HIGH" : retPct >= 100 ? "MODERATE" : "LOW";
+      const fakeStrategy = {
+        id: "export",
+        name: `GoldRegime ${retPct}% ret / ${ddPct}% DD`,
+        category,
+        config: safeConfig,
+        stats: { returnPct: retPct, maxDrawdownPct: ddPct, totalTrades: stats?.totalTrades || 0, winRate: stats?.winRate || 0, profitFactor: stats?.profitFactor || 0, netPnl: stats?.netPnl || 0, wins, losses, avgR: stats?.avgR || 0, maxConsecutiveLosses: stats?.maxConsecutiveLosses || 0 },
+        createdAt: new Date().toISOString(),
+      } as any;
+      const code = generateCTraderBot(fakeStrategy);
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="GoldRegime.algo.cs"`);
+      res.send(code);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
   });
 
   // ─── Bulk cTrader Export ────────────────────────────────────────

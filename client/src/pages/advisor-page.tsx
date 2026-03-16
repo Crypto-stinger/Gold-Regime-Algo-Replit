@@ -769,6 +769,28 @@ export default function AdvisorPage() {
                             <Play className="w-3 h-3 mr-0.5" />
                             Re-test
                           </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-6 text-[10px] px-2 border-amber-500/20 text-amber-700 dark:text-amber-400"
+                            onClick={async () => {
+                              try {
+                                const res = await apiRequest("POST", "/api/strategies/export/ctrader-from-config", { config: entry.config, stats: entry.stats });
+                                const blob = await res.blob();
+                                const url = URL.createObjectURL(blob);
+                                const a = document.createElement("a");
+                                a.href = url;
+                                a.download = `GoldRegime_${entry.stats.returnPct}pct_${entry.stats.maxDrawdownPct}DD.algo.cs`;
+                                a.click();
+                                URL.revokeObjectURL(url);
+                              } catch {
+                                toast({ title: "Export failed", variant: "destructive" });
+                              }
+                            }}
+                            data-testid={`button-export-leaderboard-${i}`}
+                          >
+                            <Download className="w-3 h-3" />
+                          </Button>
                         </div>
                       </div>
                     );
