@@ -208,7 +208,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   app.get("/api/backtests", async (req, res) => {
     const results = await storage.listBacktestResults();
-    const summaries = results.map(({ trades, equityCurve, ...rest }) => ({
+    const limit = parseInt(req.query.limit as string) || 0;
+    const sorted = [...results].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    const sliced = limit > 0 ? sorted.slice(0, limit) : sorted;
+    const summaries = sliced.map(({ trades, equityCurve, ...rest }) => ({
       ...rest,
       tradeCount: trades.length,
     }));

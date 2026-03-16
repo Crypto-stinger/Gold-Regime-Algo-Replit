@@ -56,12 +56,13 @@ function StatCard({ label, value, sub, positive, icon: Icon, loading }: {
 
 export default function DashboardPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const { data: backtests, isLoading } = useQuery<BacktestSummary[]>({ queryKey: ["/api/backtests"] });
+  const { data: backtests, isLoading } = useQuery<BacktestSummary[]>({ queryKey: ["/api/backtests?limit=30"], staleTime: 60000 });
   const activeId = selectedId ?? backtests?.[0]?.id ?? null;
 
   const { data: fullResult, isLoading: loadingFull } = useQuery<BacktestResult>({
     queryKey: ["/api/backtest", activeId],
     enabled: !!activeId,
+    staleTime: 300000,
   });
 
   const deleteMutation = useMutation({
@@ -70,7 +71,7 @@ export default function DashboardPage() {
     },
     onSuccess: (_data, deletedId) => {
       if (selectedId === deletedId) setSelectedId(null);
-      queryClient.invalidateQueries({ queryKey: ["/api/backtests"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/backtests?limit=30"] });
     },
   });
 

@@ -727,22 +727,30 @@ export default function AdvisorPage() {
               {leaderboardOpen && (
                 <div className="mt-3 space-y-1.5">
                   {leaderboard.map((entry, i) => {
-                    const icon = i === 0 ? <Crown className="w-3.5 h-3.5 text-amber-500" /> : i <= 2 ? <Medal className="w-3.5 h-3.5 text-amber-400/70" /> : <span className="w-3.5 h-3.5 text-center text-[10px] font-bold text-muted-foreground">#{i+1}</span>;
+                    const icon = i === 0 ? <Crown className="w-4 h-4 text-amber-500" /> : i <= 2 ? <Medal className="w-3.5 h-3.5 text-amber-400/70" /> : <span className="w-3.5 h-3.5 text-center text-[10px] font-bold text-muted-foreground">#{i+1}</span>;
                     return (
                       <div
                         key={entry.id}
-                        className={`flex items-center gap-3 p-2.5 rounded-lg text-xs transition-colors ${
-                          i === 0 ? 'bg-amber-500/10 border border-amber-500/20' : 'bg-muted/30 hover:bg-muted/50'
+                        className={`flex flex-col gap-1.5 p-2.5 rounded-lg text-xs transition-colors ${
+                          i === 0 ? 'bg-amber-500/10 border-2 border-amber-500/40 shadow-sm' : 'bg-muted/30 hover:bg-muted/50'
                         }`}
                         data-testid={`leaderboard-entry-${i}`}
                       >
-                        <div className="shrink-0 flex items-center justify-center w-5">{icon}</div>
-                        <div className="flex-1 min-w-0 grid grid-cols-5 gap-x-3 gap-y-0.5 font-mono">
-                          <div className={`font-semibold ${entry.stats.returnPct >= 100 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>{entry.stats.returnPct}% ret</div>
-                          <div className={entry.stats.maxDrawdownPct <= 25 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'}>{entry.stats.maxDrawdownPct}% DD</div>
-                          <div className="text-muted-foreground">R/DD {entry.returnDD}</div>
-                          <div>{entry.stats.totalTrades}t · {entry.stats.winRate}%WR</div>
-                          <div className="text-muted-foreground">PF {entry.stats.profitFactor}</div>
+                        {i === 0 && (
+                          <div className="flex items-center gap-1.5 mb-0.5">
+                            <Crown className="w-3.5 h-3.5 text-amber-500" />
+                            <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">Champion — Use This One</span>
+                          </div>
+                        )}
+                        <div className="flex items-center gap-3">
+                          <div className="shrink-0 flex items-center justify-center w-5">{icon}</div>
+                          <div className="flex-1 min-w-0 grid grid-cols-5 gap-x-3 gap-y-0.5 font-mono">
+                            <div className={`font-semibold ${i === 0 ? 'text-amber-600 dark:text-amber-300 text-[13px]' : entry.stats.returnPct >= 100 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>{entry.stats.returnPct}% ret</div>
+                            <div className={entry.stats.maxDrawdownPct <= 25 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'}>{entry.stats.maxDrawdownPct}% DD</div>
+                            <div className="text-muted-foreground">R/DD {entry.returnDD}</div>
+                            <div>{entry.stats.totalTrades}t · {entry.stats.winRate}%WR</div>
+                            <div className="text-muted-foreground">PF {entry.stats.profitFactor}</div>
+                          </div>
                         </div>
                         <div className="shrink-0 flex gap-1.5">
                           <Button
