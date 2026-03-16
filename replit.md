@@ -29,6 +29,8 @@ A backtesting and monitoring application for XAUUSD (Spot Gold) supporting two s
 - **Auto-loading data pipeline**: On startup, loads all candles from DB into memory. Before each backtest, `ensureDataReady()` checks cache → loads from DB if empty → fetches only stale timeframes from API → auto-loads economic events and Asian market data. No manual fetch required.
 - **AI Auto-Tuner**: Automated parameter optimization — AI runs multiple backtests iteratively, adjusting params to maximize Return/DD ratio
 - **Top 5 Leaderboard**: Always-visible gold-themed leaderboard on advisor page showing the 5 best backtests by Return/DD ratio. Each entry has "Use" (implement config) and "Re-test" buttons. AI auto-saves winning configs to Strategy Library when R/DD ≥ 2 and results beat existing strategies.
+- **Batch Sweep**: Background job that tests 72 parameter combinations (6 base configs × 3 sessions × 1 TF × 2 entry windows × 2 expansions) with live progress polling. Auto-saves top 5 results as strategies, deduplicates with existing backtests.
+- **Bulk cTrader Export**: `/api/strategies/export/ctrader-all` downloads all saved strategies as a single combined C# source file for cTrader/cAlgo import.
 - **AI Settings Banner**: When implementing AI-suggested configs, the backtest page shows a prominent banner with a "Run Backtest Now" button for quick execution
 - **Live Market Analysis**: AI can analyze current gold market conditions — regime state, ATR, key S/R levels, daily trend, upcoming events, entry suggestions with exact SL/TP levels
 - **Live spot price**: Real-time XAUUSD price from Twelve Data /price endpoint, always shown in market snapshots

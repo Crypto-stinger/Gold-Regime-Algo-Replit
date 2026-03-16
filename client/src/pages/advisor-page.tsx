@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -13,7 +13,7 @@ import {
   MessageSquare, Send, Loader2, RefreshCw, ChevronRight,
   Database, Download, CheckCircle2, XCircle, Trash2, User,
   Play, ArrowRight, Bookmark, ChevronDown, ChevronUp, X,
-  Trophy, Crown, Medal,
+  Trophy, Crown, Medal, Zap,
 } from "lucide-react";
 import type { BacktestResult, SavedStrategy } from "@shared/schema";
 
@@ -173,6 +173,78 @@ export default function AdvisorPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/strategies"] });
       toast({ title: "Strategy deleted" });
+    },
+  });
+
+  const [sweepRunning, setSweepRunning] = useState(false);
+  const [sweepStatus, setSweepStatus] = useState("");
+  const sweepPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const startSweepPolling = useCallback(() => {
+    if (sweepPollRef.current) return;
+    setSweepRunning(true);
+    let errorCount = 0;
+    sweepPollRef.current = setInterval(async () => {
+      try {
+        const res = await fetch("/api/batch-sweep/progress");
+        const prog = await res.json();
+        errorCount = 0;
+        if (prog.running) {
+          setSweepStatus(`${prog.current}/${prog.total} tested | ${prog.validResults} valid | Best: ${prog.bestReturnPct}%`);
+        } else if (prog.done) {
+          if (sweepPollRef.current) clearInterval(sweepPollRef.current);
+          sweepPollRef.current = null;
+          setSweepRunning(false);
+          queryClient.invalidateQueries({ queryKey: ["/api/backtests"] });
+          queryClient.invalidateQueries({ queryKey: ["/api/backtests/leaderboard"] });
+          queryClient.invalidateQueries({ queryKey: ["/api/strategies"] });
+          if (prog.error) {
+            toast({ title: "Sweep failed", description: prog.error, variant: "destructive" });
+            setSweepStatus("");
+          } else {
+            const r = prog.result;
+            toast({ title: "Batch sweep complete!", description: `${r.totalTested} configs → ${r.validResults} valid, ${r.newSaved} new saved, ${r.strategiesCreated?.length || 0} strategies` });
+            setSweepStatus(`Done! ${r.validResults} valid results. Best: ${prog.bestReturnPct}%`);
+          }
+        } else {
+          if (sweepPollRef.current) clearInterval(sweepPollRef.current);
+          sweepPollRef.current = null;
+          setSweepRunning(false);
+        }
+      } catch {
+        errorCount++;
+        if (errorCount > 5) {
+          if (sweepPollRef.current) clearInterval(sweepPollRef.current);
+          sweepPollRef.current = null;
+          setSweepRunning(false);
+          setSweepStatus("Connection lost during sweep");
+        }
+      }
+    }, 2000);
+  }, [toast]);
+
+  useEffect(() => {
+    fetch("/api/batch-sweep/progress").then(r => r.json()).then(prog => {
+      if (prog.running) startSweepPolling();
+    }).catch(() => {});
+    return () => { if (sweepPollRef.current) clearInterval(sweepPollRef.current); };
+  }, [startSweepPolling]);
+
+  const batchSweepMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/batch-sweep", {});
+      return res.json();
+    },
+    onSuccess: () => {
+      setSweepStatus("Starting sweep...");
+      startSweepPolling();
+    },
+    onError: (err: any) => {
+      if (err.message?.includes("already running")) {
+        startSweepPolling();
+      } else {
+        toast({ title: "Batch sweep failed", description: err.message, variant: "destructive" });
+      }
     },
   });
 
@@ -700,6 +772,39 @@ export default function AdvisorPage() {
                       </div>
                     );
                   })}
+                  <div className="flex gap-2 mt-3 pt-2 border-t border-amber-500/20">
+                    <div className="flex-1 flex flex-col gap-1">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs w-full border-amber-500/30 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10"
+                        onClick={() => batchSweepMutation.mutate()}
+                        disabled={batchSweepMutation.isPending || sweepRunning || !hasCachedData}
+                        data-testid="button-batch-sweep"
+                      >
+                        {sweepRunning ? (
+                          <><Loader2 className="w-3 h-3 mr-1 animate-spin" />Sweep running...</>
+                        ) : batchSweepMutation.isPending ? (
+                          <><Loader2 className="w-3 h-3 mr-1 animate-spin" />Starting...</>
+                        ) : (
+                          <><Zap className="w-3 h-3 mr-1" />Batch Sweep (72 configs)</>
+                        )}
+                      </Button>
+                      {sweepStatus && (
+                        <span className="text-[10px] text-amber-600/80 dark:text-amber-400/60 px-1" data-testid="text-sweep-status">{sweepStatus}</span>
+                      )}
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-xs border-amber-500/30 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10"
+                      onClick={() => window.open("/api/strategies/export/ctrader-all", "_blank")}
+                      data-testid="button-download-all-ctrader"
+                    >
+                      <Download className="w-3 h-3 mr-1" />
+                      Download All cTrader .cs
+                    </Button>
+                  </div>
                 </div>
               )}
             </CardContent>

@@ -627,6 +627,206 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  // ─── Batch Sweep — background job with polling ───
+  let sweepProgress: {
+    running: boolean;
+    current: number;
+    total: number;
+    validResults: number;
+    newSaved: number;
+    bestReturnPct: number;
+    done: boolean;
+    error?: string;
+    result?: any;
+  } | null = null;
+
+  app.post("/api/batch-sweep", async (req, res) => {
+    try {
+      if (sweepProgress?.running) {
+        return res.status(409).json({ error: "Sweep already running", progress: sweepProgress });
+      }
+
+      await ensureDataReady();
+      const cached = getCachedData();
+      if (cached.h1.length === 0 || cached.h4.length === 0 || cached.daily.length === 0) {
+        return res.status(400).json({ error: "No market data available." });
+      }
+
+      const data = {
+        m1: cached.m1, m15: cached.m15, h1: cached.h1, h4: cached.h4, daily: cached.daily,
+        events: cached.events.map(e => ({ timestamp: e.timestamp })),
+      };
+
+      const baseConfigs = [
+        { rewardRatio: 3.5, atrStopMultiplier: 3, riskPerTradePct: 1, leverage: 10 },
+        { rewardRatio: 3.5, atrStopMultiplier: 3, riskPerTradePct: 0.75, leverage: 10 },
+        { rewardRatio: 4, atrStopMultiplier: 2.75, riskPerTradePct: 0.75, leverage: 10 },
+        { rewardRatio: 3, atrStopMultiplier: 2.5, riskPerTradePct: 1, leverage: 10 },
+        { rewardRatio: 4, atrStopMultiplier: 3, riskPerTradePct: 0.5, leverage: 10 },
+        { rewardRatio: 3, atrStopMultiplier: 2, riskPerTradePct: 1, leverage: 10 },
+      ];
+
+      const sessions = ["London+NewYork", "London", "Asian+London+NewYork"];
+      const execTFs = ["1h"];
+      const entryWindows = [0, 2];
+      const expansions = [1.05, 1.2];
+
+      const defaults = {
+        strategyMode: "regime" as const, lotSize: 1, atrPeriod: 14, wickRatio: 0.6,
+        compressionThreshold: 0.018, rangeWidthBars: 10, midpointBandPct: 0.08,
+        retestBuffer: 10, startingBalance: 1500, maxDrawdownPct: 25, maxDailyLossPct: 2,
+        maxTradesPerDay: 5, maxConsecutiveLosses: 2, postLossCooldownBars: 4,
+        reduceSizeAfterLoss: true, reducedRiskPerTradePct: 0.5, newsBeforeMin: 30,
+        newsAfterMin: 30, gapFilterEnabled: true, gapThresholdAtr: 0.5, gapCooldownBars: 2,
+        trailingStopEnabled: false, trailingStopTriggerR: 1, sessionORBEnabled: true,
+        atrRiskScaleEnabled: true, atrRiskScaleThreshold: 1.15, atrRiskScaleFactor: 0.5,
+        secondTradeRiskFactor: 0.75,
+      };
+
+      const allConfigs: any[] = [];
+      for (const base of baseConfigs) {
+        for (const sessionMode of sessions) {
+          for (const executionTimeframe of execTFs) {
+            for (const entryWindowBars of entryWindows) {
+              for (const expansionThreshold of expansions) {
+                allConfigs.push({ ...defaults, ...base, sessionMode, executionTimeframe, entryWindowBars, expansionThreshold });
+              }
+            }
+          }
+        }
+      }
+
+      sweepProgress = { running: true, current: 0, total: allConfigs.length, validResults: 0, newSaved: 0, bestReturnPct: 0, done: false };
+      res.json({ started: true, total: allConfigs.length });
+
+      (async () => {
+        try {
+          console.log(`[Batch Sweep] Starting ${allConfigs.length} backtests...`);
+          const existingResults = await storage.listBacktestResults();
+          const results: any[] = [];
+          let errors = 0;
+
+          for (let i = 0; i < allConfigs.length; i++) {
+            sweepProgress!.current = i + 1;
+            try {
+              const result = runBacktest(allConfigs[i], data);
+              if (result.stats.totalTrades < 5) continue;
+
+              const isDup = existingResults.some(e =>
+                e.stats.returnPct === result.stats.returnPct &&
+                e.stats.maxDrawdownPct === result.stats.maxDrawdownPct &&
+                e.stats.totalTrades === result.stats.totalTrades &&
+                e.stats.netPnl === result.stats.netPnl
+              );
+              if (!isDup) {
+                await storage.saveBacktestResult(result);
+                existingResults.push(result);
+                sweepProgress!.newSaved++;
+              }
+
+              const rdd = result.stats.maxDrawdownPct > 0 ? result.stats.returnPct / result.stats.maxDrawdownPct : 0;
+              results.push({
+                config: allConfigs[i],
+                returnPct: result.stats.returnPct,
+                maxDrawdownPct: result.stats.maxDrawdownPct,
+                returnDD: Math.round(rdd * 100) / 100,
+                totalTrades: result.stats.totalTrades,
+                winRate: result.stats.winRate,
+                profitFactor: result.stats.profitFactor,
+              });
+              sweepProgress!.validResults = results.length;
+              if (result.stats.returnPct > sweepProgress!.bestReturnPct) {
+                sweepProgress!.bestReturnPct = result.stats.returnPct;
+              }
+            } catch (e: any) {
+              errors++;
+              if (errors <= 3) console.warn(`[Batch Sweep] Config ${i} error: ${e.message}`);
+            }
+
+            if (i % 5 === 0) {
+              console.log(`[Batch Sweep] Progress: ${i + 1}/${allConfigs.length} (${results.length} valid, best: ${sweepProgress!.bestReturnPct}%)`);
+              await new Promise(r => setTimeout(r, 10));
+            }
+          }
+
+          results.sort((a, b) => b.returnPct - a.returnPct);
+          const top10 = results.slice(0, 10);
+
+          const strategies = await storage.listStrategies();
+          const savedStrategies: string[] = [];
+          for (const r of top10.slice(0, 5)) {
+            if (r.returnPct < 50) continue;
+            const alreadySaved = strategies.some(s =>
+              s.stats.returnPct === r.returnPct && s.stats.maxDrawdownPct === r.maxDrawdownPct
+            );
+            if (alreadySaved) continue;
+            const id = `sweep-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+            await storage.saveStrategy({
+              id,
+              name: `Sweep ${r.returnPct}% ret / ${r.maxDrawdownPct}% DD (${r.config.sessionMode} ${r.config.executionTimeframe})`,
+              category: r.returnDD >= 8 ? "HIGH" : r.returnDD >= 4 ? "MED" : "LOW",
+              config: r.config,
+              stats: {
+                totalTrades: r.totalTrades, winRate: r.winRate, netPnl: 0,
+                returnPct: r.returnPct, profitFactor: r.profitFactor, maxDrawdown: 0,
+                maxDrawdownPct: r.maxDrawdownPct, avgR: 0,
+                wins: 0, losses: 0, rangeTrades: 0, trendTrades: 0, noTradeBarCount: 0,
+                rangeWins: 0, rangeLosses: 0, trendWins: 0, trendLosses: 0,
+                rangePnl: 0, trendPnl: 0, rangeWinRate: 0, trendWinRate: 0,
+                finalBalance: 0, avgHoldingBars: 0, consecutiveWins: 0, consecutiveLosses: 0,
+              },
+              notes: `Batch sweep — ${allConfigs.length} configs tested`,
+              createdAt: new Date().toISOString(),
+            });
+            savedStrategies.push(id);
+          }
+
+          sweepProgress!.running = false;
+          sweepProgress!.done = true;
+          sweepProgress!.result = { totalTested: allConfigs.length, validResults: results.length, newSaved: sweepProgress!.newSaved, strategiesCreated: savedStrategies, top10 };
+          console.log(`[Batch Sweep] Done: ${results.length} valid, ${sweepProgress!.newSaved} saved, ${savedStrategies.length} strategies`);
+        } catch (err: any) {
+          console.error("[Batch Sweep] Error:", err);
+          sweepProgress!.running = false;
+          sweepProgress!.done = true;
+          sweepProgress!.error = err.message;
+        }
+      })();
+    } catch (err: any) {
+      console.error("[Batch Sweep] Error:", err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/batch-sweep/progress", (_req, res) => {
+    res.json(sweepProgress || { running: false, done: false });
+  });
+
+  // ─── Bulk cTrader Export ────────────────────────────────────────
+  app.get("/api/strategies/export/ctrader-all", async (req, res) => {
+    try {
+      const strategies = await storage.listStrategies();
+      if (strategies.length === 0) return res.status(404).json({ error: "No strategies saved" });
+
+      const sorted = [...strategies].sort((a, b) => b.stats.returnPct - a.stats.returnPct);
+      const files = sorted.map(s => ({
+        filename: s.name.replace(/[^a-zA-Z0-9_-]/g, "_") + ".algo.cs",
+        code: generateCTraderBot(s),
+        stats: `${s.stats.returnPct}% ret, ${s.stats.maxDrawdownPct}% DD, ${s.stats.totalTrades}t`,
+      }));
+
+      const combined = files.map(f =>
+        `// ═══════════════════════════════════════════════════════════\n// FILE: ${f.filename}\n// Stats: ${f.stats}\n// ═══════════════════════════════════════════════════════════\n\n${f.code}`
+      ).join("\n\n\n");
+
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="GoldRegimeLab_AllStrategies_cTrader.cs"`);
+      res.send(combined);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   // ─── Auto-Tune Endpoints ─────────────────────────────────────────
   app.post("/api/ai/auto-tune", async (req, res) => {
     try {
