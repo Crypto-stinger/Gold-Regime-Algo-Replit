@@ -199,12 +199,13 @@ export default function AdvisorPage() {
           queryClient.invalidateQueries({ queryKey: ["/api/backtests/leaderboard"] });
           queryClient.invalidateQueries({ queryKey: ["/api/strategies"] });
           if (prog.error) {
-            toast({ title: "Sweep failed", description: prog.error, variant: "destructive" });
+            toast({ title: "Hill-climb failed", description: prog.error, variant: "destructive" });
             setSweepStatus("");
           } else {
             const r = prog.result;
-            toast({ title: "Batch sweep complete!", description: `${r.totalTested} configs → ${r.validResults} valid, ${r.newSaved} new saved, ${r.strategiesCreated?.length || 0} strategies` });
-            setSweepStatus(`Done! ${r.validResults} valid results. Best: ${prog.bestReturnPct}%`);
+            const improved = r.improved ? `NEW BEST ${r.newBest}% (was ${r.previousBest}%)` : `No improvement over ${r.previousBest}%`;
+            toast({ title: r.improved ? "New record found!" : "Hill-climb complete", description: `${r.totalTested} mutations tested. ${improved}. ${r.newBestsFound || 0} improvements, ${r.strategiesCreated?.length || 0} strategies saved.` });
+            setSweepStatus(r.improved ? `NEW BEST: ${r.newBest}% ret (was ${r.previousBest}%)` : `Best stays at ${r.previousBest}%. ${r.nearBestResults || 0} near-best found.`);
           }
         } else {
           if (sweepPollRef.current) clearInterval(sweepPollRef.current);
@@ -787,7 +788,7 @@ export default function AdvisorPage() {
                         ) : batchSweepMutation.isPending ? (
                           <><Loader2 className="w-3 h-3 mr-1 animate-spin" />Starting...</>
                         ) : (
-                          <><Zap className="w-3 h-3 mr-1" />Batch Sweep (72 configs)</>
+                          <><Zap className="w-3 h-3 mr-1" />Hill-Climb (beat current best)</>
                         )}
                       </Button>
                       {sweepStatus && (

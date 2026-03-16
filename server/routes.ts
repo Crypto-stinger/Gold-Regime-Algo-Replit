@@ -657,53 +657,81 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         events: cached.events.map(e => ({ timestamp: e.timestamp })),
       };
 
-      const baseConfigs = [
-        { rewardRatio: 3.5, atrStopMultiplier: 3, riskPerTradePct: 1, leverage: 10 },
-        { rewardRatio: 3.5, atrStopMultiplier: 3, riskPerTradePct: 0.75, leverage: 10 },
-        { rewardRatio: 4, atrStopMultiplier: 2.75, riskPerTradePct: 0.75, leverage: 10 },
-        { rewardRatio: 3, atrStopMultiplier: 2.5, riskPerTradePct: 1, leverage: 10 },
-        { rewardRatio: 4, atrStopMultiplier: 3, riskPerTradePct: 0.5, leverage: 10 },
-        { rewardRatio: 3, atrStopMultiplier: 2, riskPerTradePct: 1, leverage: 10 },
-      ];
+      const existingResults = await storage.listBacktestResults();
+      const sorted = [...existingResults].sort((a, b) => b.stats.returnPct - a.stats.returnPct);
+      const currentBest = sorted[0]?.stats.returnPct || 0;
+      const seedConfigs = sorted.slice(0, 5).map(r => r.config);
 
-      const sessions = ["London+NewYork", "London", "Asian+London+NewYork"];
-      const execTFs = ["1h"];
-      const entryWindows = [0, 2];
-      const expansions = [1.05, 1.2];
+      if (seedConfigs.length === 0) {
+        return res.status(400).json({ error: "No existing backtests to improve upon. Run some backtests first." });
+      }
 
-      const defaults = {
-        strategyMode: "regime" as const, lotSize: 1, atrPeriod: 14, wickRatio: 0.6,
-        compressionThreshold: 0.018, rangeWidthBars: 10, midpointBandPct: 0.08,
-        retestBuffer: 10, startingBalance: 1500, maxDrawdownPct: 25, maxDailyLossPct: 2,
-        maxTradesPerDay: 5, maxConsecutiveLosses: 2, postLossCooldownBars: 4,
-        reduceSizeAfterLoss: true, reducedRiskPerTradePct: 0.5, newsBeforeMin: 30,
-        newsAfterMin: 30, gapFilterEnabled: true, gapThresholdAtr: 0.5, gapCooldownBars: 2,
-        trailingStopEnabled: false, trailingStopTriggerR: 1, sessionORBEnabled: true,
-        atrRiskScaleEnabled: true, atrRiskScaleThreshold: 1.15, atrRiskScaleFactor: 0.5,
-        secondTradeRiskFactor: 0.75,
+      const mutateParam = (val: number, range: [number, number], steps: number[]): number[] => {
+        return steps.map(s => Math.max(range[0], Math.min(range[1], Math.round((val + s) * 1000) / 1000)));
       };
 
       const allConfigs: any[] = [];
-      for (const base of baseConfigs) {
-        for (const sessionMode of sessions) {
-          for (const executionTimeframe of execTFs) {
-            for (const entryWindowBars of entryWindows) {
-              for (const expansionThreshold of expansions) {
-                allConfigs.push({ ...defaults, ...base, sessionMode, executionTimeframe, entryWindowBars, expansionThreshold });
-              }
+      const seen = new Set<string>();
+
+      for (const seed of seedConfigs) {
+        const mutations: Record<string, { range: [number, number]; steps: number[] }> = {
+          rewardRatio: { range: [2, 6], steps: [-0.5, -0.25, 0.25, 0.5, 1] },
+          atrStopMultiplier: { range: [1.5, 5], steps: [-0.5, -0.25, 0.25, 0.5] },
+          riskPerTradePct: { range: [0.25, 2], steps: [-0.25, 0.25, 0.5] },
+          compressionThreshold: { range: [0.01, 0.04], steps: [-0.004, -0.002, 0.002, 0.004] },
+          rangeWidthBars: { range: [4, 16], steps: [-2, -1, 1, 2] },
+          midpointBandPct: { range: [0.04, 0.15], steps: [-0.02, -0.01, 0.01, 0.02] },
+          retestBuffer: { range: [4, 20], steps: [-2, -1, 1, 2] },
+          expansionThreshold: { range: [1.0, 1.5], steps: [-0.05, -0.025, 0.025, 0.05, 0.1] },
+          wickRatio: { range: [0.3, 0.9], steps: [-0.1, -0.05, 0.05, 0.1] },
+          leverage: { range: [5, 20], steps: [5, 10] },
+          entryWindowBars: { range: [0, 6], steps: [-1, 1, 2] },
+          atrRiskScaleThreshold: { range: [0.8, 1.8], steps: [-0.15, -0.05, 0.05, 0.15] },
+          atrRiskScaleFactor: { range: [0.2, 0.8], steps: [-0.15, -0.05, 0.05, 0.15] },
+          secondTradeRiskFactor: { range: [0.25, 1], steps: [-0.25, 0.25] },
+        };
+
+        for (const [param, { range, steps }] of Object.entries(mutations)) {
+          const currentVal = (seed as any)[param];
+          if (currentVal === undefined) continue;
+          const variants = mutateParam(currentVal, range, steps);
+          for (const v of variants) {
+            if (v === currentVal) continue;
+            const cfg = { ...seed, [param]: v };
+            const key = `${cfg.rewardRatio}_${cfg.atrStopMultiplier}_${cfg.riskPerTradePct}_${cfg.compressionThreshold}_${cfg.rangeWidthBars}_${cfg.midpointBandPct}_${cfg.retestBuffer}_${cfg.expansionThreshold}_${cfg.wickRatio}_${cfg.leverage}_${cfg.entryWindowBars}_${cfg.sessionMode}_${cfg.atrRiskScaleThreshold}_${cfg.atrRiskScaleFactor}_${cfg.secondTradeRiskFactor}`;
+            if (!seen.has(key)) {
+              seen.add(key);
+              allConfigs.push(cfg);
             }
           }
         }
+
+        for (const session of ["London+NewYork", "London", "Asian+London+NewYork"]) {
+          if (session !== seed.sessionMode) {
+            const cfg = { ...seed, sessionMode: session };
+            const key = `session_${session}_${JSON.stringify(seed).slice(0, 50)}`;
+            if (!seen.has(key)) { seen.add(key); allConfigs.push(cfg); }
+          }
+        }
+
+        const combo1 = { ...seed, rewardRatio: (seed.rewardRatio || 3.5) + 0.5, riskPerTradePct: Math.min(2, (seed.riskPerTradePct || 1) + 0.25) };
+        const combo2 = { ...seed, atrStopMultiplier: Math.max(1.5, (seed.atrStopMultiplier || 3) - 0.5), rewardRatio: (seed.rewardRatio || 3.5) + 0.5 };
+        const combo3 = { ...seed, compressionThreshold: (seed.compressionThreshold || 0.02) + 0.003, rangeWidthBars: Math.max(4, (seed.rangeWidthBars || 8) - 1) };
+        const combo4 = { ...seed, leverage: Math.min(20, (seed.leverage || 10) + 5), riskPerTradePct: (seed.riskPerTradePct || 1) };
+        [combo1, combo2, combo3, combo4].forEach(c => {
+          const key = `combo_${JSON.stringify(c).slice(0, 80)}`;
+          if (!seen.has(key)) { seen.add(key); allConfigs.push(c); }
+        });
       }
 
-      sweepProgress = { running: true, current: 0, total: allConfigs.length, validResults: 0, newSaved: 0, bestReturnPct: 0, done: false };
-      res.json({ started: true, total: allConfigs.length });
+      const totalConfigs = allConfigs.length;
+      sweepProgress = { running: true, current: 0, total: totalConfigs, validResults: 0, newSaved: 0, bestReturnPct: currentBest, done: false };
+      res.json({ started: true, total: totalConfigs, currentBest });
 
       (async () => {
         try {
-          console.log(`[Batch Sweep] Starting ${allConfigs.length} backtests...`);
-          const existingResults = await storage.listBacktestResults();
-          const results: any[] = [];
+          console.log(`[Hill-Climb Sweep] Seeded from top ${seedConfigs.length} configs (current best: ${currentBest}%). Testing ${totalConfigs} mutations...`);
+          const improvements: any[] = [];
           let errors = 0;
 
           for (let i = 0; i < allConfigs.length; i++) {
@@ -718,52 +746,60 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
                 e.stats.totalTrades === result.stats.totalTrades &&
                 e.stats.netPnl === result.stats.netPnl
               );
-              if (!isDup) {
-                await storage.saveBacktestResult(result);
-                existingResults.push(result);
-                sweepProgress!.newSaved++;
+
+              if (result.stats.returnPct > currentBest * 0.9) {
+                if (!isDup) {
+                  await storage.saveBacktestResult(result);
+                  existingResults.push(result);
+                  sweepProgress!.newSaved++;
+                }
+
+                const rdd = result.stats.maxDrawdownPct > 0 ? result.stats.returnPct / result.stats.maxDrawdownPct : 0;
+                improvements.push({
+                  config: allConfigs[i],
+                  returnPct: result.stats.returnPct,
+                  maxDrawdownPct: result.stats.maxDrawdownPct,
+                  returnDD: Math.round(rdd * 100) / 100,
+                  totalTrades: result.stats.totalTrades,
+                  winRate: result.stats.winRate,
+                  profitFactor: result.stats.profitFactor,
+                  isNewBest: result.stats.returnPct > currentBest,
+                });
               }
 
-              const rdd = result.stats.maxDrawdownPct > 0 ? result.stats.returnPct / result.stats.maxDrawdownPct : 0;
-              results.push({
-                config: allConfigs[i],
-                returnPct: result.stats.returnPct,
-                maxDrawdownPct: result.stats.maxDrawdownPct,
-                returnDD: Math.round(rdd * 100) / 100,
-                totalTrades: result.stats.totalTrades,
-                winRate: result.stats.winRate,
-                profitFactor: result.stats.profitFactor,
-              });
-              sweepProgress!.validResults = results.length;
+              sweepProgress!.validResults = improvements.length;
               if (result.stats.returnPct > sweepProgress!.bestReturnPct) {
                 sweepProgress!.bestReturnPct = result.stats.returnPct;
+                console.log(`[Hill-Climb] NEW BEST: ${result.stats.returnPct}% ret / ${result.stats.maxDrawdownPct}% DD (beat ${currentBest}%)`);
               }
             } catch (e: any) {
               errors++;
-              if (errors <= 3) console.warn(`[Batch Sweep] Config ${i} error: ${e.message}`);
+              if (errors <= 3) console.warn(`[Hill-Climb] Config ${i} error: ${e.message}`);
             }
 
             if (i % 5 === 0) {
-              console.log(`[Batch Sweep] Progress: ${i + 1}/${allConfigs.length} (${results.length} valid, best: ${sweepProgress!.bestReturnPct}%)`);
               await new Promise(r => setTimeout(r, 10));
+            }
+            if (i % 20 === 0) {
+              console.log(`[Hill-Climb] Progress: ${i + 1}/${totalConfigs} | ${improvements.length} near-best | Best: ${sweepProgress!.bestReturnPct}%`);
             }
           }
 
-          results.sort((a, b) => b.returnPct - a.returnPct);
-          const top10 = results.slice(0, 10);
+          improvements.sort((a, b) => b.returnPct - a.returnPct);
+          const top10 = improvements.slice(0, 10);
+          const newBests = improvements.filter(r => r.isNewBest);
 
           const strategies = await storage.listStrategies();
           const savedStrategies: string[] = [];
-          for (const r of top10.slice(0, 5)) {
-            if (r.returnPct < 50) continue;
+          for (const r of newBests.slice(0, 3)) {
             const alreadySaved = strategies.some(s =>
               s.stats.returnPct === r.returnPct && s.stats.maxDrawdownPct === r.maxDrawdownPct
             );
             if (alreadySaved) continue;
-            const id = `sweep-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+            const id = `climb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
             await storage.saveStrategy({
               id,
-              name: `Sweep ${r.returnPct}% ret / ${r.maxDrawdownPct}% DD (${r.config.sessionMode} ${r.config.executionTimeframe})`,
+              name: `Hill-Climb ${r.returnPct}% ret / ${r.maxDrawdownPct}% DD (${r.config.sessionMode})`,
               category: r.returnDD >= 8 ? "HIGH" : r.returnDD >= 4 ? "MED" : "LOW",
               config: r.config,
               stats: {
@@ -775,7 +811,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
                 rangePnl: 0, trendPnl: 0, rangeWinRate: 0, trendWinRate: 0,
                 finalBalance: 0, avgHoldingBars: 0, consecutiveWins: 0, consecutiveLosses: 0,
               },
-              notes: `Batch sweep — ${allConfigs.length} configs tested`,
+              notes: `Hill-climb from ${currentBest}% best — only saved because it beat it`,
               createdAt: new Date().toISOString(),
             });
             savedStrategies.push(id);
@@ -783,17 +819,27 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
           sweepProgress!.running = false;
           sweepProgress!.done = true;
-          sweepProgress!.result = { totalTested: allConfigs.length, validResults: results.length, newSaved: sweepProgress!.newSaved, strategiesCreated: savedStrategies, top10 };
-          console.log(`[Batch Sweep] Done: ${results.length} valid, ${sweepProgress!.newSaved} saved, ${savedStrategies.length} strategies`);
+          sweepProgress!.result = {
+            totalTested: totalConfigs,
+            previousBest: currentBest,
+            newBest: sweepProgress!.bestReturnPct,
+            improved: sweepProgress!.bestReturnPct > currentBest,
+            newBestsFound: newBests.length,
+            nearBestResults: improvements.length,
+            newSaved: sweepProgress!.newSaved,
+            strategiesCreated: savedStrategies,
+            top10,
+          };
+          console.log(`[Hill-Climb] Done: ${totalConfigs} tested | Previous best: ${currentBest}% | New best: ${sweepProgress!.bestReturnPct}% | ${newBests.length} improvements found | ${savedStrategies.length} strategies saved`);
         } catch (err: any) {
-          console.error("[Batch Sweep] Error:", err);
+          console.error("[Hill-Climb] Error:", err);
           sweepProgress!.running = false;
           sweepProgress!.done = true;
           sweepProgress!.error = err.message;
         }
       })();
     } catch (err: any) {
-      console.error("[Batch Sweep] Error:", err);
+      console.error("[Hill-Climb] Error:", err);
       res.status(500).json({ error: err.message });
     }
   });
