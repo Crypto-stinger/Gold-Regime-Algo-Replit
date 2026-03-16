@@ -796,7 +796,7 @@ export default function AdvisorPage() {
                                 const url = URL.createObjectURL(blob);
                                 const a = document.createElement("a");
                                 a.href = url;
-                                a.download = `GoldRegime_${entry.stats.returnPct}pct_${entry.stats.maxDrawdownPct}DD.algo.cs`;
+                                a.download = `GoldRegime_${entry.stats.returnPct}pct_${entry.stats.maxDrawdownPct}DD.cs`;
                                 a.click();
                                 URL.revokeObjectURL(url);
                               } catch {

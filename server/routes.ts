@@ -578,7 +578,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const strategy = strategies.find(s => s.id === req.params.id);
       if (!strategy) return res.status(404).json({ error: "Strategy not found" });
       const code = generateCTraderBot(strategy);
-      const filename = strategy.name.replace(/[^a-zA-Z0-9_-]/g, "_") + ".algo.cs";
+      const filename = strategy.name.replace(/[^a-zA-Z0-9_-]/g, "_") + ".cs";
       res.setHeader("Content-Type", "text/plain; charset=utf-8");
       res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
       res.send(code);
@@ -887,7 +887,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       } as any;
       const code = generateCTraderBot(fakeStrategy);
       res.setHeader("Content-Type", "text/plain; charset=utf-8");
-      res.setHeader("Content-Disposition", `attachment; filename="GoldRegime.algo.cs"`);
+      res.setHeader("Content-Disposition", `attachment; filename="GoldRegime.cs"`);
       res.send(code);
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -902,7 +902,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
       const sorted = [...strategies].sort((a, b) => b.stats.returnPct - a.stats.returnPct);
       const files = sorted.map(s => ({
-        filename: s.name.replace(/[^a-zA-Z0-9_-]/g, "_") + ".algo.cs",
+        filename: s.name.replace(/[^a-zA-Z0-9_-]/g, "_") + ".cs",
         code: generateCTraderBot(s),
         stats: `${s.stats.returnPct}% ret, ${s.stats.maxDrawdownPct}% DD, ${s.stats.totalTrades}t`,
       }));

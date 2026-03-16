@@ -35,7 +35,7 @@ export default function StrategyPage() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `GoldRegime_Champion_${champion.stats.returnPct}pct.algo.cs`;
+      a.download = `GoldRegime_Recommended_${champion.stats.returnPct}pct.cs`;
       a.click();
       URL.revokeObjectURL(url);
     } catch {
@@ -110,7 +110,7 @@ export default function StrategyPage() {
                 data-testid="button-download-champion"
               >
                 <Download className="w-3.5 h-3.5 mr-1.5" />
-                Download Champion .algo.cs for cTrader
+                Download .cs for cTrader
               </Button>
             </CardContent>
           </Card>
