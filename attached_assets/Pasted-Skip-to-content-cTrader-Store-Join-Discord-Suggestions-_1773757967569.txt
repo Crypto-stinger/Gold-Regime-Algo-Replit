@@ -1,0 +1,77 @@
+Skip to content
+cTrader Store Join Discord Suggestions
+Open API
+Getting started
+
+🇬🇧
+ 
+logoOpen API
+Documentation
+Documentation
+Use cases
+Create your application
+Protobuf and JSON
+Essential tutorials
+Error handling
+Protobuf references
+SDKs
+Terms of use
+Privacy Policy
+Support
+FAQ
+Getting started¶
+cTrader Open API is a service you can use to develop custom applications connected to the cTrader backend. This documentation provides everything you need to know including information about SDKs, structured tutorials, code snippets and more.
+
+What is Open API?¶
+cTrader Open API is a service that allows anyone with a cTrader ID (cTID) to create an application sending and receiving information to and from the cTrader backend. You can use this API to develop trading-oriented apps or services or integrate the cTrader backend with any existing solutions you may have.
+
+Using this API involves sending and receiving messages to and from the cTrader backend. This is done by sending and receiving either JSON objects or Google Protocol Buffers (Protobufs). Both of these means of data serialisation and deserialisation are language-neutral, meaning that you can use any programming language you want to interact with the API.
+
+Message names
+
+When this documentation references specific messages (for example, ProtoOAApplicationAuthReq), it uses the Protobuf notation with ProtoOA... at the start of a message name.
+
+cTrader Open API is available for anyone registered with a cTrader-affiliated broker.
+
+Use cases
+
+Here are just some of the possible applications you may create when interacting with cTrader Open API:
+
+A custom trading application that funnels new users to create new accounts with a certain broker.
+A Telegram bot that automatically informs your followers of any new trades you may have placed.
+An app for wearables that displays the current P&L of the five most recent positions opened by the user.
+A mobile app that gives a market overview by using a generative AI service.
+As you can see, cTrader Open API is perfect for professional traders who want to engage socially and interact with their followers.
+
+Essential functionality¶
+Here is a non-exhaustive list of what cTrader Open API allows your code to do:
+
+Access real-time market data.
+Perform all possible types of trading operations permitted in official cTrader applications.
+Retrieve and process information about past, current and pending operations (including deals, orders and positions).
+As shown in our Terms of use, the API can be accessed by anyone with a cTID, and, by default, it is supported by all trading accounts of any cTrader-affiliated brokers.
+
+Rate limiting
+
+Note that some limits exist on how frequently you can perform certain requests to the cTrader backend.
+
+You can perform a maximum of 50 requests per second per connection for any non-historical data requests.
+You can perform a maximum of 5 requests per second per connection for any historical data requests.
+Demo and live trading¶
+You can use cTrader Open API to trade on behalf of both demo and live accounts.
+
+We recommend using demo accounts for development and testing, and then switching to live after making sure that your integration with cTrader Open API works as intended. However, there are no hard restrictions, and you may freely choose to start development and testing under a live account.
+
+SDKs¶
+When integrating with the Open API, you can use either JSON or Protobufs for data serialisation and deserialisation.
+
+You can use any language to implement cTrader Open API. However, if you intend to use Protobufs, we highly recommend using a language that has official SDK support from Spotware. To date, these languages are as follows.
+
+C#
+Python
+Every official SDK listed above contains helper methods and classes that make the implementation of cTrader Open API as smooth as possible.
+
+If you intend to use JSON, there is no need to use our SDKs as handling serialisation and deserialisation in this case is relatively simple.
+
+ Back to top
+Copyright © 2026 Spotware Systems Ltd. cTrader®, Traders First®, Open Trading Platform®. All rights reserved.
