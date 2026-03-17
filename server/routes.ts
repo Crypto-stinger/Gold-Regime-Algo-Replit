@@ -579,9 +579,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       if (!strategy) return res.status(404).json({ error: "Strategy not found" });
       const code = generateCTraderBot(strategy);
       const filename = strategy.name.replace(/[^a-zA-Z0-9_-]/g, "_") + ".cs";
-      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.setHeader("Content-Type", "application/octet-stream");
       res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
-      res.send(code);
+      res.send(Buffer.from(code, "utf-8"));
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -886,9 +886,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         createdAt: new Date().toISOString(),
       } as any;
       const code = generateCTraderBot(fakeStrategy);
-      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.setHeader("Content-Type", "application/octet-stream");
       res.setHeader("Content-Disposition", `attachment; filename="GoldRegime.cs"`);
-      res.send(code);
+      res.send(Buffer.from(code, "utf-8"));
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -911,9 +911,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         `// ═══════════════════════════════════════════════════════════\n// FILE: ${f.filename}\n// Stats: ${f.stats}\n// ═══════════════════════════════════════════════════════════\n\n${f.code}`
       ).join("\n\n\n");
 
-      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.setHeader("Content-Type", "application/octet-stream");
       res.setHeader("Content-Disposition", `attachment; filename="GoldRegimeLab_AllStrategies_cTrader.cs"`);
-      res.send(combined);
+      res.send(Buffer.from(combined, "utf-8"));
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
