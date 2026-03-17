@@ -10,6 +10,7 @@ import { runAutoTune, getAutoTuneProgress } from "./auto-tuner";
 import { generateCTraderBot, generateStrategyJSON } from "./ctrader-export";
 import { generateStrategyPDF } from "./pdf-export";
 import { validateStrategy, getRiskRating } from "./risk-validator";
+import { compileCTraderBot, isCompilerAvailable } from "./ctrader-compiler";
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
 
@@ -578,9 +579,22 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const strategy = strategies.find(s => s.id === req.params.id);
       if (!strategy) return res.status(404).json({ error: "Strategy not found" });
       const code = generateCTraderBot(strategy);
-      const filename = strategy.name.replace(/[^a-zA-Z0-9_-]/g, "_") + ".cs";
+      const safeName = strategy.name.replace(/[^a-zA-Z0-9_-]/g, "_");
+
+      if (isCompilerAvailable()) {
+        try {
+          const algoBuffer = compileCTraderBot(code, safeName);
+          res.setHeader("Content-Type", "application/octet-stream");
+          res.setHeader("Content-Disposition", `attachment; filename="${safeName}.algo"`);
+          res.send(algoBuffer);
+          return;
+        } catch (compileErr: any) {
+          console.error("[ctrader-compile] Compilation failed, falling back to .cs:", compileErr.message);
+        }
+      }
+
       res.setHeader("Content-Type", "application/octet-stream");
-      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+      res.setHeader("Content-Disposition", `attachment; filename="${safeName}.cs"`);
       res.send(Buffer.from(code, "utf-8"));
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -886,6 +900,20 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         createdAt: new Date().toISOString(),
       } as any;
       const code = generateCTraderBot(fakeStrategy);
+
+      const format = req.query.format || "algo";
+      if (format === "algo" && isCompilerAvailable()) {
+        try {
+          const algoBuffer = compileCTraderBot(code, `GoldRegime_${retPct}pct`);
+          res.setHeader("Content-Type", "application/octet-stream");
+          res.setHeader("Content-Disposition", `attachment; filename="GoldRegime_${retPct}pct.algo"`);
+          res.send(algoBuffer);
+          return;
+        } catch (compileErr: any) {
+          console.error("[ctrader-compile] Compilation failed, falling back to .cs:", compileErr.message);
+        }
+      }
+
       res.setHeader("Content-Type", "application/octet-stream");
       res.setHeader("Content-Disposition", `attachment; filename="GoldRegime.cs"`);
       res.send(Buffer.from(code, "utf-8"));

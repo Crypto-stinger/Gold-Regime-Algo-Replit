@@ -1,0 +1,12 @@
+/home/runner/workspace/ctrader-compiler/CTraderBot/obj/Release/net6.0/CTraderBot.csproj.AssemblyReference.cache
+/home/runner/workspace/ctrader-compiler/CTraderBot/obj/Release/net6.0/CTraderBot.GeneratedMSBuildEditorConfig.editorconfig
+/home/runner/workspace/ctrader-compiler/CTraderBot/obj/Release/net6.0/CTraderBot.AssemblyInfoInputs.cache
+/home/runner/workspace/ctrader-compiler/CTraderBot/obj/Release/net6.0/CTraderBot.AssemblyInfo.cs
+/home/runner/workspace/ctrader-compiler/CTraderBot/obj/Release/net6.0/CTraderBot.csproj.CoreCompileInputs.cache
+/home/runner/workspace/ctrader-compiler/CTraderBot/bin/Release/net6.0/GoldRegime_13042_85pct.deps.json
+/home/runner/workspace/ctrader-compiler/CTraderBot/bin/Release/net6.0/GoldRegime_13042_85pct.dll
+/home/runner/workspace/ctrader-compiler/CTraderBot/bin/Release/net6.0/GoldRegime_13042_85pct.pdb
+/home/runner/workspace/ctrader-compiler/CTraderBot/obj/Release/net6.0/GoldRegime_13042_85pct.dll
+/home/runner/workspace/ctrader-compiler/CTraderBot/obj/Release/net6.0/refint/GoldRegime_13042_85pct.dll
+/home/runner/workspace/ctrader-compiler/CTraderBot/obj/Release/net6.0/GoldRegime_13042_85pct.pdb
+/home/runner/workspace/ctrader-compiler/CTraderBot/obj/Release/net6.0/ref/GoldRegime_13042_85pct.dll
