@@ -901,7 +901,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       } as any;
       const code = generateCTraderBot(fakeStrategy);
 
-      const format = req.query.format || "algo";
+      const format = req.query.format || req.body.format || "algo";
+      if (format === "source") {
+        res.setHeader("Content-Type", "text/plain; charset=utf-8");
+        res.send(code);
+        return;
+      }
       if (format === "algo" && isCompilerAvailable()) {
         try {
           const algoBuffer = compileCTraderBot(code, `GoldRegime_${retPct}pct`);
@@ -917,6 +922,76 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       res.setHeader("Content-Type", "application/octet-stream");
       res.setHeader("Content-Disposition", `attachment; filename="GoldRegime.cs"`);
       res.send(Buffer.from(code, "utf-8"));
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/strategies/export/recommended.algo", async (_req, res) => {
+    try {
+      const backtests = await storage.listBacktests();
+      if (!backtests.length) return res.status(404).json({ error: "No backtests found" });
+      const qualifying = backtests.filter((b: any) => {
+        const s = b.stats;
+        return s && s.returnPct >= 100 && s.maxDrawdownPct <= 25 && s.totalTrades >= 10;
+      });
+      if (!qualifying.length) return res.status(404).json({ error: "No qualifying strategies" });
+      const sorted = [...qualifying].sort((a: any, b: any) => a.stats.maxDrawdownPct - b.stats.maxDrawdownPct);
+      const best = sorted[0] as any;
+      const retPct = best.stats.returnPct;
+      const ddPct = best.stats.maxDrawdownPct;
+      const wins = best.stats.wins || Math.round((best.stats.totalTrades || 0) * (best.stats.winRate || 0) / 100);
+      const losses = (best.stats.totalTrades || 0) - wins;
+      const fakeStrategy = {
+        id: "recommended",
+        name: `GoldRegime ${retPct}% ret / ${ddPct}% DD`,
+        category: retPct >= 500 ? "HIGH" : retPct >= 100 ? "MODERATE" : "LOW",
+        config: best.config,
+        stats: { ...best.stats, wins, losses },
+        createdAt: new Date().toISOString(),
+      } as any;
+      const code = generateCTraderBot(fakeStrategy);
+
+      if (isCompilerAvailable()) {
+        try {
+          const algoBuffer = compileCTraderBot(code, `GoldRegime_${retPct}pct`);
+          res.setHeader("Content-Type", "application/octet-stream");
+          res.setHeader("Content-Disposition", `attachment; filename="GoldRegime_${retPct}pct.algo"`);
+          return res.send(algoBuffer);
+        } catch (e: any) {
+          console.error("[recommended.algo] compile failed:", e.message);
+        }
+      }
+      res.setHeader("Content-Type", "application/octet-stream");
+      res.setHeader("Content-Disposition", `attachment; filename="GoldRegime_${retPct}pct.cs"`);
+      res.send(Buffer.from(code, "utf-8"));
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/strategies/export/recommended-source", async (_req, res) => {
+    try {
+      const backtests = await storage.listBacktests();
+      if (!backtests.length) return res.status(404).json({ error: "No backtests found" });
+      const qualifying = backtests.filter((b: any) => {
+        const s = b.stats;
+        return s && s.returnPct >= 100 && s.maxDrawdownPct <= 25 && s.totalTrades >= 10;
+      });
+      if (!qualifying.length) return res.status(404).json({ error: "No qualifying strategies" });
+      const sorted = [...qualifying].sort((a: any, b: any) => a.stats.maxDrawdownPct - b.stats.maxDrawdownPct);
+      const best = sorted[0] as any;
+      const fakeStrategy = {
+        id: "recommended",
+        name: `GoldRegime ${best.stats.returnPct}% ret / ${best.stats.maxDrawdownPct}% DD`,
+        category: "HIGH",
+        config: best.config,
+        stats: best.stats,
+        createdAt: new Date().toISOString(),
+      } as any;
+      const code = generateCTraderBot(fakeStrategy);
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.send(code);
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }

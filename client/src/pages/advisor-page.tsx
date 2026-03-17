@@ -13,7 +13,7 @@ import {
   MessageSquare, Send, Loader2, RefreshCw, ChevronRight,
   Database, Download, CheckCircle2, XCircle, Trash2, User,
   Play, ArrowRight, Bookmark, ChevronDown, ChevronUp, X,
-  Trophy, Crown, Medal, Zap, Shield,
+  Trophy, Crown, Medal, Zap, Shield, Copy,
 } from "lucide-react";
 import type { BacktestResult, SavedStrategy } from "@shared/schema";
 
@@ -806,6 +806,24 @@ export default function AdvisorPage() {
                             data-testid={`button-export-leaderboard-${i}`}
                           >
                             <Download className="w-3 h-3" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-6 text-[10px] px-2 border-emerald-500/20 text-emerald-700 dark:text-emerald-400"
+                            onClick={async () => {
+                              try {
+                                const res = await apiRequest("POST", "/api/strategies/export/ctrader-from-config", { config: entry.config, stats: entry.stats, format: "source" });
+                                const code = await res.text();
+                                await navigator.clipboard.writeText(code);
+                                toast({ title: "Source code copied!" });
+                              } catch {
+                                toast({ title: "Copy failed", variant: "destructive" });
+                              }
+                            }}
+                            data-testid={`button-copy-leaderboard-${i}`}
+                          >
+                            <Copy className="w-3 h-3" />
                           </Button>
                         </div>
                       </div>

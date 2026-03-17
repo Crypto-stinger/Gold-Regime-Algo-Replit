@@ -7,8 +7,9 @@ import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import {
   TrendingUp, Activity, Target, BarChart3, Clock, ArrowUpRight, ArrowDownRight,
-  Minus, Shield, Ban, Download, Zap, Gauge,
+  Minus, Shield, Ban, Download, Zap, Gauge, Copy, ExternalLink, Smartphone,
 } from "lucide-react";
+import { useState } from "react";
 import type { BacktestResult } from "@shared/schema";
 
 type LeaderboardEntry = BacktestResult & { returnDD: number };
@@ -103,15 +104,46 @@ export default function StrategyPage() {
                 ))}
               </div>
 
-              <Button
-                size="sm"
-                className="w-full h-8 text-xs bg-amber-600 hover:bg-amber-700 text-white"
-                onClick={handleDownload}
-                data-testid="button-download-champion"
-              >
-                <Download className="w-3.5 h-3.5 mr-1.5" />
-                Download .algo for cTrader
-              </Button>
+              <div className="space-y-2">
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    className="flex-1 h-8 text-xs bg-amber-600 hover:bg-amber-700 text-white"
+                    onClick={handleDownload}
+                    data-testid="button-download-champion"
+                  >
+                    <Download className="w-3.5 h-3.5 mr-1.5" />
+                    Download .algo
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="flex-1 h-8 text-xs border-emerald-500/30 text-emerald-700 dark:text-emerald-400"
+                    onClick={async () => {
+                      try {
+                        const res = await fetch("/api/strategies/export/recommended-source");
+                        const code = await res.text();
+                        await navigator.clipboard.writeText(code);
+                        toast({ title: "Source code copied to clipboard!" });
+                      } catch {
+                        toast({ title: "Copy failed", variant: "destructive" });
+                      }
+                    }}
+                    data-testid="button-copy-source"
+                  >
+                    <Copy className="w-3.5 h-3.5 mr-1.5" />
+                    Copy Source Code
+                  </Button>
+                </div>
+                <a
+                  href="/api/strategies/export/recommended.algo"
+                  className="flex items-center justify-center gap-1.5 w-full h-7 text-[11px] text-muted-foreground hover:text-foreground border border-dashed border-muted-foreground/30 rounded-md transition-colors"
+                  data-testid="link-direct-download"
+                >
+                  <Smartphone className="w-3 h-3" />
+                  Direct link (tap on phone, then open in cTrader)
+                </a>
+              </div>
             </CardContent>
           </Card>
         ) : null}
