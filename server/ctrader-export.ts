@@ -214,7 +214,7 @@ namespace cAlgo.Robots
             // _newsEvents.Add(new DateTime(2024, 1, 5, 13, 30, 0)); // NFP example
 
             Print("${className} started — ${strategy.category} risk category");
-            Print("Config: RR=${c.rewardRatio} ATR=${c.atrStopMultiplier} Risk=${c.riskPerTradePct}% Lev=${c.leverage}x");
+            Print("Config: RR=" + RewardRatio + " ATR=" + AtrStopMultiplier + " Risk=" + RiskPerTradePct + "% Lev=" + Leverage + "x");
         }
 
         protected override void OnBar()
@@ -228,19 +228,29 @@ namespace cAlgo.Robots
                 _dailyTradeCount = 0;
                 _dailyLoss = 0;
                 _lastTradeDay = currentTime;
+                Print($"[{currentTime:yyyy-MM-dd HH:mm}] New day — counters reset. H4 bars: {_h4Bars.Count}, H1 bars: {Bars.Count}");
             }
 
             // ── Session filter ──
             if (!InSession(hour))
+            {
+                Print($"[{currentTime:yyyy-MM-dd HH:mm}] Outside session window (hour={hour})");
                 return;
+            }
 
             // ── Entry window filter ──
             if (!InEntryWindow(hour))
+            {
+                Print($"[{currentTime:yyyy-MM-dd HH:mm}] Outside entry window (hour={hour}, window={EntryWindowBars} bars)");
                 return;
+            }
 
             // ── News blackout filter ──
             if (IsNewsBlackout(currentTime))
+            {
+                Print($"[{currentTime:yyyy-MM-dd HH:mm}] In news blackout");
                 return;
+            }
 
             // ── Gap filter ──
             if (GapFilterEnabled && Bars.ClosePrices.Count >= 2)
@@ -248,12 +258,16 @@ namespace cAlgo.Robots
                 var gap = Math.Abs(Bars.OpenPrices.LastValue - Bars.ClosePrices.Last(1));
                 var atr = _atrH1.Result.LastValue;
                 if (atr > 0 && gap >= atr * GapThresholdAtr)
+                {
+                    Print($"[{currentTime:yyyy-MM-dd HH:mm}] Gap detected: {gap} >= {atr * GapThresholdAtr}");
                     _gapCooldownRemaining = GapCooldownBars;
+                }
             }
 
             if (_gapCooldownRemaining > 0)
             {
                 _gapCooldownRemaining--;
+                Print($"[{currentTime:yyyy-MM-dd HH:mm}] Gap cooldown remaining: {_gapCooldownRemaining}");
                 return;
             }
 
@@ -265,42 +279,65 @@ namespace cAlgo.Robots
                     _orbBullish = Bars.ClosePrices.LastValue > Bars.OpenPrices.LastValue;
                     _orbDay = currentTime.Date;
                     _orbValid = true;
+                    Print($"[{currentTime:yyyy-MM-dd HH:mm}] SESSION OPEN CANDLE detected! ORB={(_orbBullish ? "BULLISH" : "BEARISH")}");
                 }
                 if (_orbDay != currentTime.Date)
+                {
                     _orbValid = false;
+                    Print($"[{currentTime:yyyy-MM-dd HH:mm}] ORB day mismatch — ORB invalidated");
+                }
                 if (!_orbValid)
+                {
+                    Print($"[{currentTime:yyyy-MM-dd HH:mm}] ORB not valid");
                     return;
+                }
             }
 
             // ── Skip if already have max positions ──
             if (_dailyTradeCount >= MaxTradesPerDay)
+            {
+                Print($"[{currentTime:yyyy-MM-dd HH:mm}] Daily trade limit reached ({_dailyTradeCount}/{MaxTradesPerDay})");
                 return;
+            }
 
             // ── Skip if already in a position ──
             var myPositions = Positions.FindAll(_botLabel, SymbolName);
             if (myPositions.Length > 0)
+            {
+                Print($"[{currentTime:yyyy-MM-dd HH:mm}] Already in position");
                 return;
+            }
 
             // ── Cooldown after consecutive losses ──
             if (_cooldownBarsRemaining > 0)
             {
                 _cooldownBarsRemaining--;
+                Print($"[{currentTime:yyyy-MM-dd HH:mm}] Post-loss cooldown: {_cooldownBarsRemaining} bars remaining");
                 return;
             }
 
             // ── Drawdown circuit breaker ──
             var currentDD = _peak > 0 ? ((_peak - Account.Balance) / _peak) * 100 : 0;
             if (currentDD >= MaxDrawdownPct)
+            {
+                Print($"[{currentTime:yyyy-MM-dd HH:mm}] MAX DRAWDOWN BREAKER: {currentDD:F2}% >= {MaxDrawdownPct}%");
                 return;
+            }
 
             // ── Daily loss limit (based on StartingBalance to match backtest) ──
             var dailyLossCap = StartingBalance * (MaxDailyLossPct / 100);
             if (_dailyLoss >= dailyLossCap)
+            {
+                Print($"[{currentTime:yyyy-MM-dd HH:mm}] DAILY LOSS LIMIT HIT: {_dailyLoss:F2} >= {dailyLossCap:F2}");
                 return;
+            }
 
             // ── Compute H4 range ──
             if (_h4Bars.Count < RangeWidthBars + 2)
+            {
+                Print($"[{currentTime:yyyy-MM-dd HH:mm}] Not enough H4 bars: {_h4Bars.Count} < {RangeWidthBars + 2}");
                 return;
+            }
 
             var rangeOffset = 2;
             var rangeEnd = Math.Max(0, _h4Bars.Count - rangeOffset);
