@@ -929,7 +929,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   app.get("/api/strategies/export/recommended.algo", async (_req, res) => {
     try {
-      const backtests = await storage.listBacktests();
+      const backtests = await storage.listBacktestResults();
       if (!backtests.length) return res.status(404).json({ error: "No backtests found" });
       const qualifying = backtests.filter((b: any) => {
         const s = b.stats;
@@ -972,7 +972,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   app.get("/api/strategies/export/recommended-source", async (_req, res) => {
     try {
-      const backtests = await storage.listBacktests();
+      const backtests = await storage.listBacktestResults();
       if (!backtests.length) return res.status(404).json({ error: "No backtests found" });
       const qualifying = backtests.filter((b: any) => {
         const s = b.stats;
