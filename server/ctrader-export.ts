@@ -1,7 +1,225 @@
 import type { BacktestConfig, BacktestStats, SavedStrategy } from "../shared/schema";
 import { validateStrategy, getRiskRating } from "./risk-validator";
 
-export function generateCTraderBot(strategy: SavedStrategy): string {
+function generateParamSection(c: BacktestConfig, locked: boolean): string {
+  if (!locked) {
+    return `// ── Core Parameters ──────────────────────────────────────────
+        [Parameter("Starting Balance", Group = "Account", DefaultValue = ${c.startingBalance})]
+        public double StartingBalance { get; set; }
+
+        [Parameter("Lot Size (fallback)", Group = "Account", DefaultValue = ${c.lotSize}, MinValue = 0.01, MaxValue = 100)]
+        public double LotSize { get; set; }
+
+        [Parameter("ATR Period", Group = "Indicators", DefaultValue = ${c.atrPeriod}, MinValue = 5, MaxValue = 50)]
+        public int AtrPeriod { get; set; }
+
+        [Parameter("ATR Stop Multiplier", Group = "Entry", DefaultValue = ${c.atrStopMultiplier}, MinValue = 0.5, MaxValue = 5.0, Step = 0.1)]
+        public double AtrStopMultiplier { get; set; }
+
+        [Parameter("Reward:Risk Ratio", Group = "Entry", DefaultValue = ${c.rewardRatio}, MinValue = 1.0, MaxValue = 20.0, Step = 0.1)]
+        public double RewardRatio { get; set; }
+
+        // ── Regime Detection ─────────────────────────────────────────
+        [Parameter("Compression Threshold", Group = "Regime", DefaultValue = ${c.compressionThreshold}, MinValue = 0.001, MaxValue = 0.1, Step = 0.001)]
+        public double CompressionThreshold { get; set; }
+
+        [Parameter("Expansion Threshold", Group = "Regime", DefaultValue = ${c.expansionThreshold}, MinValue = 1.01, MaxValue = 3.0, Step = 0.01)]
+        public double ExpansionThreshold { get; set; }
+
+        [Parameter("Range Width Bars (H4)", Group = "Regime", DefaultValue = ${c.rangeWidthBars}, MinValue = 5, MaxValue = 50)]
+        public int RangeWidthBars { get; set; }
+
+        [Parameter("Midpoint Band %", Group = "Regime", DefaultValue = ${c.midpointBandPct}, MinValue = 0.01, MaxValue = 0.5, Step = 0.01)]
+        public double MidpointBandPct { get; set; }
+
+        // ── Entry Filters ────────────────────────────────────────────
+        [Parameter("Retest Buffer", Group = "Entry", DefaultValue = ${c.retestBuffer}, MinValue = 0.5, MaxValue = 50.0, Step = 0.5)]
+        public double RetestBuffer { get; set; }
+
+        [Parameter("Wick Ratio", Group = "Entry", DefaultValue = ${c.wickRatio}, MinValue = 0.3, MaxValue = 5.0, Step = 0.1)]
+        public double WickRatio { get; set; }
+
+        // ── Session Filter ───────────────────────────────────────────
+        [Parameter("Execution Timeframe", Group = "Session", DefaultValue = "${c.executionTimeframe ?? '1h'}")]
+        public string ExecutionTimeframe { get; set; }
+
+        [Parameter("Session Mode", Group = "Session", DefaultValue = "${c.sessionMode}")]
+        public string SessionMode { get; set; }
+
+        [Parameter("Entry Window Bars", Group = "Session", DefaultValue = ${c.entryWindowBars}, MinValue = 0, MaxValue = 12)]
+        public int EntryWindowBars { get; set; }
+
+        [Parameter("Max Trades Per Day", Group = "Session", DefaultValue = ${c.maxTradesPerDay}, MinValue = 1, MaxValue = 10)]
+        public int MaxTradesPerDay { get; set; }
+
+        // ── News Blackout Filter ─────────────────────────────────────
+        [Parameter("News Before Minutes", Group = "News", DefaultValue = ${c.newsBeforeMin}, MinValue = 0, MaxValue = 240)]
+        public int NewsBeforeMin { get; set; }
+
+        [Parameter("News After Minutes", Group = "News", DefaultValue = ${c.newsAfterMin}, MinValue = 0, MaxValue = 240)]
+        public int NewsAfterMin { get; set; }
+
+        // ── Gap Filter ───────────────────────────────────────────────
+        [Parameter("Gap Filter Enabled", Group = "Filters", DefaultValue = ${c.gapFilterEnabled})]
+        public bool GapFilterEnabled { get; set; }
+
+        [Parameter("Gap Threshold ATR", Group = "Filters", DefaultValue = ${c.gapThresholdAtr}, MinValue = 0.1, MaxValue = 5.0, Step = 0.1)]
+        public double GapThresholdAtr { get; set; }
+
+        [Parameter("Gap Cooldown Bars", Group = "Filters", DefaultValue = ${c.gapCooldownBars}, MinValue = 1, MaxValue = 12)]
+        public int GapCooldownBars { get; set; }
+
+        // ── Trailing Stop ────────────────────────────────────────────
+        [Parameter("Trailing Stop Enabled", Group = "StopManagement", DefaultValue = ${c.trailingStopEnabled})]
+        public bool TrailingStopEnabled { get; set; }
+
+        [Parameter("Trailing Trigger (R)", Group = "StopManagement", DefaultValue = ${c.trailingStopTriggerR}, MinValue = 0.5, MaxValue = 10.0, Step = 0.1)]
+        public double TrailingStopTriggerR { get; set; }
+
+        // ── Risk Management ──────────────────────────────────────────
+        [Parameter("Risk Per Trade %", Group = "Risk", DefaultValue = ${c.riskPerTradePct}, MinValue = 0.1, MaxValue = 10.0, Step = 0.05)]
+        public double RiskPerTradePct { get; set; }
+
+        [Parameter("Leverage", Group = "Risk", DefaultValue = ${c.leverage}, MinValue = 1, MaxValue = 200)]
+        public int Leverage { get; set; }
+
+        [Parameter("Max Drawdown %", Group = "Risk", DefaultValue = ${c.maxDrawdownPct}, MinValue = 5, MaxValue = 100)]
+        public double MaxDrawdownPct { get; set; }
+
+        [Parameter("Max Daily Loss %", Group = "Risk", DefaultValue = ${c.maxDailyLossPct}, MinValue = 0.5, MaxValue = 20.0, Step = 0.5)]
+        public double MaxDailyLossPct { get; set; }
+
+        [Parameter("Max Consecutive Losses", Group = "Risk", DefaultValue = ${c.maxConsecutiveLosses}, MinValue = 1, MaxValue = 20)]
+        public int MaxConsecutiveLosses { get; set; }
+
+        [Parameter("Post-Loss Cooldown Bars", Group = "Risk", DefaultValue = ${c.postLossCooldownBars}, MinValue = 0, MaxValue = 20)]
+        public int PostLossCooldownBars { get; set; }
+
+        [Parameter("Reduce Size After Loss", Group = "Risk", DefaultValue = ${c.reduceSizeAfterLoss})]
+        public bool ReduceSizeAfterLoss { get; set; }
+
+        [Parameter("Reduced Risk %", Group = "Risk", DefaultValue = ${c.reducedRiskPerTradePct}, MinValue = 0.1, MaxValue = 10.0, Step = 0.05)]
+        public double ReducedRiskPerTradePct { get; set; }
+
+        // ── ATR Risk Scaling ─────────────────────────────────────────
+        [Parameter("ATR Risk Scale Enabled", Group = "Risk", DefaultValue = ${c.atrRiskScaleEnabled})]
+        public bool AtrRiskScaleEnabled { get; set; }
+
+        [Parameter("ATR Risk Scale Threshold", Group = "Risk", DefaultValue = ${c.atrRiskScaleThreshold}, MinValue = 1.01, MaxValue = 5.0, Step = 0.01)]
+        public double AtrRiskScaleThreshold { get; set; }
+
+        [Parameter("ATR Risk Scale Factor", Group = "Risk", DefaultValue = ${c.atrRiskScaleFactor}, MinValue = 0.1, MaxValue = 1.0, Step = 0.05)]
+        public double AtrRiskScaleFactor { get; set; }
+
+        [Parameter("2nd Trade Risk Factor", Group = "Risk", DefaultValue = ${c.secondTradeRiskFactor}, MinValue = 0.1, MaxValue = 1.0, Step = 0.05)]
+        public double SecondTradeRiskFactor { get; set; }
+
+        // ── ORB Filter ───────────────────────────────────────────────
+        [Parameter("Session ORB Enabled", Group = "Filters", DefaultValue = ${c.sessionORBEnabled})]
+        public bool SessionORBEnabled { get; set; }`;
+  }
+  
+  // LOCKED VERSION — Critical params are hardcoded constants
+  return `// ── LOCKED PARAMETERS (Hardcoded) ──────────────────────────────
+        private const double EXPANSION_THRESHOLD = ${c.expansionThreshold};
+        private const double COMPRESSION_THRESHOLD = ${c.compressionThreshold};
+        private const double ATR_STOP_MULTIPLIER = ${c.atrStopMultiplier};
+        private const double REWARD_RATIO = ${c.rewardRatio};
+        private const int RANGE_WIDTH_BARS = ${c.rangeWidthBars};
+        private const int ENTRY_WINDOW_BARS = ${c.entryWindowBars};
+        private const double WICK_RATIO = ${c.wickRatio};
+        private const double MIDPOINT_BAND_PCT = ${c.midpointBandPct};
+        private const string SESSION_MODE = "${c.sessionMode}";
+
+        // ── Core Parameters (Adjustable) ────────────────────────────────────────
+        [Parameter("Starting Balance", Group = "Account", DefaultValue = ${c.startingBalance})]
+        public double StartingBalance { get; set; }
+
+        [Parameter("Lot Size (fallback)", Group = "Account", DefaultValue = ${c.lotSize}, MinValue = 0.01, MaxValue = 100)]
+        public double LotSize { get; set; }
+
+        [Parameter("ATR Period", Group = "Indicators", DefaultValue = ${c.atrPeriod}, MinValue = 5, MaxValue = 50)]
+        public int AtrPeriod { get; set; }
+
+        // ── Entry Filters (Adjustable) ──────────────────────────────────────────
+        [Parameter("Retest Buffer", Group = "Entry", DefaultValue = ${c.retestBuffer}, MinValue = 0.5, MaxValue = 50.0, Step = 0.5)]
+        public double RetestBuffer { get; set; }
+
+        // ── Session Filter (Adjustable) ─────────────────────────────────────────
+        [Parameter("Execution Timeframe", Group = "Session", DefaultValue = "${c.executionTimeframe ?? '1h'}")]
+        public string ExecutionTimeframe { get; set; }
+
+        [Parameter("Max Trades Per Day", Group = "Session", DefaultValue = ${c.maxTradesPerDay}, MinValue = 1, MaxValue = 10)]
+        public int MaxTradesPerDay { get; set; }
+
+        // ── News Blackout Filter (Adjustable) ───────────────────────────────────
+        [Parameter("News Before Minutes", Group = "News", DefaultValue = ${c.newsBeforeMin}, MinValue = 0, MaxValue = 240)]
+        public int NewsBeforeMin { get; set; }
+
+        [Parameter("News After Minutes", Group = "News", DefaultValue = ${c.newsAfterMin}, MinValue = 0, MaxValue = 240)]
+        public int NewsAfterMin { get; set; }
+
+        // ── Gap Filter (Adjustable) ─────────────────────────────────────────────
+        [Parameter("Gap Filter Enabled", Group = "Filters", DefaultValue = ${c.gapFilterEnabled})]
+        public bool GapFilterEnabled { get; set; }
+
+        [Parameter("Gap Threshold ATR", Group = "Filters", DefaultValue = ${c.gapThresholdAtr}, MinValue = 0.1, MaxValue = 5.0, Step = 0.1)]
+        public double GapThresholdAtr { get; set; }
+
+        [Parameter("Gap Cooldown Bars", Group = "Filters", DefaultValue = ${c.gapCooldownBars}, MinValue = 1, MaxValue = 12)]
+        public int GapCooldownBars { get; set; }
+
+        // ── Trailing Stop (Adjustable) ──────────────────────────────────────────
+        [Parameter("Trailing Stop Enabled", Group = "StopManagement", DefaultValue = ${c.trailingStopEnabled})]
+        public bool TrailingStopEnabled { get; set; }
+
+        [Parameter("Trailing Trigger (R)", Group = "StopManagement", DefaultValue = ${c.trailingStopTriggerR}, MinValue = 0.5, MaxValue = 10.0, Step = 0.1)]
+        public double TrailingStopTriggerR { get; set; }
+
+        // ── Risk Management (Adjustable) ────────────────────────────────────────
+        [Parameter("Risk Per Trade %", Group = "Risk", DefaultValue = ${c.riskPerTradePct}, MinValue = 0.1, MaxValue = 10.0, Step = 0.05)]
+        public double RiskPerTradePct { get; set; }
+
+        [Parameter("Leverage", Group = "Risk", DefaultValue = ${c.leverage}, MinValue = 1, MaxValue = 200)]
+        public int Leverage { get; set; }
+
+        [Parameter("Max Drawdown %", Group = "Risk", DefaultValue = ${c.maxDrawdownPct}, MinValue = 5, MaxValue = 100)]
+        public double MaxDrawdownPct { get; set; }
+
+        [Parameter("Max Daily Loss %", Group = "Risk", DefaultValue = ${c.maxDailyLossPct}, MinValue = 0.5, MaxValue = 20.0, Step = 0.5)]
+        public double MaxDailyLossPct { get; set; }
+
+        [Parameter("Max Consecutive Losses", Group = "Risk", DefaultValue = ${c.maxConsecutiveLosses}, MinValue = 1, MaxValue = 20)]
+        public int MaxConsecutiveLosses { get; set; }
+
+        [Parameter("Post-Loss Cooldown Bars", Group = "Risk", DefaultValue = ${c.postLossCooldownBars}, MinValue = 0, MaxValue = 20)]
+        public int PostLossCooldownBars { get; set; }
+
+        [Parameter("Reduce Size After Loss", Group = "Risk", DefaultValue = ${c.reduceSizeAfterLoss})]
+        public bool ReduceSizeAfterLoss { get; set; }
+
+        [Parameter("Reduced Risk %", Group = "Risk", DefaultValue = ${c.reducedRiskPerTradePct}, MinValue = 0.1, MaxValue = 10.0, Step = 0.05)]
+        public double ReducedRiskPerTradePct { get; set; }
+
+        // ── ATR Risk Scaling (Adjustable) ───────────────────────────────────────
+        [Parameter("ATR Risk Scale Enabled", Group = "Risk", DefaultValue = ${c.atrRiskScaleEnabled})]
+        public bool AtrRiskScaleEnabled { get; set; }
+
+        [Parameter("ATR Risk Scale Threshold", Group = "Risk", DefaultValue = ${c.atrRiskScaleThreshold}, MinValue = 1.01, MaxValue = 5.0, Step = 0.01)]
+        public double AtrRiskScaleThreshold { get; set; }
+
+        [Parameter("ATR Risk Scale Factor", Group = "Risk", DefaultValue = ${c.atrRiskScaleFactor}, MinValue = 0.1, MaxValue = 1.0, Step = 0.05)]
+        public double AtrRiskScaleFactor { get; set; }
+
+        [Parameter("2nd Trade Risk Factor", Group = "Risk", DefaultValue = ${c.secondTradeRiskFactor}, MinValue = 0.1, MaxValue = 1.0, Step = 0.05)]
+        public double SecondTradeRiskFactor { get; set; }
+
+        // ── ORB Filter (Adjustable) ─────────────────────────────────────────────
+        [Parameter("Session ORB Enabled", Group = "Filters", DefaultValue = ${c.sessionORBEnabled})]
+        public bool SessionORBEnabled { get; set;}`;
+}
+
+export function generateCTraderBot(strategy: SavedStrategy, locked: boolean = false): string {
   const c = strategy.config;
   const label = sanitizeLabel(strategy.name);
   const className = toPascalCase(label);
@@ -24,6 +242,25 @@ ${warnings.map(w => `// ${w.severity === "CRITICAL" ? "▲ CRITICAL" : w.severit
 `;
   }
 
+  const lockedNote = locked ? `//
+// ⚠️  BULLETPROOF VERSION — CRITICAL PARAMETERS ARE LOCKED
+// The following parameters are HARDCODED and cannot be changed:
+//   • Expansion Threshold: ${c.expansionThreshold}
+//   • Compression Threshold: ${c.compressionThreshold}
+//   • ATR Stop Multiplier: ${c.atrStopMultiplier}
+//   • Reward:Risk Ratio: ${c.rewardRatio}
+//   • Range Width Bars: ${c.rangeWidthBars}
+//   • Entry Window Bars: ${c.entryWindowBars}
+//   • Wick Ratio: ${c.wickRatio}
+//   • Midpoint Band %: ${c.midpointBandPct}
+//
+// Only SAFE parameters remain adjustable: Leverage, Risk%, Lot Size, Max DD, etc.
+// Changing locked parameters requires full recompilation.
+// ═════════════════════════════════════════════════════════════
+` : "";
+
+  const paramSection = generateParamSection(c, locked);
+
   return `// ═══════════════════════════════════════════════════════════════
 // ${strategy.name}
 // Category: ${strategy.category} | Generated: ${new Date().toISOString().substring(0, 10)}
@@ -32,7 +269,7 @@ ${warnings.map(w => `// ${w.severity === "CRITICAL" ? "▲ CRITICAL" : w.severit
 // Backtest Stats: Return ${strategy.stats.returnPct}% | WR ${strategy.stats.winRate}% | PF ${strategy.stats.profitFactor} | MaxDD ${strategy.stats.maxDrawdownPct}%
 // Trades: ${strategy.stats.totalTrades} (${strategy.stats.wins}W/${strategy.stats.losses}L) | AvgR ${strategy.stats.avgR}
 // ═══════════════════════════════════════════════════════════════
-${warningBlock}
+${lockedNote}${warningBlock}
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -688,6 +925,59 @@ function toPascalCase(str: string): string {
     .split(/[\s_-]+/)
     .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
     .join("");
+}
+
+export function lockCriticalParameters(code: string, config: BacktestConfig): string {
+  // Define locked constants block
+  const lockedConstants = `        // ═══════════════════════════════════════════════════════════════
+        // BULLETPROOF: Critical Regime Parameters are LOCKED and HARDCODED
+        // These cannot be changed without full recompilation
+        // ═══════════════════════════════════════════════════════════════
+        private const double EXPANSION_THRESHOLD = ${config.expansionThreshold};
+        private const double COMPRESSION_THRESHOLD = ${config.compressionThreshold};
+        private const double ATR_STOP_MULTIPLIER = ${config.atrStopMultiplier};
+        private const double REWARD_RATIO = ${config.rewardRatio};
+        private const int RANGE_WIDTH_BARS = ${config.rangeWidthBars};
+        private const int ENTRY_WINDOW_BARS = ${config.entryWindowBars};
+        private const double WICK_RATIO = ${config.wickRatio};
+        private const double MIDPOINT_BAND_PCT = ${config.midpointBandPct};
+        private const string SESSION_MODE = "${config.sessionMode}";
+        private const bool SESSION_ORB_ENABLED = ${config.sessionORBEnabled ? 'true' : 'false'};
+
+`;
+
+  let modified = code;
+
+  // Remove [Parameter] decorators for locked params and their public properties
+  const lockedParamNames = [
+    "AtrStopMultiplier",
+    "RewardRatio",
+    "CompressionThreshold",
+    "ExpansionThreshold",
+    "RangeWidthBars",
+    "MidpointBandPct",
+    "EntryWindowBars",
+    "WickRatio",
+    "SessionMode",
+    "SessionORBEnabled"
+  ];
+
+  for (const paramName of lockedParamNames) {
+    // Remove the entire [Parameter(...)] line and public property block
+    const pattern = new RegExp(
+      `\\s*\\[Parameter\\([^)]*\\)\\]\\s*public\\s+\\w+\\s+${paramName}\\s*\\{\\s*get;\\s*set;\\s*\\}\\s*`,
+      'g'
+    );
+    modified = modified.replace(pattern, '\n        ');
+  }
+
+  // Insert locked constants right before "// ── Indicators"
+  modified = modified.replace(
+    /(\s+\/\/ ── Indicators )/,
+    `${lockedConstants}        $1`
+  );
+
+  return modified;
 }
 
 export function generateStrategyJSON(strategy: SavedStrategy): string {

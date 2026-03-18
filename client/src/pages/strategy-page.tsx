@@ -135,6 +135,50 @@ export default function StrategyPage() {
                     Copy Source Code
                   </Button>
                 </div>
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    className="flex-1 h-8 text-xs bg-red-600 hover:bg-red-700 text-white"
+                    onClick={async () => {
+                      try {
+                        const res = await fetch("/api/strategies/export/recommended-locked.algo");
+                        const blob = await res.blob();
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = `GoldRegime_Locked_${champion.stats.returnPct}pct.algo`;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                        toast({ title: "Locked bot downloaded (parameters hardcoded)" });
+                      } catch {
+                        toast({ title: "Download failed", variant: "destructive" });
+                      }
+                    }}
+                    data-testid="button-download-locked"
+                  >
+                    <Shield className="w-3.5 h-3.5 mr-1.5" />
+                    Download Locked (Bulletproof)
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="flex-1 h-8 text-xs border-red-500/30 text-red-700 dark:text-red-400"
+                    onClick={async () => {
+                      try {
+                        const res = await fetch("/api/strategies/export/recommended-locked-source");
+                        const code = await res.text();
+                        await navigator.clipboard.writeText(code);
+                        toast({ title: "Locked source code copied (parameters hardcoded)" });
+                      } catch {
+                        toast({ title: "Copy failed", variant: "destructive" });
+                      }
+                    }}
+                    data-testid="button-copy-locked-source"
+                  >
+                    <Copy className="w-3.5 h-3.5 mr-1.5" />
+                    Copy Locked Code
+                  </Button>
+                </div>
                 <a
                   href="/api/strategies/export/recommended.algo"
                   className="flex items-center justify-center gap-1.5 w-full h-7 text-[11px] text-muted-foreground hover:text-foreground border border-dashed border-muted-foreground/30 rounded-md transition-colors"
@@ -142,6 +186,14 @@ export default function StrategyPage() {
                 >
                   <Smartphone className="w-3 h-3" />
                   Direct link (tap on phone, then open in cTrader)
+                </a>
+                <a
+                  href="/api/strategies/export/recommended-locked.algo"
+                  className="flex items-center justify-center gap-1.5 w-full h-7 text-[11px] text-muted-foreground hover:text-foreground border border-dashed border-muted-foreground/30 rounded-md transition-colors"
+                  data-testid="link-direct-download-locked"
+                >
+                  <Shield className="w-3 h-3" />
+                  Locked direct link (parameters cannot be changed)
                 </a>
               </div>
             </CardContent>

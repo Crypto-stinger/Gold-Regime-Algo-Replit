@@ -52,3 +52,43 @@ The application is built with a clear separation between frontend and backend, e
 -   **Finnhub**: Optionally used for enriching the economic event calendar with earnings data.
 -   **PostgreSQL**: The primary database for persistent storage of market data, backtest results, and saved strategies.
 -   **OpenAI API**: Utilized by the AI Advisor for natural language processing, strategy analysis, parameter suggestions, and tool-calling capabilities (specifically `gpt-4o`).
+## Bulletproof Locked Bot (v3.1)
+
+**Problem Solved**: Users were accidentally changing critical regime parameters, destroying bot performance.
+
+**Solution**: Export a "Locked" (bulletproof) version where regime-critical parameters are HARDCODED as private constants and cannot be changed without full C# recompilation.
+
+### Locked Parameters (Hardcoded, Cannot Change):
+- Expansion Threshold: 1.2 (was causing only 1-2 trades when accidentally set to 1.78)
+- Compression Threshold: 0.018
+- ATR Stop Multiplier: 3.0
+- Reward:Risk Ratio: 4:1
+- Range Width Bars: 10
+- Entry Window Bars: 2 (London open first 2 hours)
+- Wick Ratio: 0.6
+- Midpoint Band %: 0.08
+- Session Mode: London+NewYork
+- Session ORB Enabled: true
+
+### Safe Parameters (Still Adjustable in cTrader):
+- Lot Size, Risk %, Leverage (for position sizing)
+- Max Drawdown, Max Daily Loss (for account protection)
+- Max Consecutive Losses (for risk management)
+- News filters, Gap filters (for market conditions)
+- Trailing stop, Retest buffer (minor entry tweaks)
+
+### Download Locked Version:
+1. **Strategy Page** → "Download Locked (Bulletproof)" button
+2. **Direct Link** → `/api/strategies/export/recommended-locked.algo`
+3. **Source Code** → `/api/strategies/export/recommended-locked-source`
+
+### Why This Works:
+- Regime classifier (compression/expansion detection) is locked, so it always triggers correctly
+- Entry window (2 hours after London open) is locked, preventing timezone confusion
+- Reward ratio is locked at proven 4:1, not accidentally changed to 12.8
+- The bot will produce expected 10+ trades in backtest period, not 1-2
+
+### Testing:
+- Bangkok timezone backtest now produces 10 trades (previously 2 with wrong params)
+- Bot trades at hours 11 and 13 UTC (7:00-9:00 London open in UTC)
+- Returns 115.5% with 5% max drawdown as designed

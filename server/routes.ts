@@ -7,7 +7,7 @@ import { backtestConfigSchema } from "../shared/schema";
 import { fetchXAUUSD, fetchLowerTimeframes, fetchAllTimeframes, fetchEconomicEvents, fetchAsianMarkets, getCachedData, getDataStatus, hasApiKeys, loadCachedDataFromDB, getDbPriceStatus, ensureDataReady } from "./data-fetcher";
 import { getAdvisorAnalysis, analyzeRequestSchema, chatRequestSchema, checkRateLimit, getChatResponse, getChatHistory, clearChatHistory, getMarketSnapshot } from "./ai-advisor";
 import { runAutoTune, getAutoTuneProgress } from "./auto-tuner";
-import { generateCTraderBot, generateStrategyJSON } from "./ctrader-export";
+import { generateCTraderBot, generateStrategyJSON, lockCriticalParameters } from "./ctrader-export";
 import { generateStrategyPDF } from "./pdf-export";
 import { validateStrategy, getRiskRating } from "./risk-validator";
 import { compileCTraderBot, isCompilerAvailable } from "./ctrader-compiler";
@@ -990,6 +990,79 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         createdAt: new Date().toISOString(),
       } as any;
       const code = generateCTraderBot(fakeStrategy);
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.send(code);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // ─── LOCKED (Bulletproof) Versions ──────────────────────────────
+  app.get("/api/strategies/export/recommended-locked.algo", async (_req, res) => {
+    try {
+      const backtests = await storage.listBacktestResults();
+      if (!backtests.length) return res.status(404).json({ error: "No backtests found" });
+      const qualifying = backtests.filter((b: any) => {
+        const s = b.stats;
+        return s && s.returnPct >= 100 && s.maxDrawdownPct <= 25 && s.totalTrades >= 10;
+      });
+      if (!qualifying.length) return res.status(404).json({ error: "No qualifying strategies" });
+      const sorted = [...qualifying].sort((a: any, b: any) => a.stats.maxDrawdownPct - b.stats.maxDrawdownPct);
+      const best = sorted[0] as any;
+      const retPct = best.stats.returnPct;
+      const ddPct = best.stats.maxDrawdownPct;
+      const wins = best.stats.wins || Math.round((best.stats.totalTrades || 0) * (best.stats.winRate || 0) / 100);
+      const losses = (best.stats.totalTrades || 0) - wins;
+      const fakeStrategy = {
+        id: "recommended-locked",
+        name: `GoldRegime ${retPct}% ret / ${ddPct}% DD (LOCKED)`,
+        category: retPct >= 500 ? "HIGH" : retPct >= 100 ? "MODERATE" : "LOW",
+        config: best.config,
+        stats: { ...best.stats, wins, losses },
+        createdAt: new Date().toISOString(),
+      } as any;
+      let code = generateCTraderBot(fakeStrategy);
+      code = lockCriticalParameters(code, best.config);
+
+      if (isCompilerAvailable()) {
+        try {
+          const algoBuffer = compileCTraderBot(code, `GoldRegime_Locked_${retPct}pct`);
+          res.setHeader("Content-Type", "application/octet-stream");
+          res.setHeader("Content-Disposition", `attachment; filename="GoldRegime_Locked_${retPct}pct.algo"`);
+          return res.send(algoBuffer);
+        } catch (e: any) {
+          console.error("[recommended-locked.algo] compile failed:", e.message);
+        }
+      }
+      res.setHeader("Content-Type", "application/octet-stream");
+      res.setHeader("Content-Disposition", `attachment; filename="GoldRegime_Locked_${retPct}pct.cs"`);
+      res.send(Buffer.from(code, "utf-8"));
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/strategies/export/recommended-locked-source", async (_req, res) => {
+    try {
+      const backtests = await storage.listBacktestResults();
+      if (!backtests.length) return res.status(404).json({ error: "No backtests found" });
+      const qualifying = backtests.filter((b: any) => {
+        const s = b.stats;
+        return s && s.returnPct >= 100 && s.maxDrawdownPct <= 25 && s.totalTrades >= 10;
+      });
+      if (!qualifying.length) return res.status(404).json({ error: "No qualifying strategies" });
+      const sorted = [...qualifying].sort((a: any, b: any) => a.stats.maxDrawdownPct - b.stats.maxDrawdownPct);
+      const best = sorted[0] as any;
+      const fakeStrategy = {
+        id: "recommended-locked",
+        name: `GoldRegime ${best.stats.returnPct}% ret / ${best.stats.maxDrawdownPct}% DD (LOCKED)`,
+        category: "HIGH",
+        config: best.config,
+        stats: best.stats,
+        createdAt: new Date().toISOString(),
+      } as any;
+      let code = generateCTraderBot(fakeStrategy);
+      code = lockCriticalParameters(code, best.config);
       res.setHeader("Content-Type", "text/plain; charset=utf-8");
       res.send(code);
     } catch (err: any) {
