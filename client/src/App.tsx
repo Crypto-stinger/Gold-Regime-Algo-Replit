@@ -11,6 +11,7 @@ import BacktestPage from "@/pages/backtest-page";
 import TradesPage from "@/pages/trades-page";
 import AdvisorPage from "@/pages/advisor-page";
 import StrategyPage from "@/pages/strategy-page";
+import LiveTradingPage from "@/pages/live-trading-page";
 import NotFound from "@/pages/not-found";
 
 function Router() {
@@ -21,6 +22,7 @@ function Router() {
       <Route path="/trades" component={TradesPage} />
       <Route path="/advisor" component={AdvisorPage} />
       <Route path="/strategy" component={StrategyPage} />
+      <Route path="/live-trading" component={LiveTradingPage} />
       <Route component={NotFound} />
     </Switch>
   );

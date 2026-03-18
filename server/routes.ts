@@ -11,6 +11,11 @@ import { generateCTraderBot, generateStrategyJSON, lockCriticalParameters } from
 import { generateStrategyPDF } from "./pdf-export";
 import { validateStrategy, getRiskRating } from "./risk-validator";
 import { compileCTraderBot, isCompilerAvailable } from "./ctrader-compiler";
+import { CTraderAPI, type CTraderConfig } from "./ctrader-api";
+import { LiveTrader } from "./live-trader";
+
+let activeCTraderAPI: CTraderAPI | null = null;
+let activeLiveTrader: LiveTrader | null = null;
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
 
@@ -1145,6 +1150,158 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       return res.json({ running: false, status: "No auto-tune session active.", iterations: [] });
     }
     res.json(progress);
+  });
+
+  // ─── Live Trading Engine ─────────────────────────────────────────
+
+  app.post("/api/live-trading/connect", async (req, res) => {
+    try {
+      const { clientId, clientSecret, accessToken, accountId, isLive } = req.body;
+      if (!clientId || !clientSecret || !accessToken || !accountId) {
+        return res.status(400).json({ error: "Missing required fields: clientId, clientSecret, accessToken, accountId" });
+      }
+
+      if (activeCTraderAPI?.isConnected) {
+        activeCTraderAPI.disconnect();
+      }
+
+      const parsedAccountId = parseInt(accountId);
+      if (isNaN(parsedAccountId) || parsedAccountId <= 0) {
+        return res.status(400).json({ error: "Invalid accountId — must be a positive number" });
+      }
+
+      const config: CTraderConfig = {
+        clientId: String(clientId).trim(),
+        clientSecret: String(clientSecret).trim(),
+        accessToken: String(accessToken).trim(),
+        accountId: parsedAccountId,
+        isLive: isLive === true,
+      };
+
+      activeCTraderAPI = new CTraderAPI(config);
+      await activeCTraderAPI.connect();
+
+      const symbolId = await activeCTraderAPI.findXAUUSDSymbol();
+      const trader = await activeCTraderAPI.getTraderInfo();
+
+      res.json({
+        success: true,
+        symbolId,
+        accountId: config.accountId,
+        isLive: config.isLive,
+        balance: trader?.balance ? trader.balance / 100 : null,
+        currency: trader?.depositAssetId,
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post("/api/live-trading/disconnect", async (req, res) => {
+    try {
+      if (activeLiveTrader?.isRunning) {
+        activeLiveTrader.stop();
+        activeLiveTrader = null;
+      }
+      if (activeCTraderAPI) {
+        activeCTraderAPI.disconnect();
+        activeCTraderAPI = null;
+      }
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post("/api/live-trading/start", async (req, res) => {
+    try {
+      if (!activeCTraderAPI?.isConnected) {
+        return res.status(400).json({ error: "Not connected to cTrader. Connect first." });
+      }
+
+      if (activeLiveTrader?.isRunning) {
+        return res.status(400).json({ error: "Live trader already running" });
+      }
+
+      activeLiveTrader = new LiveTrader(activeCTraderAPI);
+      await activeLiveTrader.start();
+
+      res.json({ success: true, state: activeLiveTrader.getState() });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post("/api/live-trading/stop", async (req, res) => {
+    try {
+      if (activeLiveTrader) {
+        activeLiveTrader.stop();
+        const state = activeLiveTrader.getState();
+        activeLiveTrader = null;
+        res.json({ success: true, state });
+      } else {
+        res.json({ success: true, message: "No trader running" });
+      }
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/live-trading/status", async (req, res) => {
+    try {
+      const connectionStatus = activeCTraderAPI ? activeCTraderAPI.getStatus() : null;
+      const traderState = activeLiveTrader ? activeLiveTrader.getState() : null;
+
+      res.json({
+        connected: activeCTraderAPI?.isConnected || false,
+        connection: connectionStatus,
+        trader: traderState,
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/live-trading/positions", async (req, res) => {
+    try {
+      if (!activeCTraderAPI?.isConnected) {
+        return res.json({ positions: [] });
+      }
+      await activeCTraderAPI.reconcilePositions();
+      res.json({ positions: activeCTraderAPI.currentPositions });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post("/api/live-trading/close-position", async (req, res) => {
+    try {
+      if (!activeCTraderAPI?.isConnected) {
+        return res.status(400).json({ error: "Not connected" });
+      }
+      const { positionId, volume } = req.body;
+      const parsedPositionId = parseInt(positionId);
+      const parsedVolume = parseInt(volume);
+      if (isNaN(parsedPositionId) || parsedPositionId <= 0 || isNaN(parsedVolume) || parsedVolume <= 0) {
+        return res.status(400).json({ error: "Invalid positionId or volume — must be positive numbers" });
+      }
+      const result = await activeCTraderAPI.closePosition(parsedPositionId, parsedVolume);
+      res.json({ success: true, result });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/live-trading/logs", async (req, res) => {
+    try {
+      if (!activeLiveTrader) {
+        return res.json({ logs: [] });
+      }
+      const state = activeLiveTrader.getState();
+      res.json({ logs: state.logs });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
   });
 
   return httpServer;

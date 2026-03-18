@@ -1,0 +1,457 @@
+import { EventEmitter } from "events";
+import { CTraderAPI, ProtoOATrendbarPeriod, type SpotPrice, type TradeSignal, type Position } from "./ctrader-api";
+import { calcATR, calcEMA, calcBBWidth, classifyRegime, type EnrichedCandle } from "./regime-engine";
+import type { Candle, RegimeState } from "../shared/schema";
+import { getCachedData } from "./data-fetcher";
+
+const LOCKED_PARAMS = {
+  atrPeriod: 14,
+  atrStopMultiplier: 3.0,
+  rewardRatio: 4,
+  compressionThreshold: 0.018,
+  expansionThreshold: 1.2,
+  rangeWidthBars: 10,
+  midpointBandPct: 0.08,
+  entryWindowBars: 2,
+  wickRatio: 0.6,
+  sessionMode: "London+NewYork",
+  sessionORBEnabled: true,
+  riskPerTradePct: 0.5,
+  leverage: 10,
+  maxDrawdownPct: 25,
+  maxDailyLossPct: 2,
+  maxConsecutiveLosses: 3,
+  maxTradesPerDay: 5,
+  trailingStopEnabled: true,
+  trailingStopTriggerR: 1.5,
+  startingBalance: 1500,
+  retestBuffer: 10,
+  reduceSizeAfterLoss: true,
+  reducedRiskPerTradePct: 0.25,
+};
+
+export interface TradeLog {
+  timestamp: string;
+  type: "signal" | "order" | "close" | "info" | "warning" | "error" | "regime";
+  message: string;
+  details?: any;
+}
+
+export interface LiveTraderState {
+  running: boolean;
+  connected: boolean;
+  regime: RegimeState;
+  currentPrice: number;
+  positions: Position[];
+  dailyPnl: number;
+  totalPnl: number;
+  tradestoday: number;
+  consecutiveLosses: number;
+  logs: TradeLog[];
+  params: typeof LOCKED_PARAMS;
+  lastUpdate: string;
+}
+
+export class LiveTrader extends EventEmitter {
+  private api: CTraderAPI;
+  private running = false;
+  private regime: RegimeState = "no_trade";
+  private h1Bars: Candle[] = [];
+  private h4Bars: Candle[] = [];
+  private dailyBars: Candle[] = [];
+  private currentPrice = 0;
+  private dailyPnl = 0;
+  private totalPnl = 0;
+  private tradesToday = 0;
+  private consecutiveLosses = 0;
+  private lastTradeDay = "";
+  private peak = LOCKED_PARAMS.startingBalance;
+  private logs: TradeLog[] = [];
+  private barCheckInterval: NodeJS.Timeout | null = null;
+
+  constructor(api: CTraderAPI) {
+    super();
+    this.api = api;
+  }
+
+  get isRunning() { return this.running; }
+
+  getState(): LiveTraderState {
+    return {
+      running: this.running,
+      connected: this.api.isConnected,
+      regime: this.regime,
+      currentPrice: this.currentPrice,
+      positions: this.api.currentPositions,
+      dailyPnl: this.dailyPnl,
+      totalPnl: this.totalPnl,
+      tradestoday: this.tradesToday,
+      consecutiveLosses: this.consecutiveLosses,
+      logs: this.logs.slice(-100),
+      params: LOCKED_PARAMS,
+      lastUpdate: new Date().toISOString(),
+    };
+  }
+
+  private log(type: TradeLog["type"], message: string, details?: any) {
+    const entry: TradeLog = {
+      timestamp: new Date().toISOString(),
+      type,
+      message,
+      details,
+    };
+    this.logs.push(entry);
+    if (this.logs.length > 500) this.logs = this.logs.slice(-300);
+    console.log(`[LiveTrader] [${type}] ${message}`);
+    this.emit("log", entry);
+  }
+
+  async start() {
+    if (this.running) return;
+    this.running = true;
+
+    this.log("info", "Live trader starting...");
+
+    try {
+      await this.loadHistoricalData();
+      this.log("info", `Loaded ${this.h1Bars.length} H1, ${this.h4Bars.length} H4, ${this.dailyBars.length} Daily bars`);
+
+      if (this.api.symbolId) {
+        await this.api.subscribeSpots(this.api.symbolId);
+        this.log("info", "Subscribed to XAUUSD spot prices");
+        try {
+          await this.api.subscribeTrendbars(this.api.symbolId, ProtoOATrendbarPeriod.H1);
+          this.log("info", "Subscribed to H1 trendbars");
+        } catch (e: any) {
+          this.log("warning", `Could not subscribe to trendbars: ${e.message}`);
+        }
+      }
+
+      this.api.on("spot", (spot: SpotPrice) => this.onSpot(spot));
+      this.api.on("execution", (event: any) => this.onExecution(event));
+      this.api.on("trendbar", (event: any) => this.onTrendbar(event));
+
+      await this.api.reconcilePositions();
+      this.log("info", `Reconciled ${this.api.currentPositions.length} open positions`);
+
+      this.barCheckInterval = setInterval(() => this.checkForNewBar(), 60000);
+
+      this.log("info", "Live trader running with LOCKED parameters:");
+      this.log("info", `  Expansion: ${LOCKED_PARAMS.expansionThreshold} | Compression: ${LOCKED_PARAMS.compressionThreshold}`);
+      this.log("info", `  ATR Stop: ${LOCKED_PARAMS.atrStopMultiplier}x | RR: ${LOCKED_PARAMS.rewardRatio}:1`);
+      this.log("info", `  Risk: ${LOCKED_PARAMS.riskPerTradePct}% | Lev: ${LOCKED_PARAMS.leverage}x`);
+      this.log("info", `  Session: ${LOCKED_PARAMS.sessionMode} | Entry Window: ${LOCKED_PARAMS.entryWindowBars} bars`);
+
+      this.classifyCurrentRegime();
+
+    } catch (err: any) {
+      this.log("error", `Failed to start: ${err.message}`);
+      this.running = false;
+      throw err;
+    }
+  }
+
+  stop() {
+    this.running = false;
+    if (this.barCheckInterval) {
+      clearInterval(this.barCheckInterval);
+      this.barCheckInterval = null;
+    }
+    this.api.removeAllListeners("spot");
+    this.api.removeAllListeners("execution");
+    this.api.removeAllListeners("trendbar");
+    this.log("info", "Live trader stopped");
+  }
+
+  private async loadHistoricalData() {
+    const cached = getCachedData();
+    if (cached) {
+      this.h1Bars = cached.h1 || [];
+      this.h4Bars = cached.h4 || [];
+      this.dailyBars = cached.daily || [];
+    }
+    if (this.h1Bars.length < 50) {
+      this.log("warning", "Insufficient historical data. Need at least 50 H1 bars.");
+    }
+  }
+
+  private onSpot(spot: SpotPrice) {
+    this.currentPrice = (spot.bid + spot.ask) / 2;
+    this.emit("priceUpdate", this.currentPrice);
+  }
+
+  private onExecution(event: any) {
+    if (event.executionType === "ORDER_FILLED" || event.executionType === 1) {
+      this.log("order", `Order filled: ${JSON.stringify(event).substring(0, 200)}`);
+      this.tradesToday++;
+    }
+    if (event.executionType === "ORDER_CANCELLED" || event.executionType === 4) {
+      this.log("warning", `Order cancelled: ${event.errorCode || "unknown"}`);
+    }
+    if (event.position?.positionStatus === "POSITION_STATUS_CLOSED" || event.position?.positionStatus === 2) {
+      const pos = event.position;
+      const deal = event.deal;
+      const swap = pos?.swap || 0;
+      const commission = pos?.commission || 0;
+      const tradeSide = pos?.tradeData?.tradeSide;
+      const volume = pos?.tradeData?.volume || 0;
+      const closePrice = (deal?.closePrice || deal?.executionPrice || 0) / 100000;
+      const openPrice = (pos?.price || 0) / 100000;
+
+      let pricePnl = 0;
+      if (tradeSide === 1 || tradeSide === "BUY") {
+        pricePnl = (closePrice - openPrice) * volume / 100;
+      } else {
+        pricePnl = (openPrice - closePrice) * volume / 100;
+      }
+      const pnl = pricePnl + (swap / 100) + (commission / 100);
+
+      this.log("close", `Position closed. Side=${tradeSide === 1 ? "BUY" : "SELL"} Open=${openPrice.toFixed(2)} Close=${closePrice.toFixed(2)} PnL=$${pnl.toFixed(2)}`);
+      if (pnl < 0) {
+        this.consecutiveLosses++;
+      } else {
+        this.consecutiveLosses = 0;
+      }
+      this.dailyPnl += pnl;
+      this.totalPnl += pnl;
+    }
+  }
+
+  private onTrendbar(event: any) {
+    this.log("info", "New trendbar received");
+    this.checkForNewBar();
+  }
+
+  private checkForNewBar() {
+    if (!this.running) return;
+
+    const now = new Date();
+    const utcHour = now.getUTCHours();
+    const today = now.toISOString().split("T")[0];
+
+    if (today !== this.lastTradeDay) {
+      this.lastTradeDay = today;
+      this.tradesToday = 0;
+      this.dailyPnl = 0;
+    }
+
+    if (this.currentPrice > 0 && this.h1Bars.length > 0) {
+      const lastBar = this.h1Bars[this.h1Bars.length - 1];
+      const lastBarHour = new Date(lastBar.timestamp).getUTCHours();
+      if (utcHour !== lastBarHour) {
+        const newBar: Candle = {
+          timestamp: now.toISOString(),
+          open: this.currentPrice,
+          high: this.currentPrice,
+          low: this.currentPrice,
+          close: this.currentPrice,
+          volume: 0,
+        };
+        this.h1Bars.push(newBar);
+        if (this.h1Bars.length > 500) this.h1Bars = this.h1Bars.slice(-300);
+
+        this.classifyCurrentRegime();
+        this.evaluateEntry(utcHour);
+      }
+    }
+  }
+
+  private classifyCurrentRegime() {
+    if (this.h4Bars.length < LOCKED_PARAMS.rangeWidthBars + 2) {
+      this.regime = "no_trade";
+      this.log("regime", "Insufficient H4 data for regime classification");
+      return;
+    }
+
+    const h4Atrs = calcATR(this.h4Bars, LOCKED_PARAMS.atrPeriod);
+    const h4Closes = this.h4Bars.map(c => c.close);
+    const h4BBWidths = calcBBWidth(h4Closes, 20);
+    const lastH4Idx = this.h4Bars.length - 1;
+
+    const recentH4 = this.h4Bars.slice(-LOCKED_PARAMS.rangeWidthBars);
+    const rangeHigh = Math.max(...recentH4.map(c => c.high));
+    const rangeLow = Math.min(...recentH4.map(c => c.low));
+
+    const atrSlice = h4Atrs.slice(-LOCKED_PARAMS.rangeWidthBars - 2, -2);
+    const validAtrs = atrSlice.filter(v => !isNaN(v));
+    const avgAtrH4 = validAtrs.length > 0 ? validAtrs.reduce((a, b) => a + b, 0) / validAtrs.length : 0;
+
+    const currentAtrH4 = h4Atrs[lastH4Idx] || 0;
+    const currentBBWidth = h4BBWidths[lastH4Idx] || 0;
+    const price = this.currentPrice || this.h1Bars[this.h1Bars.length - 1]?.close || 0;
+
+    const enrichedRow = {
+      timestamp: new Date().toISOString(),
+      open: price, high: price, low: price, close: price, volume: 0,
+      atr_h1: 0, atr_h4: currentAtrH4, ema_daily: 0, daily_close: 0,
+      bb_width_h4: currentBBWidth,
+    } as EnrichedCandle;
+
+    const newRegime = classifyRegime(
+      enrichedRow, avgAtrH4, rangeHigh, rangeLow,
+      LOCKED_PARAMS.compressionThreshold, LOCKED_PARAMS.expansionThreshold,
+      LOCKED_PARAMS.midpointBandPct
+    );
+
+    if (newRegime !== this.regime) {
+      this.log("regime", `Regime changed: ${this.regime} → ${newRegime} (price=${price.toFixed(2)}, range=${rangeLow.toFixed(2)}-${rangeHigh.toFixed(2)})`);
+      this.regime = newRegime;
+    }
+  }
+
+  private evaluateEntry(utcHour: number) {
+    if (!this.running) return;
+    if (this.regime === "no_trade") {
+      this.log("info", `No trade: regime is no_trade`);
+      return;
+    }
+
+    if (!this.isInSession(utcHour)) {
+      this.log("info", `No trade: outside session (hour=${utcHour} UTC)`);
+      return;
+    }
+
+    if (!this.isInEntryWindow(utcHour)) {
+      this.log("info", `No trade: outside entry window (hour=${utcHour})`);
+      return;
+    }
+
+    if (this.tradesToday >= LOCKED_PARAMS.maxTradesPerDay) {
+      this.log("warning", `No trade: max daily trades (${this.tradesToday}/${LOCKED_PARAMS.maxTradesPerDay})`);
+      return;
+    }
+
+    if (this.consecutiveLosses >= LOCKED_PARAMS.maxConsecutiveLosses) {
+      this.log("warning", `No trade: consecutive losses (${this.consecutiveLosses}/${LOCKED_PARAMS.maxConsecutiveLosses})`);
+      return;
+    }
+
+    const balance = LOCKED_PARAMS.startingBalance + this.totalPnl;
+    const drawdown = (this.peak - balance) / this.peak * 100;
+    if (drawdown >= LOCKED_PARAMS.maxDrawdownPct) {
+      this.log("warning", `No trade: max drawdown breached (${drawdown.toFixed(1)}%/${LOCKED_PARAMS.maxDrawdownPct}%)`);
+      return;
+    }
+
+    const dailyLossPct = Math.abs(this.dailyPnl) / balance * 100;
+    if (this.dailyPnl < 0 && dailyLossPct >= LOCKED_PARAMS.maxDailyLossPct) {
+      this.log("warning", `No trade: daily loss limit (${dailyLossPct.toFixed(1)}%/${LOCKED_PARAMS.maxDailyLossPct}%)`);
+      return;
+    }
+
+    if (this.api.currentPositions.length > 0) {
+      this.log("info", "No trade: position already open");
+      return;
+    }
+
+    const signal = this.generateSignal();
+    if (signal) {
+      this.executeSignal(signal);
+    }
+  }
+
+  private isInSession(utcHour: number): boolean {
+    if (LOCKED_PARAMS.sessionMode === "London+NewYork") {
+      return utcHour >= 7 && utcHour < 21;
+    }
+    if (LOCKED_PARAMS.sessionMode === "London") {
+      return utcHour >= 7 && utcHour < 16;
+    }
+    if (LOCKED_PARAMS.sessionMode === "NewYork") {
+      return utcHour >= 13 && utcHour < 21;
+    }
+    return true;
+  }
+
+  private isInEntryWindow(utcHour: number): boolean {
+    if (LOCKED_PARAMS.entryWindowBars <= 0) return true;
+    const londonOpen = 7;
+    return utcHour >= londonOpen && utcHour < londonOpen + LOCKED_PARAMS.entryWindowBars;
+  }
+
+  private generateSignal(): TradeSignal | null {
+    if (this.h1Bars.length < 3 || this.h4Bars.length < LOCKED_PARAMS.rangeWidthBars) return null;
+
+    const price = this.currentPrice;
+    const recentH4 = this.h4Bars.slice(-LOCKED_PARAMS.rangeWidthBars);
+    const rangeHigh = Math.max(...recentH4.map(c => c.high));
+    const rangeLow = Math.min(...recentH4.map(c => c.low));
+
+    const h1Atrs = calcATR(this.h1Bars, LOCKED_PARAMS.atrPeriod);
+    const currentATR = h1Atrs[h1Atrs.length - 1] || 0;
+    if (currentATR <= 0 || isNaN(currentATR)) {
+      this.log("info", "No signal: ATR is zero or NaN");
+      return null;
+    }
+
+    const slDistance = currentATR * LOCKED_PARAMS.atrStopMultiplier;
+    const tpDistance = slDistance * LOCKED_PARAMS.rewardRatio;
+
+    const lastBar = this.h1Bars[this.h1Bars.length - 1];
+    const prevBar = this.h1Bars[this.h1Bars.length - 2];
+    const body = Math.abs(lastBar.close - lastBar.open);
+    const upperWick = lastBar.high - Math.max(lastBar.close, lastBar.open);
+    const lowerWick = Math.min(lastBar.close, lastBar.open) - lastBar.low;
+
+    const balance = LOCKED_PARAMS.startingBalance + this.totalPnl;
+    let riskPct = LOCKED_PARAMS.riskPerTradePct;
+    if (LOCKED_PARAMS.reduceSizeAfterLoss && this.consecutiveLosses > 0) {
+      riskPct = LOCKED_PARAMS.reducedRiskPerTradePct;
+    }
+    const riskAmount = balance * riskPct / 100;
+    const volume = Math.max(1, Math.round(riskAmount / slDistance * 100));
+
+    let side: "buy" | "sell" | null = null;
+
+    if (this.regime === "range") {
+      const nearSupport = price <= rangeLow + LOCKED_PARAMS.retestBuffer;
+      const nearResistance = price >= rangeHigh - LOCKED_PARAMS.retestBuffer;
+
+      if (nearSupport && lowerWick > body * LOCKED_PARAMS.wickRatio) {
+        side = "buy";
+        this.log("signal", `RANGE BUY: Price near support (${rangeLow.toFixed(2)}), bullish rejection`);
+      } else if (nearResistance && upperWick > body * LOCKED_PARAMS.wickRatio) {
+        side = "sell";
+        this.log("signal", `RANGE SELL: Price near resistance (${rangeHigh.toFixed(2)}), bearish rejection`);
+      }
+    }
+
+    if (this.regime === "trend") {
+      if (prevBar && prevBar.close < rangeHigh && lastBar.close > rangeHigh) {
+        side = "buy";
+        this.log("signal", `TREND BUY: Breakout above range high (${rangeHigh.toFixed(2)})`);
+      } else if (prevBar && prevBar.close > rangeLow && lastBar.close < rangeLow) {
+        side = "sell";
+        this.log("signal", `TREND SELL: Breakdown below range low (${rangeLow.toFixed(2)})`);
+      }
+    }
+
+    if (!side) return null;
+
+    const stopLoss = side === "buy" ? price - slDistance : price + slDistance;
+    const takeProfit = side === "buy" ? price + tpDistance : price - tpDistance;
+
+    return {
+      side,
+      symbolId: this.api.symbolId,
+      volume,
+      stopLoss,
+      takeProfit,
+      label: `GRL_${this.regime}_${Date.now()}`,
+    };
+  }
+
+  private async executeSignal(signal: TradeSignal) {
+    try {
+      this.log("order", `Executing ${signal.side.toUpperCase()}: vol=${signal.volume} SL=${signal.stopLoss.toFixed(2)} TP=${signal.takeProfit.toFixed(2)}`);
+      const result = await this.api.placeMarketOrder(signal);
+      this.log("order", `Order executed successfully`);
+
+      const balance = LOCKED_PARAMS.startingBalance + this.totalPnl;
+      if (balance > this.peak) this.peak = balance;
+
+    } catch (err: any) {
+      this.log("error", `Order failed: ${err.message}`);
+    }
+  }
+}

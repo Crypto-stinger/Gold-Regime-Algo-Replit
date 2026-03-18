@@ -92,3 +92,38 @@ The application is built with a clear separation between frontend and backend, e
 - Bangkok timezone backtest now produces 10 trades (previously 2 with wrong params)
 - Bot trades at hours 11 and 13 UTC (7:00-9:00 London open in UTC)
 - Returns 115.5% with 5% max drawdown as designed
+
+## Cloud Live Trading Engine (v3.2)
+
+**Problem Solved**: Exporting .algo files and importing to cTrader caused parameter mismatches. Cloud-based trading eliminates this entirely.
+
+### Architecture:
+- `server/ctrader-api.ts` — WebSocket client for cTrader Open API (JSON protocol)
+  - Connects to `wss://demo.ctraderapi.com:5035` or `wss://live.ctraderapi.com:5035`
+  - Handles app auth, account auth, spot price streaming, order execution
+  - Auto-reconnect with heartbeat
+- `server/live-trader.ts` — Live trading engine using regime-engine.ts
+  - All parameters hardcoded (same as bulletproof locked version)
+  - Risk management enforced server-side (max drawdown, daily loss, consecutive losses)
+  - Real-time regime classification on H1/H4 bars
+  - Trade signal generation and execution
+- `client/src/pages/live-trading-page.tsx` — Dashboard UI
+  - Connection credentials form, start/stop controls
+  - Real-time regime, price, P&L display
+  - Open positions panel, trade log terminal
+  - Locked parameters display
+
+### API Routes:
+- `POST /api/live-trading/connect` — Connect to cTrader with credentials
+- `POST /api/live-trading/disconnect` — Disconnect
+- `POST /api/live-trading/start` — Start live trading engine
+- `POST /api/live-trading/stop` — Stop live trading engine
+- `GET /api/live-trading/status` — Get connection and trader state
+- `GET /api/live-trading/positions` — Get open positions
+- `POST /api/live-trading/close-position` — Close a position
+- `GET /api/live-trading/logs` — Get trade logs
+
+### Required Credentials (from openapi.ctrader.com):
+- Client ID and Client Secret (from app registration)
+- Access Token (OAuth2 token for account)
+- Account ID (ctid trader account)

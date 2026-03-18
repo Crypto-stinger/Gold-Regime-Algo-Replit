@@ -11,7 +11,7 @@ import {
   SidebarMenuItem,
   SidebarFooter,
 } from "@/components/ui/sidebar";
-import { BarChart3, FlaskConical, List, BookOpen, TrendingUp, Brain } from "lucide-react";
+import { BarChart3, FlaskConical, List, BookOpen, TrendingUp, Brain, Radio } from "lucide-react";
 
 const navItems = [
   { title: "Dashboard", url: "/", icon: BarChart3 },
@@ -19,6 +19,7 @@ const navItems = [
   { title: "Trade Log", url: "/trades", icon: List },
   { title: "AI Advisor", url: "/advisor", icon: Brain },
   { title: "Strategy", url: "/strategy", icon: BookOpen },
+  { title: "Live Trading", url: "/live-trading", icon: Radio },
 ];
 
 export function AppSidebar() {
