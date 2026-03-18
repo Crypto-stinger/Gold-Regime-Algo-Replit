@@ -69,6 +69,18 @@ export default function LiveTradingPage() {
     isLive: false,
   });
 
+  const { data: credStatus } = useQuery<{
+    hasClientId: boolean;
+    hasClientSecret: boolean;
+    hasAccessToken: boolean;
+    hasAccountId: boolean;
+    allConfigured: boolean;
+  }>({
+    queryKey: ["/api/live-trading/credentials-status"],
+  });
+
+  const serverCredsReady = credStatus?.allConfigured || false;
+
   const { data: status, refetch: refetchStatus } = useQuery<LiveStatus>({
     queryKey: ["/api/live-trading/status"],
     refetchInterval: 3000,
@@ -169,78 +181,110 @@ export default function LiveTradingPage() {
           <Card data-testid="card-credentials">
             <CardHeader>
               <CardTitle className="text-base flex items-center gap-2">
-                <Shield className="w-4 h-4" /> cTrader API Credentials
+                <Shield className="w-4 h-4" /> cTrader API Connection
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
-              <p className="text-xs text-muted-foreground">
-                Get credentials from <a href="https://openapi.ctrader.com" target="_blank" rel="noopener noreferrer" className="underline text-primary">openapi.ctrader.com</a>. Create an application, then generate an access token.
-              </p>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <Label htmlFor="clientId">Client ID</Label>
-                  <Input
-                    id="clientId"
-                    data-testid="input-client-id"
-                    value={credentials.clientId}
-                    onChange={(e) => setCredentials({ ...credentials, clientId: e.target.value })}
-                    placeholder="Your client ID"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="clientSecret">Client Secret</Label>
-                  <Input
-                    id="clientSecret"
-                    data-testid="input-client-secret"
-                    type="password"
-                    value={credentials.clientSecret}
-                    onChange={(e) => setCredentials({ ...credentials, clientSecret: e.target.value })}
-                    placeholder="Your client secret"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="accessToken">Access Token</Label>
-                  <Input
-                    id="accessToken"
-                    data-testid="input-access-token"
-                    type="password"
-                    value={credentials.accessToken}
-                    onChange={(e) => setCredentials({ ...credentials, accessToken: e.target.value })}
-                    placeholder="OAuth2 access token"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="accountId">Account ID (ctid)</Label>
-                  <Input
-                    id="accountId"
-                    data-testid="input-account-id"
-                    value={credentials.accountId}
-                    onChange={(e) => setCredentials({ ...credentials, accountId: e.target.value })}
-                    placeholder="e.g. 12345678"
-                  />
-                </div>
-              </div>
-              <div className="flex items-center justify-between pt-2">
-                <div className="flex items-center gap-2">
-                  <Switch
-                    id="isLive"
-                    data-testid="switch-is-live"
-                    checked={credentials.isLive}
-                    onCheckedChange={(v) => setCredentials({ ...credentials, isLive: v })}
-                  />
-                  <Label htmlFor="isLive" className={credentials.isLive ? "text-red-500 font-semibold" : ""}>
-                    {credentials.isLive ? "LIVE Account (Real Money!)" : "Demo Account"}
-                  </Label>
-                </div>
-                <Button
-                  data-testid="button-connect"
-                  onClick={() => connectMutation.mutate()}
-                  disabled={connectMutation.isPending || !credentials.clientId || !credentials.accessToken}
-                >
-                  {connectMutation.isPending ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Wifi className="w-4 h-4 mr-1" />}
-                  Connect
-                </Button>
-              </div>
+              {serverCredsReady ? (
+                <>
+                  <div className="flex items-center gap-2 p-3 rounded border bg-green-500/5 border-green-500/20">
+                    <CheckCircle className="w-4 h-4 text-green-500 shrink-0" />
+                    <span className="text-sm">API credentials configured from server secrets. Ready to connect.</span>
+                  </div>
+                  <div className="flex items-center justify-between pt-1">
+                    <div className="flex items-center gap-2">
+                      <Switch
+                        id="isLive"
+                        data-testid="switch-is-live"
+                        checked={credentials.isLive}
+                        onCheckedChange={(v) => setCredentials({ ...credentials, isLive: v })}
+                      />
+                      <Label htmlFor="isLive" className={credentials.isLive ? "text-red-500 font-semibold" : ""}>
+                        {credentials.isLive ? "LIVE Account (Real Money!)" : "Demo Account"}
+                      </Label>
+                    </div>
+                    <Button
+                      data-testid="button-connect"
+                      onClick={() => connectMutation.mutate()}
+                      disabled={connectMutation.isPending}
+                    >
+                      {connectMutation.isPending ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Wifi className="w-4 h-4 mr-1" />}
+                      Connect
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="text-xs text-muted-foreground">
+                    Get credentials from <a href="https://openapi.ctrader.com" target="_blank" rel="noopener noreferrer" className="underline text-primary">openapi.ctrader.com</a>. Create an application, then generate an access token. Or add them as Replit Secrets: CTRADER_CLIENT_ID, CTRADER_CLIENT_SECRET, CTRADER_ACCESS_TOKEN, CTRADER_ACCOUNT_ID.
+                  </p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <Label htmlFor="clientId">Client ID</Label>
+                      <Input
+                        id="clientId"
+                        data-testid="input-client-id"
+                        value={credentials.clientId}
+                        onChange={(e) => setCredentials({ ...credentials, clientId: e.target.value })}
+                        placeholder="Your client ID"
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="clientSecret">Client Secret</Label>
+                      <Input
+                        id="clientSecret"
+                        data-testid="input-client-secret"
+                        type="password"
+                        value={credentials.clientSecret}
+                        onChange={(e) => setCredentials({ ...credentials, clientSecret: e.target.value })}
+                        placeholder="Your client secret"
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="accessToken">Access Token</Label>
+                      <Input
+                        id="accessToken"
+                        data-testid="input-access-token"
+                        type="password"
+                        value={credentials.accessToken}
+                        onChange={(e) => setCredentials({ ...credentials, accessToken: e.target.value })}
+                        placeholder="OAuth2 access token"
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="accountId">Account ID (ctid)</Label>
+                      <Input
+                        id="accountId"
+                        data-testid="input-account-id"
+                        value={credentials.accountId}
+                        onChange={(e) => setCredentials({ ...credentials, accountId: e.target.value })}
+                        placeholder="e.g. 12345678"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between pt-2">
+                    <div className="flex items-center gap-2">
+                      <Switch
+                        id="isLive"
+                        data-testid="switch-is-live"
+                        checked={credentials.isLive}
+                        onCheckedChange={(v) => setCredentials({ ...credentials, isLive: v })}
+                      />
+                      <Label htmlFor="isLive" className={credentials.isLive ? "text-red-500 font-semibold" : ""}>
+                        {credentials.isLive ? "LIVE Account (Real Money!)" : "Demo Account"}
+                      </Label>
+                    </div>
+                    <Button
+                      data-testid="button-connect"
+                      onClick={() => connectMutation.mutate()}
+                      disabled={connectMutation.isPending || !credentials.clientId || !credentials.accessToken}
+                    >
+                      {connectMutation.isPending ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Wifi className="w-4 h-4 mr-1" />}
+                      Connect
+                    </Button>
+                  </div>
+                </>
+              )}
             </CardContent>
           </Card>
         )}

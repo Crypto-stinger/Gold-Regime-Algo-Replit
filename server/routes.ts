@@ -1154,11 +1154,26 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   // ─── Live Trading Engine ─────────────────────────────────────────
 
+  app.get("/api/live-trading/credentials-status", async (req, res) => {
+    res.json({
+      hasClientId: !!process.env.CTRADER_CLIENT_ID,
+      hasClientSecret: !!process.env.CTRADER_CLIENT_SECRET,
+      hasAccessToken: !!process.env.CTRADER_ACCESS_TOKEN,
+      hasAccountId: !!process.env.CTRADER_ACCOUNT_ID,
+      allConfigured: !!(process.env.CTRADER_CLIENT_ID && process.env.CTRADER_CLIENT_SECRET && process.env.CTRADER_ACCESS_TOKEN && process.env.CTRADER_ACCOUNT_ID),
+    });
+  });
+
   app.post("/api/live-trading/connect", async (req, res) => {
     try {
-      const { clientId, clientSecret, accessToken, accountId, isLive } = req.body;
+      const clientId = req.body.clientId || process.env.CTRADER_CLIENT_ID;
+      const clientSecret = req.body.clientSecret || process.env.CTRADER_CLIENT_SECRET;
+      const accessToken = req.body.accessToken || process.env.CTRADER_ACCESS_TOKEN;
+      const accountId = req.body.accountId || process.env.CTRADER_ACCOUNT_ID;
+      const isLive = req.body.isLive;
+
       if (!clientId || !clientSecret || !accessToken || !accountId) {
-        return res.status(400).json({ error: "Missing required fields: clientId, clientSecret, accessToken, accountId" });
+        return res.status(400).json({ error: "Missing required fields: clientId, clientSecret, accessToken, accountId. Set them as environment secrets or provide in request." });
       }
 
       if (activeCTraderAPI?.isConnected) {
