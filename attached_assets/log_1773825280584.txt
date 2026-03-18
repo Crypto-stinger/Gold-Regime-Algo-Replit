@@ -1,0 +1,11 @@
+01/01/2026 00:00:00.000 | Info | CBot instance [Gold Regime V1, XAUUSD, h1] started.
+01/01/2026 23:02:00.000 | Info | GoldRegimeBot started
+01/01/2026 23:02:00.000 | Info | Config: RR=12.8 ATR=1.7000000000000002 Risk=2.1500000000000004% Lev=135x
+30/01/2026 10:00:00.000 | Trade | Executing Market Order to Sell 51 XAUUSD (SL: 14161, TP: 181256)
+30/01/2026 10:00:00.000 | Trade | → Executing Market Order to Sell 51 XAUUSD (SL: 14161, TP: 181256) SUCCEEDED, Position PID1
+02/02/2026 06:39:00.000 | Trade | Modifying position PID1 (SL: 5013.66, TP: 3201.1)
+02/02/2026 06:39:00.000 | Trade | → Modifying position PID1 (SL: 5013.66, TP: 3201.1) SUCCEEDED, Position PID1
+03/03/2026 12:00:00.000 | Trade | Executing Market Order to Sell 67 XAUUSD (SL: 10878, TP: 139233)
+03/03/2026 12:00:00.000 | Trade | → Executing Market Order to Sell 67 XAUUSD (SL: 10878, TP: 139233) SUCCEEDED, Position PID2
+17/03/2026 23:59:00.000 | Info | GoldRegimeBot stopped. Final balance: 10025.96
+17/03/2026 23:59:00.000 | Info | CBot instance [Gold Regime V1, XAUUSD, h1] stopped.

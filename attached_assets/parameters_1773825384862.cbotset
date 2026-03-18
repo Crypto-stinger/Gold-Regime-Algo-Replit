@@ -1,0 +1,42 @@
+{
+  "Chart": {
+    "Symbol": "XAUUSD",
+    "Period": "h1"
+  },
+  "Parameters": {
+    "StartingBalance": "1500.2",
+    "LotSize": "1",
+    "AtrPeriod": "6",
+    "AtrStopMultiplier": "1.7000000000000002",
+    "RewardRatio": "12.8",
+    "CompressionThreshold": "0.017",
+    "ExpansionThreshold": "1.78",
+    "RangeWidthBars": "5",
+    "MidpointBandPct": "0.15000000000000002",
+    "RetestBuffer": "7",
+    "WickRatio": "3.1",
+    "SessionMode": "London+NewYork",
+    "EntryWindowBars": "6",
+    "MaxTradesPerDay": "6",
+    "NewsBeforeMin": "87",
+    "NewsAfterMin": "62",
+    "GapFilterEnabled": "True",
+    "GapThresholdAtr": "0.30000000000000004",
+    "GapCooldownBars": "11",
+    "TrailingStopEnabled": "True",
+    "TrailingStopTriggerR": "4.2",
+    "RiskPerTradePct": "2.1500000000000004",
+    "Leverage": "135",
+    "MaxDrawdownPct": "73.8",
+    "MaxDailyLossPct": "14.5",
+    "MaxConsecutiveLosses": "15",
+    "PostLossCooldownBars": "5",
+    "ReduceSizeAfterLoss": "True",
+    "ReducedRiskPerTradePct": "0.15000000000000002",
+    "AtrRiskScaleEnabled": "True",
+    "AtrRiskScaleThreshold": "1.4",
+    "AtrRiskScaleFactor": "0.25",
+    "SecondTradeRiskFactor": "0.30000000000000004",
+    "SessionORBEnabled": "True"
+  }
+}
