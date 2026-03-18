@@ -3,7 +3,7 @@
     <TargetFramework>net6.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <AssemblyName>GoldRegime_115_5pct</AssemblyName>
+    <AssemblyName>GoldRegime_Locked_115_5pct</AssemblyName>
     <NoWarn>CS0618;CS8618</NoWarn>
   </PropertyGroup>
   <ItemGroup>
