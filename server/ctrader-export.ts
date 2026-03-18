@@ -535,12 +535,12 @@ namespace cAlgo.Robots
                 if (pos.TradeType == TradeType.Buy)
                 {
                     if (Symbol.Bid >= pos.EntryPrice + triggerDistance && pos.StopLoss < pos.EntryPrice)
-                        ModifyPosition(pos, pos.EntryPrice, pos.TakeProfit);
+                        ModifyPosition(pos, pos.EntryPrice, pos.TakeProfit, ProtectionType.Absolute);
                 }
                 else
                 {
                     if (Symbol.Ask <= pos.EntryPrice - triggerDistance && pos.StopLoss > pos.EntryPrice)
-                        ModifyPosition(pos, pos.EntryPrice, pos.TakeProfit);
+                        ModifyPosition(pos, pos.EntryPrice, pos.TakeProfit, ProtectionType.Absolute);
                 }
             }
         }
