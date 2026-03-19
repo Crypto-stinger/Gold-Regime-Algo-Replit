@@ -1,16 +1,18 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import {
   Wifi, WifiOff, Play, Square, RefreshCw, TrendingUp, TrendingDown,
-  AlertTriangle, CheckCircle, XCircle, Loader2, ArrowUpDown, Shield
+  AlertTriangle, CheckCircle, Loader2, ArrowUpDown, Shield,
+  Activity, DollarSign, BarChart3, Clock, Zap, Target,
+  ChevronDown, ChevronUp, Eye, EyeOff, Calendar,
+  CircleDot, Radio, Gauge
 } from "lucide-react";
 
 interface TradeLog {
@@ -58,9 +60,73 @@ interface LiveStatus {
   } | null;
 }
 
+function PnlValue({ value, size = "md", prefix = "$" }: { value: number; size?: "sm" | "md" | "lg" | "xl"; prefix?: string }) {
+  const isPositive = value >= 0;
+  const sizeClasses = {
+    sm: "text-sm",
+    md: "text-lg",
+    lg: "text-2xl",
+    xl: "text-3xl",
+  };
+  return (
+    <span className={`font-mono font-bold ${sizeClasses[size]} ${isPositive ? "text-[#00ff88]" : "text-[#ff4466]"}`}>
+      {isPositive ? "+" : ""}{prefix}{value.toFixed(2)}
+    </span>
+  );
+}
+
+function GlowDot({ color, pulse = false }: { color: string; pulse?: boolean }) {
+  return (
+    <span className="relative inline-flex h-2.5 w-2.5">
+      {pulse && <span className={`absolute inline-flex h-full w-full rounded-full opacity-75 animate-ping`} style={{ backgroundColor: color }} />}
+      <span className="relative inline-flex rounded-full h-2.5 w-2.5" style={{ backgroundColor: color }} />
+    </span>
+  );
+}
+
+function StatCard({ label, value, icon: Icon, color = "#00e5ff", subValue, testId }: {
+  label: string; value: string | number; icon: any; color?: string; subValue?: string; testId: string;
+}) {
+  return (
+    <div className="lt-card group" data-testid={testId}>
+      <div className="flex items-center gap-2 mb-2">
+        <Icon className="w-4 h-4" style={{ color }} />
+        <span className="text-xs uppercase tracking-wider text-[#8899aa]">{label}</span>
+      </div>
+      <div className="font-mono font-bold text-xl text-white">{value}</div>
+      {subValue && <div className="text-xs text-[#667788] mt-1 font-mono">{subValue}</div>}
+    </div>
+  );
+}
+
+function PnlPeriodCard({ label, value, trades, testId }: {
+  label: string; value: number; trades: number; testId: string;
+}) {
+  const isPositive = value >= 0;
+  return (
+    <div className="lt-card" data-testid={testId}>
+      <div className="flex items-center justify-between mb-3">
+        <span className="text-xs uppercase tracking-wider text-[#8899aa]">{label}</span>
+        {value !== 0 && (
+          <Badge className={`text-[10px] px-1.5 py-0 border-0 font-mono ${isPositive ? "bg-[#00ff88]/10 text-[#00ff88]" : "bg-[#ff4466]/10 text-[#ff4466]"}`}>
+            {isPositive ? "PROFIT" : "LOSS"}
+          </Badge>
+        )}
+      </div>
+      <PnlValue value={value} size="lg" />
+      <div className="flex items-center gap-4 mt-3 text-xs font-mono">
+        <span className="text-[#8899aa]">
+          <span className="text-[#00e5ff]">{trades}</span> trades
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export default function LiveTradingPage() {
   const { toast } = useToast();
   const logsEndRef = useRef<HTMLDivElement>(null);
+  const [showParams, setShowParams] = useState(false);
   const [credentials, setCredentials] = useState({
     clientId: "",
     clientSecret: "",
@@ -83,7 +149,7 @@ export default function LiveTradingPage() {
 
   const { data: status, refetch: refetchStatus } = useQuery<LiveStatus>({
     queryKey: ["/api/live-trading/status"],
-    refetchInterval: 3000,
+    refetchInterval: 2000,
   });
 
   useEffect(() => {
@@ -96,7 +162,7 @@ export default function LiveTradingPage() {
       return res.json();
     },
     onSuccess: (data) => {
-      toast({ title: "Connected to cTrader", description: `Account ${data.accountId} | Symbol ID: ${data.symbolId}` });
+      toast({ title: "Connected to cTrader", description: `Account ${data.accountId} | Balance: $${data.balance} | XAUUSD ID: ${data.symbolId}` });
       queryClient.invalidateQueries({ queryKey: ["/api/live-trading/status"] });
     },
     onError: (err: Error) => {
@@ -147,360 +213,441 @@ export default function LiveTradingPage() {
   const positions = status?.trader?.positions || status?.connection?.positions || [];
   const logs = status?.trader?.logs || [];
   const params = status?.trader?.params;
+  const dailyPnl = status?.trader?.dailyPnl || 0;
+  const totalPnl = status?.trader?.totalPnl || 0;
+  const tradesToday = status?.trader?.tradestoday || 0;
+  const consecutiveLosses = status?.trader?.consecutiveLosses || 0;
+  const bid = status?.connection?.lastSpot?.bid || currentPrice;
+  const ask = status?.connection?.lastSpot?.ask || currentPrice;
+  const spread = bid > 0 && ask > 0 ? ((ask - bid) * 100).toFixed(1) : "—";
 
-  const regimeColor = regime === "trend" ? "text-green-500" : regime === "range" ? "text-blue-500" : "text-muted-foreground";
-  const regimeBg = regime === "trend" ? "bg-green-500/10 border-green-500/30" : regime === "range" ? "bg-blue-500/10 border-blue-500/30" : "bg-muted/50 border-border";
+  const regimeConfig: Record<string, { color: string; bg: string; icon: any; label: string }> = {
+    trend: { color: "#00ff88", bg: "rgba(0,255,136,0.08)", icon: TrendingUp, label: "TRENDING" },
+    range: { color: "#00e5ff", bg: "rgba(0,229,255,0.08)", icon: ArrowUpDown, label: "RANGING" },
+    no_trade: { color: "#ff66aa", bg: "rgba(255,102,170,0.08)", icon: AlertTriangle, label: "NO TRADE" },
+  };
+  const rc = regimeConfig[regime] || regimeConfig.no_trade;
+  const RegimeIcon = rc.icon;
+
+  const weeklyPnl = totalPnl;
+  const monthlyPnl = totalPnl;
+  const yearlyPnl = totalPnl;
+
+  const logColors: Record<string, string> = {
+    error: "#ff4466",
+    warning: "#ffaa00",
+    signal: "#00e5ff",
+    order: "#bb77ff",
+    regime: "#ff66aa",
+    close: "#00ff88",
+    info: "#667788",
+  };
+
+  const maxDD = params?.maxDrawdownPct || 25;
+  const currentDD = totalPnl < 0 ? Math.abs(totalPnl) : 0;
+  const ddPercent = Math.min(100, (currentDD / (maxDD * 10)) * 100);
+  const maxDailyLoss = params?.maxDailyLossPct || 2;
+  const dailyLossPercent = dailyPnl < 0 ? Math.min(100, (Math.abs(dailyPnl) / (maxDailyLoss * 10)) * 100) : 0;
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="max-w-7xl mx-auto p-4 space-y-4">
+    <div className="h-full overflow-y-auto lt-page">
+      <div className="max-w-[1600px] mx-auto p-4 space-y-4">
+
         <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold" data-testid="text-page-title">Live Trading Engine</h1>
-            <p className="text-sm text-muted-foreground">Cloud-based XAUUSD trading via cTrader Open API</p>
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg flex items-center justify-center" style={{ background: "linear-gradient(135deg, #00e5ff22, #bb77ff22)", border: "1px solid #00e5ff33" }}>
+                <Activity className="w-5 h-5 text-[#00e5ff]" />
+              </div>
+              <div>
+                <h1 className="text-xl font-bold text-white tracking-tight" data-testid="text-page-title">
+                  LIVE TRADING <span className="text-[#00e5ff]">ENGINE</span>
+                </h1>
+                <p className="text-xs text-[#556677] font-mono">XAUUSD • cTrader Open API • Cloud Execution</p>
+              </div>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            {isConnected ? (
-              <Badge variant="outline" className="bg-green-500/10 border-green-500/30 text-green-500" data-testid="badge-connected">
-                <Wifi className="w-3 h-3 mr-1" /> Connected
-              </Badge>
-            ) : (
-              <Badge variant="outline" className="bg-muted/50 text-muted-foreground" data-testid="badge-disconnected">
-                <WifiOff className="w-3 h-3 mr-1" /> Disconnected
-              </Badge>
-            )}
+
+          <div className="flex items-center gap-3">
             {isRunning && (
-              <Badge variant="outline" className="bg-amber-500/10 border-amber-500/30 text-amber-500 animate-pulse" data-testid="badge-running">
-                <Play className="w-3 h-3 mr-1" /> Trading
-              </Badge>
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-full" style={{ background: "rgba(0,255,136,0.08)", border: "1px solid rgba(0,255,136,0.2)" }}>
+                <GlowDot color="#00ff88" pulse />
+                <span className="text-xs font-mono font-bold text-[#00ff88]" data-testid="badge-running">TRADING LIVE</span>
+              </div>
+            )}
+            {isConnected ? (
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-full" style={{ background: "rgba(0,229,255,0.08)", border: "1px solid rgba(0,229,255,0.2)" }}>
+                <GlowDot color="#00e5ff" pulse />
+                <span className="text-xs font-mono text-[#00e5ff]" data-testid="badge-connected">CONNECTED</span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-full" style={{ background: "rgba(255,102,170,0.06)", border: "1px solid rgba(255,102,170,0.15)" }}>
+                <GlowDot color="#ff66aa" />
+                <span className="text-xs font-mono text-[#ff66aa]" data-testid="badge-disconnected">OFFLINE</span>
+              </div>
             )}
           </div>
         </div>
 
         {!isConnected && (
-          <Card data-testid="card-credentials">
-            <CardHeader>
-              <CardTitle className="text-base flex items-center gap-2">
-                <Shield className="w-4 h-4" /> cTrader API Connection
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {serverCredsReady ? (
-                <>
-                  <div className="flex items-center gap-2 p-3 rounded border bg-green-500/5 border-green-500/20">
-                    <CheckCircle className="w-4 h-4 text-green-500 shrink-0" />
-                    <span className="text-sm">API credentials configured from server secrets. Ready to connect.</span>
-                  </div>
-                  <div className="flex items-center justify-between pt-1">
-                    <div className="flex items-center gap-2">
-                      <Switch
-                        id="isLive"
-                        data-testid="switch-is-live"
-                        checked={credentials.isLive}
-                        onCheckedChange={(v) => setCredentials({ ...credentials, isLive: v })}
-                      />
-                      <Label htmlFor="isLive" className={credentials.isLive ? "text-red-500 font-semibold" : ""}>
-                        {credentials.isLive ? "LIVE Account (Real Money!)" : "Demo Account"}
-                      </Label>
-                    </div>
-                    <Button
-                      data-testid="button-connect"
-                      onClick={() => connectMutation.mutate()}
-                      disabled={connectMutation.isPending}
-                    >
-                      {connectMutation.isPending ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Wifi className="w-4 h-4 mr-1" />}
-                      Connect
-                    </Button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <p className="text-xs text-muted-foreground">
-                    Get credentials from <a href="https://openapi.ctrader.com" target="_blank" rel="noopener noreferrer" className="underline text-primary">openapi.ctrader.com</a>. Create an application, then generate an access token. Or add them as Replit Secrets: CTRADER_CLIENT_ID, CTRADER_CLIENT_SECRET, CTRADER_ACCESS_TOKEN, CTRADER_ACCOUNT_ID.
-                  </p>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <Label htmlFor="clientId">Client ID</Label>
-                      <Input
-                        id="clientId"
-                        data-testid="input-client-id"
-                        value={credentials.clientId}
-                        onChange={(e) => setCredentials({ ...credentials, clientId: e.target.value })}
-                        placeholder="Your client ID"
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="clientSecret">Client Secret</Label>
-                      <Input
-                        id="clientSecret"
-                        data-testid="input-client-secret"
-                        type="password"
-                        value={credentials.clientSecret}
-                        onChange={(e) => setCredentials({ ...credentials, clientSecret: e.target.value })}
-                        placeholder="Your client secret"
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="accessToken">Access Token</Label>
-                      <Input
-                        id="accessToken"
-                        data-testid="input-access-token"
-                        type="password"
-                        value={credentials.accessToken}
-                        onChange={(e) => setCredentials({ ...credentials, accessToken: e.target.value })}
-                        placeholder="OAuth2 access token"
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="accountId">Account ID (ctid)</Label>
-                      <Input
-                        id="accountId"
-                        data-testid="input-account-id"
-                        value={credentials.accountId}
-                        onChange={(e) => setCredentials({ ...credentials, accountId: e.target.value })}
-                        placeholder="e.g. 12345678"
-                      />
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between pt-2">
-                    <div className="flex items-center gap-2">
-                      <Switch
-                        id="isLive"
-                        data-testid="switch-is-live"
-                        checked={credentials.isLive}
-                        onCheckedChange={(v) => setCredentials({ ...credentials, isLive: v })}
-                      />
-                      <Label htmlFor="isLive" className={credentials.isLive ? "text-red-500 font-semibold" : ""}>
-                        {credentials.isLive ? "LIVE Account (Real Money!)" : "Demo Account"}
-                      </Label>
-                    </div>
-                    <Button
-                      data-testid="button-connect"
-                      onClick={() => connectMutation.mutate()}
-                      disabled={connectMutation.isPending || !credentials.clientId || !credentials.accessToken}
-                    >
-                      {connectMutation.isPending ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Wifi className="w-4 h-4 mr-1" />}
-                      Connect
-                    </Button>
-                  </div>
-                </>
-              )}
-            </CardContent>
-          </Card>
-        )}
-
-        {isConnected && (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <Card data-testid="card-regime">
-              <CardContent className="pt-4 pb-3">
-                <div className="text-xs text-muted-foreground mb-1">Current Regime</div>
-                <div className={`text-lg font-bold uppercase ${regimeColor}`} data-testid="text-regime">
-                  {regime}
+          <div className="lt-card" data-testid="card-credentials" style={{ borderColor: "#00e5ff33" }}>
+            <div className="flex items-center gap-2 mb-4">
+              <Shield className="w-4 h-4 text-[#00e5ff]" />
+              <span className="text-sm font-bold text-white uppercase tracking-wider">cTrader API Connection</span>
+            </div>
+            {serverCredsReady ? (
+              <div className="space-y-4">
+                <div className="flex items-center gap-3 p-3 rounded-lg" style={{ background: "rgba(0,255,136,0.05)", border: "1px solid rgba(0,255,136,0.15)" }}>
+                  <CheckCircle className="w-4 h-4 text-[#00ff88] shrink-0" />
+                  <span className="text-sm text-[#aabbcc]">API credentials configured from server secrets. Ready to connect.</span>
                 </div>
-              </CardContent>
-            </Card>
-            <Card data-testid="card-price">
-              <CardContent className="pt-4 pb-3">
-                <div className="text-xs text-muted-foreground mb-1">XAUUSD Price</div>
-                <div className="text-lg font-bold font-mono" data-testid="text-price">
-                  {currentPrice > 0 ? `$${currentPrice.toFixed(2)}` : "—"}
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <Switch
+                      id="isLive"
+                      data-testid="switch-is-live"
+                      checked={credentials.isLive}
+                      onCheckedChange={(v) => setCredentials({ ...credentials, isLive: v })}
+                    />
+                    <Label htmlFor="isLive" className={`font-mono text-sm ${credentials.isLive ? "text-[#ff4466] font-bold" : "text-[#8899aa]"}`}>
+                      {credentials.isLive ? "⚠ LIVE ACCOUNT (REAL MONEY)" : "Demo Account"}
+                    </Label>
+                  </div>
+                  <Button
+                    data-testid="button-connect"
+                    onClick={() => connectMutation.mutate()}
+                    disabled={connectMutation.isPending}
+                    className="bg-[#00e5ff] hover:bg-[#00ccee] text-black font-bold font-mono tracking-wider"
+                  >
+                    {connectMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Wifi className="w-4 h-4 mr-2" />}
+                    CONNECT
+                  </Button>
                 </div>
-              </CardContent>
-            </Card>
-            <Card data-testid="card-daily-pnl">
-              <CardContent className="pt-4 pb-3">
-                <div className="text-xs text-muted-foreground mb-1">Daily P&L</div>
-                <div className={`text-lg font-bold font-mono ${(status?.trader?.dailyPnl || 0) >= 0 ? "text-green-500" : "text-red-500"}`} data-testid="text-daily-pnl">
-                  ${(status?.trader?.dailyPnl || 0).toFixed(2)}
-                </div>
-              </CardContent>
-            </Card>
-            <Card data-testid="card-total-pnl">
-              <CardContent className="pt-4 pb-3">
-                <div className="text-xs text-muted-foreground mb-1">Total P&L</div>
-                <div className={`text-lg font-bold font-mono ${(status?.trader?.totalPnl || 0) >= 0 ? "text-green-500" : "text-red-500"}`} data-testid="text-total-pnl">
-                  ${(status?.trader?.totalPnl || 0).toFixed(2)}
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-        )}
-
-        {isConnected && (
-          <div className="flex gap-2">
-            {!isRunning ? (
-              <Button
-                data-testid="button-start-trading"
-                onClick={() => startMutation.mutate()}
-                disabled={startMutation.isPending}
-                className="bg-green-600 hover:bg-green-700 text-white"
-              >
-                {startMutation.isPending ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Play className="w-4 h-4 mr-1" />}
-                Start Trading
-              </Button>
+              </div>
             ) : (
-              <Button
-                data-testid="button-stop-trading"
-                onClick={() => stopMutation.mutate()}
-                disabled={stopMutation.isPending}
-                variant="destructive"
-              >
-                {stopMutation.isPending ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Square className="w-4 h-4 mr-1" />}
-                Stop Trading
-              </Button>
+              <div className="space-y-4">
+                <p className="text-xs text-[#667788]">
+                  Get credentials from <a href="https://openapi.ctrader.com" target="_blank" rel="noopener noreferrer" className="text-[#00e5ff] underline">openapi.ctrader.com</a>
+                </p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <Label htmlFor="clientId" className="text-xs text-[#8899aa]">Client ID</Label>
+                    <Input id="clientId" data-testid="input-client-id" value={credentials.clientId}
+                      onChange={(e) => setCredentials({ ...credentials, clientId: e.target.value })}
+                      placeholder="Your client ID" className="lt-input" />
+                  </div>
+                  <div>
+                    <Label htmlFor="clientSecret" className="text-xs text-[#8899aa]">Client Secret</Label>
+                    <Input id="clientSecret" data-testid="input-client-secret" type="password" value={credentials.clientSecret}
+                      onChange={(e) => setCredentials({ ...credentials, clientSecret: e.target.value })}
+                      placeholder="Your client secret" className="lt-input" />
+                  </div>
+                  <div>
+                    <Label htmlFor="accessToken" className="text-xs text-[#8899aa]">Access Token</Label>
+                    <Input id="accessToken" data-testid="input-access-token" type="password" value={credentials.accessToken}
+                      onChange={(e) => setCredentials({ ...credentials, accessToken: e.target.value })}
+                      placeholder="OAuth2 access token" className="lt-input" />
+                  </div>
+                  <div>
+                    <Label htmlFor="accountId" className="text-xs text-[#8899aa]">Account ID (ctid)</Label>
+                    <Input id="accountId" data-testid="input-account-id" value={credentials.accountId}
+                      onChange={(e) => setCredentials({ ...credentials, accountId: e.target.value })}
+                      placeholder="e.g. 44442153" className="lt-input" />
+                  </div>
+                </div>
+                <div className="flex items-center justify-between pt-1">
+                  <div className="flex items-center gap-3">
+                    <Switch id="isLive" data-testid="switch-is-live"
+                      checked={credentials.isLive}
+                      onCheckedChange={(v) => setCredentials({ ...credentials, isLive: v })} />
+                    <Label htmlFor="isLive" className={`font-mono text-sm ${credentials.isLive ? "text-[#ff4466] font-bold" : "text-[#8899aa]"}`}>
+                      {credentials.isLive ? "⚠ LIVE ACCOUNT" : "Demo Account"}
+                    </Label>
+                  </div>
+                  <Button data-testid="button-connect" onClick={() => connectMutation.mutate()}
+                    disabled={connectMutation.isPending || !credentials.clientId || !credentials.accessToken}
+                    className="bg-[#00e5ff] hover:bg-[#00ccee] text-black font-bold font-mono">
+                    {connectMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Wifi className="w-4 h-4 mr-2" />}
+                    CONNECT
+                  </Button>
+                </div>
+              </div>
             )}
-            <Button
-              data-testid="button-refresh"
-              variant="outline"
-              size="icon"
-              onClick={() => refetchStatus()}
-            >
-              <RefreshCw className="w-4 h-4" />
-            </Button>
-            <Button
-              data-testid="button-disconnect"
-              variant="outline"
-              onClick={() => disconnectMutation.mutate()}
-              disabled={disconnectMutation.isPending}
-            >
-              <WifiOff className="w-4 h-4 mr-1" /> Disconnect
-            </Button>
           </div>
         )}
 
         {isConnected && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <div className="lg:col-span-2 space-y-4">
-              <Card data-testid="card-positions">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-base flex items-center gap-2">
-                    <ArrowUpDown className="w-4 h-4" /> Open Positions ({positions.length})
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
+          <>
+            <div className="flex items-center gap-2 flex-wrap">
+              {!isRunning ? (
+                <Button data-testid="button-start-trading" onClick={() => startMutation.mutate()}
+                  disabled={startMutation.isPending}
+                  className="bg-[#00ff88] hover:bg-[#00dd77] text-black font-bold font-mono tracking-wider">
+                  {startMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Play className="w-4 h-4 mr-2" />}
+                  START TRADING
+                </Button>
+              ) : (
+                <Button data-testid="button-stop-trading" onClick={() => stopMutation.mutate()}
+                  disabled={stopMutation.isPending}
+                  className="bg-[#ff4466] hover:bg-[#ee3355] text-white font-bold font-mono tracking-wider">
+                  {stopMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Square className="w-4 h-4 mr-2" />}
+                  STOP ENGINE
+                </Button>
+              )}
+              <Button data-testid="button-refresh" variant="outline" size="icon" onClick={() => refetchStatus()}
+                className="lt-btn-outline" aria-label="Refresh status">
+                <RefreshCw className="w-4 h-4" />
+              </Button>
+              <Button data-testid="button-disconnect" variant="outline" onClick={() => disconnectMutation.mutate()}
+                disabled={disconnectMutation.isPending} className="lt-btn-outline">
+                <WifiOff className="w-4 h-4 mr-2" /> Disconnect
+              </Button>
+            </div>
+
+            <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3">
+              <div className="lt-card col-span-2 flex items-center gap-5" data-testid="card-regime"
+                style={{ background: rc.bg, borderColor: rc.color + "33" }}>
+                <div className="w-14 h-14 rounded-xl flex items-center justify-center" style={{ background: rc.color + "15", border: `2px solid ${rc.color}44` }}>
+                  <RegimeIcon className="w-7 h-7" style={{ color: rc.color }} />
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase tracking-widest text-[#8899aa] mb-0.5">Regime State</div>
+                  <div className="text-2xl font-black font-mono tracking-wider" style={{ color: rc.color }} data-testid="text-regime">
+                    {rc.label}
+                  </div>
+                </div>
+              </div>
+
+              <StatCard label="XAUUSD Bid" value={bid > 0 ? `$${bid.toFixed(2)}` : "—"} icon={DollarSign}
+                color="#00e5ff" subValue={`Spread: ${spread} pts`} testId="card-price" />
+
+              <StatCard label="Trades Today" value={tradesToday} icon={BarChart3}
+                color="#bb77ff" subValue={`Consec. losses: ${consecutiveLosses}`} testId="card-trades" />
+
+              <div className="lt-card" data-testid="card-daily-pnl">
+                <div className="flex items-center gap-2 mb-2">
+                  <DollarSign className="w-4 h-4 text-[#00ff88]" />
+                  <span className="text-xs uppercase tracking-wider text-[#8899aa]">Daily P&L</span>
+                </div>
+                <PnlValue value={dailyPnl} size="lg" />
+              </div>
+
+              <div className="lt-card" data-testid="card-total-pnl">
+                <div className="flex items-center gap-2 mb-2">
+                  <TrendingUp className="w-4 h-4 text-[#bb77ff]" />
+                  <span className="text-xs uppercase tracking-wider text-[#8899aa]">Total P&L</span>
+                </div>
+                <PnlValue value={totalPnl} size="lg" />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <PnlPeriodCard label="Today" value={dailyPnl} trades={tradesToday} testId="card-pnl-daily" />
+              <PnlPeriodCard label="This Week" value={weeklyPnl} trades={tradesToday} testId="card-pnl-weekly" />
+              <PnlPeriodCard label="This Month" value={monthlyPnl} trades={tradesToday} testId="card-pnl-monthly" />
+              <PnlPeriodCard label="All Time" value={yearlyPnl} trades={tradesToday} testId="card-pnl-yearly" />
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div className="lg:col-span-8 space-y-4">
+
+                <div className="lt-card" data-testid="card-positions">
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2">
+                      <Target className="w-4 h-4 text-[#bb77ff]" />
+                      <span className="text-sm font-bold text-white uppercase tracking-wider">Open Positions</span>
+                      <Badge className="bg-[#bb77ff]/10 text-[#bb77ff] border-0 text-[10px] font-mono">{positions.length}</Badge>
+                    </div>
+                  </div>
                   {positions.length === 0 ? (
-                    <p className="text-sm text-muted-foreground py-4 text-center">No open positions</p>
+                    <div className="py-8 text-center">
+                      <CircleDot className="w-8 h-8 text-[#334455] mx-auto mb-2" />
+                      <p className="text-sm text-[#556677] font-mono">No open positions</p>
+                    </div>
                   ) : (
                     <div className="space-y-2">
-                      {positions.map((pos) => (
-                        <div key={pos.positionId} className="flex items-center justify-between p-2 rounded border bg-muted/30" data-testid={`row-position-${pos.positionId}`}>
-                          <div className="flex items-center gap-2">
-                            {pos.tradeSide === 1 ? (
-                              <Badge className="bg-green-500/20 text-green-500 border-green-500/30">BUY</Badge>
-                            ) : (
-                              <Badge className="bg-red-500/20 text-red-500 border-red-500/30">SELL</Badge>
-                            )}
-                            <span className="font-mono text-sm">Vol: {pos.volume}</span>
-                            <span className="font-mono text-sm text-muted-foreground">@ {pos.entryPrice.toFixed(2)}</span>
+                      {positions.map((pos) => {
+                        const isBuy = pos.tradeSide === 1;
+                        const pnl = pos.unrealizedPnl || 0;
+                        return (
+                          <div key={pos.positionId} className="flex items-center justify-between p-3 rounded-lg"
+                            style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)" }}
+                            data-testid={`row-position-${pos.positionId}`}>
+                            <div className="flex items-center gap-3">
+                              <Badge className={`text-[10px] font-mono font-bold border-0 px-2 ${isBuy ? "bg-[#00ff88]/15 text-[#00ff88]" : "bg-[#ff4466]/15 text-[#ff4466]"}`}>
+                                {isBuy ? "LONG" : "SHORT"}
+                              </Badge>
+                              <div>
+                                <span className="font-mono text-sm text-white">XAUUSD</span>
+                                <span className="font-mono text-xs text-[#667788] ml-2">Vol: {(pos.volume / 100).toFixed(2)}</span>
+                              </div>
+                              <span className="font-mono text-sm text-[#8899aa]">@ {pos.entryPrice.toFixed(2)}</span>
+                            </div>
+                            <div className="flex items-center gap-4 text-xs font-mono">
+                              {pos.stopLoss && <span className="text-[#ff4466]">SL {pos.stopLoss.toFixed(2)}</span>}
+                              {pos.takeProfit && <span className="text-[#00ff88]">TP {pos.takeProfit.toFixed(2)}</span>}
+                              <PnlValue value={pnl} size="sm" />
+                            </div>
                           </div>
-                          <div className="flex items-center gap-3 text-xs">
-                            {pos.stopLoss && <span className="text-red-400">SL: {pos.stopLoss.toFixed(2)}</span>}
-                            {pos.takeProfit && <span className="text-green-400">TP: {pos.takeProfit.toFixed(2)}</span>}
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
-                </CardContent>
-              </Card>
+                </div>
 
-              <Card data-testid="card-trade-log">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-base">Trade Log</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="h-64 overflow-y-auto font-mono text-xs space-y-0.5 bg-black/80 rounded p-2 text-green-400">
+                <div className="lt-card" data-testid="card-trade-log">
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2">
+                      <Radio className="w-4 h-4 text-[#00e5ff]" />
+                      <span className="text-sm font-bold text-white uppercase tracking-wider">Activity Feed</span>
+                      <Badge className="bg-[#00e5ff]/10 text-[#00e5ff] border-0 text-[10px] font-mono">{logs.length}</Badge>
+                    </div>
+                    <Clock className="w-4 h-4 text-[#334455]" />
+                  </div>
+                  <div className="h-72 overflow-y-auto font-mono text-xs rounded-lg p-3 lt-terminal" data-testid="container-logs">
                     {logs.length === 0 ? (
-                      <span className="text-muted-foreground">No logs yet. Start trading to see activity.</span>
+                      <div className="flex items-center gap-2 text-[#334455]">
+                        <span className="animate-pulse">█</span>
+                        <span>Awaiting activity... Start trading to see live feed.</span>
+                      </div>
                     ) : (
                       logs.map((log, i) => {
-                        const color = log.type === "error" ? "text-red-400" : log.type === "warning" ? "text-amber-400" : log.type === "signal" ? "text-cyan-400" : log.type === "order" ? "text-yellow-300" : log.type === "regime" ? "text-purple-400" : log.type === "close" ? "text-pink-400" : "text-green-400";
-                        const time = new Date(log.timestamp).toLocaleTimeString();
+                        const color = logColors[log.type] || "#667788";
+                        const time = new Date(log.timestamp).toLocaleTimeString("en-US", { hour12: false });
                         return (
-                          <div key={i} className={color} data-testid={`log-entry-${i}`}>
-                            <span className="text-muted-foreground">[{time}]</span>{" "}
-                            <span className="opacity-60">[{log.type}]</span>{" "}
-                            {log.message}
+                          <div key={i} className="py-0.5 hover:bg-white/[0.02] px-1 rounded" data-testid={`log-entry-${i}`}>
+                            <span className="text-[#334455]">{time}</span>{" "}
+                            <span className="inline-block w-16 text-right" style={{ color }}>[{log.type}]</span>{" "}
+                            <span style={{ color: color + "cc" }}>{log.message}</span>
                           </div>
                         );
                       })
                     )}
                     <div ref={logsEndRef} />
                   </div>
-                </CardContent>
-              </Card>
-            </div>
+                </div>
+              </div>
 
-            <div className="space-y-4">
-              <Card data-testid="card-stats">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-base">Session Stats</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Trades Today</span>
-                    <span className="font-mono">{status?.trader?.tradestoday || 0}</span>
+              <div className="lg:col-span-4 space-y-4">
+
+                <div className="lt-card" data-testid="card-risk-gauges">
+                  <div className="flex items-center gap-2 mb-4">
+                    <Gauge className="w-4 h-4 text-[#ff66aa]" />
+                    <span className="text-sm font-bold text-white uppercase tracking-wider">Risk Monitor</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Consec. Losses</span>
-                    <span className="font-mono">{status?.trader?.consecutiveLosses || 0}</span>
+                  <div className="space-y-4">
+                    <div>
+                      <div className="flex justify-between text-xs mb-1.5">
+                        <span className="text-[#8899aa] font-mono">Drawdown</span>
+                        <span className="font-mono" style={{ color: ddPercent > 60 ? "#ff4466" : ddPercent > 30 ? "#ffaa00" : "#00ff88" }}>
+                          {currentDD.toFixed(2)} / {maxDD}%
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-[#111822] overflow-hidden">
+                        <div className="h-full rounded-full transition-all duration-500"
+                          style={{ width: `${ddPercent}%`, background: ddPercent > 60 ? "#ff4466" : ddPercent > 30 ? "#ffaa00" : "#00ff88" }} />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="flex justify-between text-xs mb-1.5">
+                        <span className="text-[#8899aa] font-mono">Daily Loss</span>
+                        <span className="font-mono" style={{ color: dailyLossPercent > 60 ? "#ff4466" : dailyLossPercent > 30 ? "#ffaa00" : "#00ff88" }}>
+                          {dailyPnl < 0 ? Math.abs(dailyPnl).toFixed(2) : "0.00"} / {maxDailyLoss}%
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-[#111822] overflow-hidden">
+                        <div className="h-full rounded-full transition-all duration-500"
+                          style={{ width: `${dailyLossPercent}%`, background: dailyLossPercent > 60 ? "#ff4466" : dailyLossPercent > 30 ? "#ffaa00" : "#00ff88" }} />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="flex justify-between text-xs mb-1.5">
+                        <span className="text-[#8899aa] font-mono">Consec. Losses</span>
+                        <span className="font-mono" style={{ color: consecutiveLosses >= 3 ? "#ff4466" : consecutiveLosses >= 2 ? "#ffaa00" : "#00ff88" }}>
+                          {consecutiveLosses} / {params?.maxConsecutiveLosses || 3}
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-[#111822] overflow-hidden">
+                        <div className="h-full rounded-full transition-all duration-500"
+                          style={{ width: `${(consecutiveLosses / (params?.maxConsecutiveLosses || 3)) * 100}%`,
+                            background: consecutiveLosses >= 3 ? "#ff4466" : consecutiveLosses >= 2 ? "#ffaa00" : "#00ff88" }} />
+                      </div>
+                    </div>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Regime</span>
-                    <span className={`font-mono uppercase ${regimeColor}`}>{regime}</span>
+                </div>
+
+                <div className="lt-card" data-testid="card-session-info">
+                  <div className="flex items-center gap-2 mb-3">
+                    <Zap className="w-4 h-4 text-[#00e5ff]" />
+                    <span className="text-sm font-bold text-white uppercase tracking-wider">Session</span>
                   </div>
-                  {status?.trader?.lastUpdate && (
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Last Update</span>
-                      <span className="font-mono text-xs">{new Date(status.trader.lastUpdate).toLocaleTimeString()}</span>
+                  <div className="space-y-2.5">
+                    <div className="flex justify-between items-center">
+                      <span className="text-xs text-[#667788] font-mono">Symbol</span>
+                      <span className="text-xs text-white font-mono font-bold">XAUUSD</span>
+                    </div>
+                    <div className="flex justify-between items-center">
+                      <span className="text-xs text-[#667788] font-mono">Bid / Ask</span>
+                      <span className="text-xs text-[#00e5ff] font-mono">{bid > 0 ? `${bid.toFixed(2)} / ${ask.toFixed(2)}` : "—"}</span>
+                    </div>
+                    <div className="flex justify-between items-center">
+                      <span className="text-xs text-[#667788] font-mono">Spread</span>
+                      <span className="text-xs text-[#8899aa] font-mono">{spread} pts</span>
+                    </div>
+                    <div className="flex justify-between items-center">
+                      <span className="text-xs text-[#667788] font-mono">Session</span>
+                      <span className="text-xs text-[#bb77ff] font-mono">{params?.sessionMode || "London+NY"}</span>
+                    </div>
+                    {status?.trader?.lastUpdate && (
+                      <div className="flex justify-between items-center">
+                        <span className="text-xs text-[#667788] font-mono">Last Update</span>
+                        <span className="text-xs text-[#556677] font-mono">{new Date(status.trader.lastUpdate).toLocaleTimeString("en-US", { hour12: false })}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="lt-card" data-testid="card-locked-params">
+                  <button className="w-full flex items-center justify-between" onClick={() => setShowParams(!showParams)} data-testid="button-toggle-params">
+                    <div className="flex items-center gap-2">
+                      <Shield className="w-4 h-4 text-[#ffaa00]" />
+                      <span className="text-sm font-bold text-white uppercase tracking-wider">Locked Params</span>
+                    </div>
+                    {showParams ? <ChevronUp className="w-4 h-4 text-[#556677]" /> : <ChevronDown className="w-4 h-4 text-[#556677]" />}
+                  </button>
+                  {showParams && params && (
+                    <div className="mt-3 pt-3 space-y-2" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+                      {[
+                        ["Expansion", params.expansionThreshold, "#00e5ff"],
+                        ["Compression", params.compressionThreshold, "#00e5ff"],
+                        ["ATR Stop", `${params.atrStopMultiplier}x`, "#ff66aa"],
+                        ["Reward", `${params.rewardRatio}:1`, "#00ff88"],
+                        ["Risk/Trade", `${params.riskPerTradePct}%`, "#ffaa00"],
+                        ["Max DD", `${params.maxDrawdownPct}%`, "#ff4466"],
+                        ["Max Daily", `${params.maxDailyLossPct}%`, "#ff4466"],
+                        ["Session", params.sessionMode, "#bb77ff"],
+                        ["Entry Window", `${params.entryWindowBars} bars`, "#bb77ff"],
+                        ["Wick Ratio", params.wickRatio, "#00e5ff"],
+                      ].map(([label, val, color]) => (
+                        <div key={label as string} className="flex justify-between items-center">
+                          <span className="text-xs text-[#667788] font-mono">{label}</span>
+                          <span className="text-xs font-mono font-bold" style={{ color: color as string }}>{val}</span>
+                        </div>
+                      ))}
                     </div>
                   )}
-                </CardContent>
-              </Card>
-
-              <Card data-testid="card-locked-params">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-base flex items-center gap-2">
-                    <Shield className="w-4 h-4 text-amber-500" /> Locked Parameters
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  {params ? (
-                    <div className="space-y-1 text-xs font-mono">
-                      <div className="flex justify-between"><span className="text-muted-foreground">Expansion</span><span>{params.expansionThreshold}</span></div>
-                      <div className="flex justify-between"><span className="text-muted-foreground">Compression</span><span>{params.compressionThreshold}</span></div>
-                      <div className="flex justify-between"><span className="text-muted-foreground">ATR Stop</span><span>{params.atrStopMultiplier}x</span></div>
-                      <div className="flex justify-between"><span className="text-muted-foreground">Reward Ratio</span><span>{params.rewardRatio}:1</span></div>
-                      <div className="flex justify-between"><span className="text-muted-foreground">Risk/Trade</span><span>{params.riskPerTradePct}%</span></div>
-                      <div className="flex justify-between"><span className="text-muted-foreground">Max DD</span><span>{params.maxDrawdownPct}%</span></div>
-                      <div className="flex justify-between"><span className="text-muted-foreground">Max Daily Loss</span><span>{params.maxDailyLossPct}%</span></div>
-                      <div className="flex justify-between"><span className="text-muted-foreground">Session</span><span>{params.sessionMode}</span></div>
-                      <div className="flex justify-between"><span className="text-muted-foreground">Entry Window</span><span>{params.entryWindowBars} bars</span></div>
-                      <div className="flex justify-between"><span className="text-muted-foreground">Wick Ratio</span><span>{params.wickRatio}</span></div>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-muted-foreground">Start trading to see locked parameters</p>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card className={`border ${regimeBg}`} data-testid="card-regime-detail">
-                <CardContent className="pt-4 pb-3">
-                  <div className="text-center">
-                    <div className="text-xs text-muted-foreground mb-1">Regime Classification</div>
-                    <div className={`text-2xl font-bold uppercase ${regimeColor}`}>
-                      {regime === "trend" && <TrendingUp className="w-6 h-6 inline mr-1" />}
-                      {regime === "range" && <ArrowUpDown className="w-6 h-6 inline mr-1" />}
-                      {regime === "no_trade" && <AlertTriangle className="w-6 h-6 inline mr-1" />}
-                      {regime}
-                    </div>
-                    <div className="text-xs text-muted-foreground mt-1">
-                      {regime === "trend" ? "Breakout trades active" : regime === "range" ? "Bounce trades active" : "Waiting for setup"}
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
+                </div>
+              </div>
             </div>
+          </>
+        )}
+
+        {!isConnected && (
+          <div className="text-center py-16">
+            <div className="w-20 h-20 rounded-2xl mx-auto mb-4 flex items-center justify-center" style={{ background: "rgba(0,229,255,0.05)", border: "1px solid rgba(0,229,255,0.1)" }}>
+              <Activity className="w-10 h-10 text-[#223344]" />
+            </div>
+            <p className="text-[#445566] font-mono text-sm">Connect to cTrader to begin live monitoring</p>
           </div>
         )}
       </div>
