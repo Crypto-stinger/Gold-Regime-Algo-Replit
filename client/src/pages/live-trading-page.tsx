@@ -147,6 +147,12 @@ export default function LiveTradingPage() {
 
   const serverCredsReady = credStatus?.allConfigured || false;
 
+  useEffect(() => {
+    if (serverCredsReady) {
+      setCredentials(prev => ({ ...prev, isLive: true }));
+    }
+  }, [serverCredsReady]);
+
   const { data: status, refetch: refetchStatus } = useQuery<LiveStatus>({
     queryKey: ["/api/live-trading/status"],
     refetchInterval: 2000,
