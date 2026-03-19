@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback, memo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
@@ -60,7 +60,7 @@ interface LiveStatus {
   } | null;
 }
 
-function PnlValue({ value, size = "md", prefix = "$" }: { value: number; size?: "sm" | "md" | "lg" | "xl"; prefix?: string }) {
+const PnlValue = memo(function PnlValue({ value, size = "md", prefix = "$" }: { value: number; size?: "sm" | "md" | "lg" | "xl"; prefix?: string }) {
   const isPositive = value >= 0;
   const sizeClasses = {
     sm: "text-sm",
@@ -69,11 +69,11 @@ function PnlValue({ value, size = "md", prefix = "$" }: { value: number; size?: 
     xl: "text-3xl",
   };
   return (
-    <span className={`font-mono font-bold ${sizeClasses[size]} ${isPositive ? "text-[#00ff88]" : "text-[#ff4466]"}`}>
+    <span className={`font-mono font-bold transition-colors duration-300 ${sizeClasses[size]} ${isPositive ? "text-[#00ff88]" : "text-[#ff4466]"}`}>
       {isPositive ? "+" : ""}{prefix}{value.toFixed(2)}
     </span>
   );
-}
+});
 
 function GlowDot({ color, pulse = false }: { color: string; pulse?: boolean }) {
   return (
@@ -84,7 +84,7 @@ function GlowDot({ color, pulse = false }: { color: string; pulse?: boolean }) {
   );
 }
 
-function StatCard({ label, value, icon: Icon, color = "#00e5ff", subValue, testId }: {
+const StatCard = memo(function StatCard({ label, value, icon: Icon, color = "#00e5ff", subValue, testId }: {
   label: string; value: string | number; icon: any; color?: string; subValue?: string; testId: string;
 }) {
   return (
@@ -93,13 +93,13 @@ function StatCard({ label, value, icon: Icon, color = "#00e5ff", subValue, testI
         <Icon className="w-4 h-4" style={{ color }} />
         <span className="text-xs uppercase tracking-wider text-[#8899aa]">{label}</span>
       </div>
-      <div className="font-mono font-bold text-xl text-white">{value}</div>
-      {subValue && <div className="text-xs text-[#667788] mt-1 font-mono">{subValue}</div>}
+      <div className="font-mono font-bold text-xl text-white lt-value">{value}</div>
+      {subValue && <div className="text-xs text-[#667788] mt-1 font-mono lt-value">{subValue}</div>}
     </div>
   );
-}
+});
 
-function PnlPeriodCard({ label, value, trades, testId }: {
+const PnlPeriodCard = memo(function PnlPeriodCard({ label, value, trades, testId }: {
   label: string; value: number; trades: number; testId: string;
 }) {
   const isPositive = value >= 0;
@@ -121,7 +121,60 @@ function PnlPeriodCard({ label, value, trades, testId }: {
       </div>
     </div>
   );
-}
+});
+
+const PositionRow = memo(function PositionRow({ pos }: { pos: Position }) {
+  const isBuy = pos.tradeSide === 1;
+  const pnl = pos.unrealizedPnl || 0;
+  return (
+    <div className="flex items-center justify-between p-3 rounded-lg"
+      style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)" }}
+      data-testid={`row-position-${pos.positionId}`}>
+      <div className="flex items-center gap-3">
+        <Badge className={`text-[10px] font-mono font-bold border-0 px-2 ${isBuy ? "bg-[#00ff88]/15 text-[#00ff88]" : "bg-[#ff4466]/15 text-[#ff4466]"}`}>
+          {isBuy ? "LONG" : "SHORT"}
+        </Badge>
+        <div>
+          <span className="font-mono text-sm text-white">XAUUSD</span>
+          <span className="font-mono text-xs text-[#667788] ml-2">Vol: {(pos.volume / 100).toFixed(2)}</span>
+        </div>
+        <span className="font-mono text-sm text-[#8899aa]">@ {pos.entryPrice.toFixed(2)}</span>
+      </div>
+      <div className="flex items-center gap-4 text-xs font-mono">
+        {pos.stopLoss && <span className="text-[#ff4466]">SL {pos.stopLoss.toFixed(2)}</span>}
+        {pos.takeProfit && <span className="text-[#00ff88]">TP {pos.takeProfit.toFixed(2)}</span>}
+        <PnlValue value={pnl} size="sm" />
+      </div>
+    </div>
+  );
+});
+
+const LogEntry = memo(function LogEntry({ log, index, color }: { log: TradeLog; index: number; color: string }) {
+  const time = new Date(log.timestamp).toLocaleTimeString("en-US", { hour12: false });
+  return (
+    <div className="py-0.5 hover:bg-white/[0.02] px-1 rounded" data-testid={`log-entry-${index}`}>
+      <span className="text-[#334455]">{time}</span>{" "}
+      <span className="inline-block w-16 text-right" style={{ color }}>[{log.type}]</span>{" "}
+      <span style={{ color: color + "cc" }}>{log.message}</span>
+    </div>
+  );
+});
+
+const logColors: Record<string, string> = {
+  error: "#ff4466",
+  warning: "#ffaa00",
+  signal: "#00e5ff",
+  order: "#bb77ff",
+  regime: "#ff66aa",
+  close: "#00ff88",
+  info: "#667788",
+};
+
+const regimeConfig: Record<string, { color: string; bg: string; icon: any; label: string }> = {
+  trend: { color: "#00ff88", bg: "rgba(0,255,136,0.08)", icon: TrendingUp, label: "TRENDING" },
+  range: { color: "#00e5ff", bg: "rgba(0,229,255,0.08)", icon: ArrowUpDown, label: "RANGING" },
+  no_trade: { color: "#ff66aa", bg: "rgba(255,102,170,0.08)", icon: AlertTriangle, label: "NO TRADE" },
+};
 
 export default function LiveTradingPage() {
   const { toast } = useToast();
@@ -143,6 +196,7 @@ export default function LiveTradingPage() {
     allConfigured: boolean;
   }>({
     queryKey: ["/api/live-trading/credentials-status"],
+    staleTime: 60000,
   });
 
   const serverCredsReady = credStatus?.allConfigured || false;
@@ -157,11 +211,15 @@ export default function LiveTradingPage() {
     queryKey: ["/api/live-trading/status"],
     refetchInterval: 5000,
     refetchIntervalInBackground: false,
-    structuralSharing: true,
   });
 
+  const prevLogsLen = useRef(0);
   useEffect(() => {
-    logsEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    const curLen = status?.trader?.logs?.length || 0;
+    if (curLen > prevLogsLen.current) {
+      logsEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+    prevLogsLen.current = curLen;
   }, [status?.trader?.logs?.length]);
 
   const connectMutation = useMutation({
@@ -216,46 +274,42 @@ export default function LiveTradingPage() {
 
   const isConnected = status?.connected || false;
   const isRunning = status?.trader?.running || false;
-  const regime = status?.trader?.regime || "no_trade";
-  const currentPrice = status?.trader?.currentPrice || status?.connection?.lastSpot?.bid || 0;
-  const positions = status?.trader?.positions || status?.connection?.positions || [];
-  const logs = status?.trader?.logs || [];
-  const params = status?.trader?.params;
-  const dailyPnl = status?.trader?.dailyPnl || 0;
-  const totalPnl = status?.trader?.totalPnl || 0;
-  const tradesToday = status?.trader?.tradestoday || 0;
-  const consecutiveLosses = status?.trader?.consecutiveLosses || 0;
-  const bid = status?.connection?.lastSpot?.bid || currentPrice;
-  const ask = status?.connection?.lastSpot?.ask || currentPrice;
-  const spread = bid > 0 && ask > 0 ? ((ask - bid) * 100).toFixed(1) : "—";
 
-  const regimeConfig: Record<string, { color: string; bg: string; icon: any; label: string }> = {
-    trend: { color: "#00ff88", bg: "rgba(0,255,136,0.08)", icon: TrendingUp, label: "TRENDING" },
-    range: { color: "#00e5ff", bg: "rgba(0,229,255,0.08)", icon: ArrowUpDown, label: "RANGING" },
-    no_trade: { color: "#ff66aa", bg: "rgba(255,102,170,0.08)", icon: AlertTriangle, label: "NO TRADE" },
-  };
-  const rc = regimeConfig[regime] || regimeConfig.no_trade;
+  const derived = useMemo(() => {
+    const regime = status?.trader?.regime || "no_trade";
+    const currentPrice = status?.trader?.currentPrice || status?.connection?.lastSpot?.bid || 0;
+    const positions = status?.trader?.positions || status?.connection?.positions || [];
+    const logs = status?.trader?.logs || [];
+    const params = status?.trader?.params;
+    const dailyPnl = status?.trader?.dailyPnl || 0;
+    const totalPnl = status?.trader?.totalPnl || 0;
+    const tradesToday = status?.trader?.tradestoday || 0;
+    const consecutiveLosses = status?.trader?.consecutiveLosses || 0;
+    const bid = status?.connection?.lastSpot?.bid || currentPrice;
+    const ask = status?.connection?.lastSpot?.ask || currentPrice;
+    const spread = bid > 0 && ask > 0 ? ((ask - bid) * 100).toFixed(1) : "—";
+    const rc = regimeConfig[regime] || regimeConfig.no_trade;
+    const maxDD = params?.maxDrawdownPct || 25;
+    const currentDD = totalPnl < 0 ? Math.abs(totalPnl) : 0;
+    const ddPercent = Math.min(100, (currentDD / (maxDD * 10)) * 100);
+    const maxDailyLoss = params?.maxDailyLossPct || 2;
+    const dailyLossPercent = dailyPnl < 0 ? Math.min(100, (Math.abs(dailyPnl) / (maxDailyLoss * 10)) * 100) : 0;
+    const lastUpdate = status?.trader?.lastUpdate;
+
+    return {
+      regime, currentPrice, positions, logs, params, dailyPnl, totalPnl,
+      tradesToday, consecutiveLosses, bid, ask, spread, rc, maxDD,
+      currentDD, ddPercent, maxDailyLoss, dailyLossPercent, lastUpdate,
+    };
+  }, [status]);
+
+  const {
+    regime, positions, logs, params, dailyPnl, totalPnl,
+    tradesToday, consecutiveLosses, bid, ask, spread, rc, maxDD,
+    currentDD, ddPercent, maxDailyLoss, dailyLossPercent, lastUpdate,
+  } = derived;
+
   const RegimeIcon = rc.icon;
-
-  const weeklyPnl = totalPnl;
-  const monthlyPnl = totalPnl;
-  const yearlyPnl = totalPnl;
-
-  const logColors: Record<string, string> = {
-    error: "#ff4466",
-    warning: "#ffaa00",
-    signal: "#00e5ff",
-    order: "#bb77ff",
-    regime: "#ff66aa",
-    close: "#00ff88",
-    info: "#667788",
-  };
-
-  const maxDD = params?.maxDrawdownPct || 25;
-  const currentDD = totalPnl < 0 ? Math.abs(totalPnl) : 0;
-  const ddPercent = Math.min(100, (currentDD / (maxDD * 10)) * 100);
-  const maxDailyLoss = params?.maxDailyLossPct || 2;
-  const dailyLossPercent = dailyPnl < 0 ? Math.min(100, (Math.abs(dailyPnl) / (maxDailyLoss * 10)) * 100) : 0;
 
   return (
     <div className="h-full overflow-y-auto lt-page">
@@ -283,17 +337,16 @@ export default function LiveTradingPage() {
                 <span className="text-xs font-mono font-bold text-[#00ff88]" data-testid="badge-running">TRADING LIVE</span>
               </div>
             )}
-            {isConnected ? (
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-full" style={{ background: "rgba(0,229,255,0.08)", border: "1px solid rgba(0,229,255,0.2)" }}>
-                <GlowDot color="#00e5ff" pulse />
-                <span className="text-xs font-mono text-[#00e5ff]" data-testid="badge-connected">CONNECTED</span>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-full" style={{ background: "rgba(255,102,170,0.06)", border: "1px solid rgba(255,102,170,0.15)" }}>
-                <GlowDot color="#ff66aa" />
-                <span className="text-xs font-mono text-[#ff66aa]" data-testid="badge-disconnected">OFFLINE</span>
-              </div>
-            )}
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full transition-colors duration-500" style={{
+              background: isConnected ? "rgba(0,229,255,0.08)" : "rgba(255,102,170,0.06)",
+              border: `1px solid ${isConnected ? "rgba(0,229,255,0.2)" : "rgba(255,102,170,0.15)"}`,
+            }}>
+              <GlowDot color={isConnected ? "#00e5ff" : "#ff66aa"} pulse={isConnected} />
+              <span className={`text-xs font-mono ${isConnected ? "text-[#00e5ff]" : "text-[#ff66aa]"}`}
+                data-testid={isConnected ? "badge-connected" : "badge-disconnected"}>
+                {isConnected ? "CONNECTED" : "OFFLINE"}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -384,271 +437,240 @@ export default function LiveTradingPage() {
           </div>
         )}
 
-        {isConnected && (
-          <>
-            <div className="flex items-center gap-2 flex-wrap">
-              {!isRunning ? (
-                <Button data-testid="button-start-trading" onClick={() => startMutation.mutate()}
-                  disabled={startMutation.isPending}
-                  className="bg-[#00ff88] hover:bg-[#00dd77] text-black font-bold font-mono tracking-wider">
-                  {startMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Play className="w-4 h-4 mr-2" />}
-                  START TRADING
-                </Button>
-              ) : (
-                <Button data-testid="button-stop-trading" onClick={() => stopMutation.mutate()}
-                  disabled={stopMutation.isPending}
-                  className="bg-[#ff4466] hover:bg-[#ee3355] text-white font-bold font-mono tracking-wider">
-                  {stopMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Square className="w-4 h-4 mr-2" />}
-                  STOP ENGINE
-                </Button>
-              )}
-              <Button data-testid="button-refresh" variant="outline" size="icon" onClick={() => refetchStatus()}
-                className="lt-btn-outline" aria-label="Refresh status">
-                <RefreshCw className="w-4 h-4" />
+        <div className={isConnected ? "space-y-4" : "hidden"}>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            {!isRunning ? (
+              <Button data-testid="button-start-trading" onClick={() => startMutation.mutate()}
+                disabled={startMutation.isPending}
+                className="bg-[#00ff88] hover:bg-[#00dd77] text-black font-bold font-mono tracking-wider">
+                {startMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Play className="w-4 h-4 mr-2" />}
+                START TRADING
               </Button>
-              <Button data-testid="button-disconnect" variant="outline" onClick={() => disconnectMutation.mutate()}
-                disabled={disconnectMutation.isPending} className="lt-btn-outline">
-                <WifiOff className="w-4 h-4 mr-2" /> Disconnect
+            ) : (
+              <Button data-testid="button-stop-trading" onClick={() => stopMutation.mutate()}
+                disabled={stopMutation.isPending}
+                className="bg-[#ff4466] hover:bg-[#ee3355] text-white font-bold font-mono tracking-wider">
+                {stopMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Square className="w-4 h-4 mr-2" />}
+                STOP ENGINE
               </Button>
+            )}
+            <Button data-testid="button-refresh" variant="outline" size="icon" onClick={() => refetchStatus()}
+              className="lt-btn-outline" aria-label="Refresh status">
+              <RefreshCw className="w-4 h-4" />
+            </Button>
+            <Button data-testid="button-disconnect" variant="outline" onClick={() => disconnectMutation.mutate()}
+              disabled={disconnectMutation.isPending} className="lt-btn-outline">
+              <WifiOff className="w-4 h-4 mr-2" /> Disconnect
+            </Button>
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3">
+            <div className="lt-card col-span-2 flex items-center gap-5 transition-all duration-500" data-testid="card-regime"
+              style={{ background: rc.bg, borderColor: rc.color + "33" }}>
+              <div className="w-14 h-14 rounded-xl flex items-center justify-center transition-all duration-500" style={{ background: rc.color + "15", border: `2px solid ${rc.color}44` }}>
+                <RegimeIcon className="w-7 h-7" style={{ color: rc.color }} />
+              </div>
+              <div>
+                <div className="text-[10px] uppercase tracking-widest text-[#8899aa] mb-0.5">Regime State</div>
+                <div className="text-2xl font-black font-mono tracking-wider lt-value" style={{ color: rc.color }} data-testid="text-regime">
+                  {rc.label}
+                </div>
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3">
-              <div className="lt-card col-span-2 flex items-center gap-5" data-testid="card-regime"
-                style={{ background: rc.bg, borderColor: rc.color + "33" }}>
-                <div className="w-14 h-14 rounded-xl flex items-center justify-center" style={{ background: rc.color + "15", border: `2px solid ${rc.color}44` }}>
-                  <RegimeIcon className="w-7 h-7" style={{ color: rc.color }} />
-                </div>
-                <div>
-                  <div className="text-[10px] uppercase tracking-widest text-[#8899aa] mb-0.5">Regime State</div>
-                  <div className="text-2xl font-black font-mono tracking-wider" style={{ color: rc.color }} data-testid="text-regime">
-                    {rc.label}
+            <StatCard label="XAUUSD Bid" value={bid > 0 ? `$${bid.toFixed(2)}` : "—"} icon={DollarSign}
+              color="#00e5ff" subValue={`Spread: ${spread} pts`} testId="card-price" />
+
+            <StatCard label="Trades Today" value={tradesToday} icon={BarChart3}
+              color="#bb77ff" subValue={`Consec. losses: ${consecutiveLosses}`} testId="card-trades" />
+
+            <div className="lt-card" data-testid="card-daily-pnl">
+              <div className="flex items-center gap-2 mb-2">
+                <DollarSign className="w-4 h-4 text-[#00ff88]" />
+                <span className="text-xs uppercase tracking-wider text-[#8899aa]">Daily P&L</span>
+              </div>
+              <PnlValue value={dailyPnl} size="lg" />
+            </div>
+
+            <div className="lt-card" data-testid="card-total-pnl">
+              <div className="flex items-center gap-2 mb-2">
+                <TrendingUp className="w-4 h-4 text-[#bb77ff]" />
+                <span className="text-xs uppercase tracking-wider text-[#8899aa]">Total P&L</span>
+              </div>
+              <PnlValue value={totalPnl} size="lg" />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <PnlPeriodCard label="Today" value={dailyPnl} trades={tradesToday} testId="card-pnl-daily" />
+            <PnlPeriodCard label="This Week" value={totalPnl} trades={tradesToday} testId="card-pnl-weekly" />
+            <PnlPeriodCard label="This Month" value={totalPnl} trades={tradesToday} testId="card-pnl-monthly" />
+            <PnlPeriodCard label="All Time" value={totalPnl} trades={tradesToday} testId="card-pnl-yearly" />
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-8 space-y-4">
+
+              <div className="lt-card" data-testid="card-positions">
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <Target className="w-4 h-4 text-[#bb77ff]" />
+                    <span className="text-sm font-bold text-white uppercase tracking-wider">Open Positions</span>
+                    <Badge className="bg-[#bb77ff]/10 text-[#bb77ff] border-0 text-[10px] font-mono">{positions.length}</Badge>
                   </div>
                 </div>
-              </div>
-
-              <StatCard label="XAUUSD Bid" value={bid > 0 ? `$${bid.toFixed(2)}` : "—"} icon={DollarSign}
-                color="#00e5ff" subValue={`Spread: ${spread} pts`} testId="card-price" />
-
-              <StatCard label="Trades Today" value={tradesToday} icon={BarChart3}
-                color="#bb77ff" subValue={`Consec. losses: ${consecutiveLosses}`} testId="card-trades" />
-
-              <div className="lt-card" data-testid="card-daily-pnl">
-                <div className="flex items-center gap-2 mb-2">
-                  <DollarSign className="w-4 h-4 text-[#00ff88]" />
-                  <span className="text-xs uppercase tracking-wider text-[#8899aa]">Daily P&L</span>
-                </div>
-                <PnlValue value={dailyPnl} size="lg" />
-              </div>
-
-              <div className="lt-card" data-testid="card-total-pnl">
-                <div className="flex items-center gap-2 mb-2">
-                  <TrendingUp className="w-4 h-4 text-[#bb77ff]" />
-                  <span className="text-xs uppercase tracking-wider text-[#8899aa]">Total P&L</span>
-                </div>
-                <PnlValue value={totalPnl} size="lg" />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              <PnlPeriodCard label="Today" value={dailyPnl} trades={tradesToday} testId="card-pnl-daily" />
-              <PnlPeriodCard label="This Week" value={weeklyPnl} trades={tradesToday} testId="card-pnl-weekly" />
-              <PnlPeriodCard label="This Month" value={monthlyPnl} trades={tradesToday} testId="card-pnl-monthly" />
-              <PnlPeriodCard label="All Time" value={yearlyPnl} trades={tradesToday} testId="card-pnl-yearly" />
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              <div className="lg:col-span-8 space-y-4">
-
-                <div className="lt-card" data-testid="card-positions">
-                  <div className="flex items-center justify-between mb-3">
-                    <div className="flex items-center gap-2">
-                      <Target className="w-4 h-4 text-[#bb77ff]" />
-                      <span className="text-sm font-bold text-white uppercase tracking-wider">Open Positions</span>
-                      <Badge className="bg-[#bb77ff]/10 text-[#bb77ff] border-0 text-[10px] font-mono">{positions.length}</Badge>
-                    </div>
+                {positions.length === 0 ? (
+                  <div className="py-8 text-center">
+                    <CircleDot className="w-8 h-8 text-[#334455] mx-auto mb-2" />
+                    <p className="text-sm text-[#556677] font-mono">No open positions</p>
                   </div>
-                  {positions.length === 0 ? (
-                    <div className="py-8 text-center">
-                      <CircleDot className="w-8 h-8 text-[#334455] mx-auto mb-2" />
-                      <p className="text-sm text-[#556677] font-mono">No open positions</p>
+                ) : (
+                  <div className="space-y-2">
+                    {positions.map((pos) => (
+                      <PositionRow key={pos.positionId} pos={pos} />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="lt-card" data-testid="card-trade-log">
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <Radio className="w-4 h-4 text-[#00e5ff]" />
+                    <span className="text-sm font-bold text-white uppercase tracking-wider">Activity Feed</span>
+                    <Badge className="bg-[#00e5ff]/10 text-[#00e5ff] border-0 text-[10px] font-mono">{logs.length}</Badge>
+                  </div>
+                  <Clock className="w-4 h-4 text-[#334455]" />
+                </div>
+                <div className="h-72 overflow-y-auto font-mono text-xs rounded-lg p-3 lt-terminal" data-testid="container-logs">
+                  {logs.length === 0 ? (
+                    <div className="flex items-center gap-2 text-[#334455]">
+                      <span className="animate-pulse">█</span>
+                      <span>Awaiting activity... Start trading to see live feed.</span>
                     </div>
                   ) : (
-                    <div className="space-y-2">
-                      {positions.map((pos) => {
-                        const isBuy = pos.tradeSide === 1;
-                        const pnl = pos.unrealizedPnl || 0;
-                        return (
-                          <div key={pos.positionId} className="flex items-center justify-between p-3 rounded-lg"
-                            style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)" }}
-                            data-testid={`row-position-${pos.positionId}`}>
-                            <div className="flex items-center gap-3">
-                              <Badge className={`text-[10px] font-mono font-bold border-0 px-2 ${isBuy ? "bg-[#00ff88]/15 text-[#00ff88]" : "bg-[#ff4466]/15 text-[#ff4466]"}`}>
-                                {isBuy ? "LONG" : "SHORT"}
-                              </Badge>
-                              <div>
-                                <span className="font-mono text-sm text-white">XAUUSD</span>
-                                <span className="font-mono text-xs text-[#667788] ml-2">Vol: {(pos.volume / 100).toFixed(2)}</span>
-                              </div>
-                              <span className="font-mono text-sm text-[#8899aa]">@ {pos.entryPrice.toFixed(2)}</span>
-                            </div>
-                            <div className="flex items-center gap-4 text-xs font-mono">
-                              {pos.stopLoss && <span className="text-[#ff4466]">SL {pos.stopLoss.toFixed(2)}</span>}
-                              {pos.takeProfit && <span className="text-[#00ff88]">TP {pos.takeProfit.toFixed(2)}</span>}
-                              <PnlValue value={pnl} size="sm" />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                    logs.map((log, i) => (
+                      <LogEntry key={i} log={log} index={i} color={logColors[log.type] || "#667788"} />
+                    ))
                   )}
-                </div>
-
-                <div className="lt-card" data-testid="card-trade-log">
-                  <div className="flex items-center justify-between mb-3">
-                    <div className="flex items-center gap-2">
-                      <Radio className="w-4 h-4 text-[#00e5ff]" />
-                      <span className="text-sm font-bold text-white uppercase tracking-wider">Activity Feed</span>
-                      <Badge className="bg-[#00e5ff]/10 text-[#00e5ff] border-0 text-[10px] font-mono">{logs.length}</Badge>
-                    </div>
-                    <Clock className="w-4 h-4 text-[#334455]" />
-                  </div>
-                  <div className="h-72 overflow-y-auto font-mono text-xs rounded-lg p-3 lt-terminal" data-testid="container-logs">
-                    {logs.length === 0 ? (
-                      <div className="flex items-center gap-2 text-[#334455]">
-                        <span className="animate-pulse">█</span>
-                        <span>Awaiting activity... Start trading to see live feed.</span>
-                      </div>
-                    ) : (
-                      logs.map((log, i) => {
-                        const color = logColors[log.type] || "#667788";
-                        const time = new Date(log.timestamp).toLocaleTimeString("en-US", { hour12: false });
-                        return (
-                          <div key={i} className="py-0.5 hover:bg-white/[0.02] px-1 rounded" data-testid={`log-entry-${i}`}>
-                            <span className="text-[#334455]">{time}</span>{" "}
-                            <span className="inline-block w-16 text-right" style={{ color }}>[{log.type}]</span>{" "}
-                            <span style={{ color: color + "cc" }}>{log.message}</span>
-                          </div>
-                        );
-                      })
-                    )}
-                    <div ref={logsEndRef} />
-                  </div>
-                </div>
-              </div>
-
-              <div className="lg:col-span-4 space-y-4">
-
-                <div className="lt-card" data-testid="card-risk-gauges">
-                  <div className="flex items-center gap-2 mb-4">
-                    <Gauge className="w-4 h-4 text-[#ff66aa]" />
-                    <span className="text-sm font-bold text-white uppercase tracking-wider">Risk Monitor</span>
-                  </div>
-                  <div className="space-y-4">
-                    <div>
-                      <div className="flex justify-between text-xs mb-1.5">
-                        <span className="text-[#8899aa] font-mono">Drawdown</span>
-                        <span className="font-mono" style={{ color: ddPercent > 60 ? "#ff4466" : ddPercent > 30 ? "#ffaa00" : "#00ff88" }}>
-                          {currentDD.toFixed(2)} / {maxDD}%
-                        </span>
-                      </div>
-                      <div className="h-2 rounded-full bg-[#111822] overflow-hidden">
-                        <div className="h-full rounded-full transition-all duration-500"
-                          style={{ width: `${ddPercent}%`, background: ddPercent > 60 ? "#ff4466" : ddPercent > 30 ? "#ffaa00" : "#00ff88" }} />
-                      </div>
-                    </div>
-                    <div>
-                      <div className="flex justify-between text-xs mb-1.5">
-                        <span className="text-[#8899aa] font-mono">Daily Loss</span>
-                        <span className="font-mono" style={{ color: dailyLossPercent > 60 ? "#ff4466" : dailyLossPercent > 30 ? "#ffaa00" : "#00ff88" }}>
-                          {dailyPnl < 0 ? Math.abs(dailyPnl).toFixed(2) : "0.00"} / {maxDailyLoss}%
-                        </span>
-                      </div>
-                      <div className="h-2 rounded-full bg-[#111822] overflow-hidden">
-                        <div className="h-full rounded-full transition-all duration-500"
-                          style={{ width: `${dailyLossPercent}%`, background: dailyLossPercent > 60 ? "#ff4466" : dailyLossPercent > 30 ? "#ffaa00" : "#00ff88" }} />
-                      </div>
-                    </div>
-                    <div>
-                      <div className="flex justify-between text-xs mb-1.5">
-                        <span className="text-[#8899aa] font-mono">Consec. Losses</span>
-                        <span className="font-mono" style={{ color: consecutiveLosses >= 3 ? "#ff4466" : consecutiveLosses >= 2 ? "#ffaa00" : "#00ff88" }}>
-                          {consecutiveLosses} / {params?.maxConsecutiveLosses || 3}
-                        </span>
-                      </div>
-                      <div className="h-2 rounded-full bg-[#111822] overflow-hidden">
-                        <div className="h-full rounded-full transition-all duration-500"
-                          style={{ width: `${(consecutiveLosses / (params?.maxConsecutiveLosses || 3)) * 100}%`,
-                            background: consecutiveLosses >= 3 ? "#ff4466" : consecutiveLosses >= 2 ? "#ffaa00" : "#00ff88" }} />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="lt-card" data-testid="card-session-info">
-                  <div className="flex items-center gap-2 mb-3">
-                    <Zap className="w-4 h-4 text-[#00e5ff]" />
-                    <span className="text-sm font-bold text-white uppercase tracking-wider">Session</span>
-                  </div>
-                  <div className="space-y-2.5">
-                    <div className="flex justify-between items-center">
-                      <span className="text-xs text-[#667788] font-mono">Symbol</span>
-                      <span className="text-xs text-white font-mono font-bold">XAUUSD</span>
-                    </div>
-                    <div className="flex justify-between items-center">
-                      <span className="text-xs text-[#667788] font-mono">Bid / Ask</span>
-                      <span className="text-xs text-[#00e5ff] font-mono">{bid > 0 ? `${bid.toFixed(2)} / ${ask.toFixed(2)}` : "—"}</span>
-                    </div>
-                    <div className="flex justify-between items-center">
-                      <span className="text-xs text-[#667788] font-mono">Spread</span>
-                      <span className="text-xs text-[#8899aa] font-mono">{spread} pts</span>
-                    </div>
-                    <div className="flex justify-between items-center">
-                      <span className="text-xs text-[#667788] font-mono">Session</span>
-                      <span className="text-xs text-[#bb77ff] font-mono">{params?.sessionMode || "London+NY"}</span>
-                    </div>
-                    {status?.trader?.lastUpdate && (
-                      <div className="flex justify-between items-center">
-                        <span className="text-xs text-[#667788] font-mono">Last Update</span>
-                        <span className="text-xs text-[#556677] font-mono">{new Date(status.trader.lastUpdate).toLocaleTimeString("en-US", { hour12: false })}</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="lt-card" data-testid="card-locked-params">
-                  <button className="w-full flex items-center justify-between" onClick={() => setShowParams(!showParams)} data-testid="button-toggle-params">
-                    <div className="flex items-center gap-2">
-                      <Shield className="w-4 h-4 text-[#ffaa00]" />
-                      <span className="text-sm font-bold text-white uppercase tracking-wider">Locked Params</span>
-                    </div>
-                    {showParams ? <ChevronUp className="w-4 h-4 text-[#556677]" /> : <ChevronDown className="w-4 h-4 text-[#556677]" />}
-                  </button>
-                  {showParams && params && (
-                    <div className="mt-3 pt-3 space-y-2" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-                      {[
-                        ["Expansion", params.expansionThreshold, "#00e5ff"],
-                        ["Compression", params.compressionThreshold, "#00e5ff"],
-                        ["ATR Stop", `${params.atrStopMultiplier}x`, "#ff66aa"],
-                        ["Reward", `${params.rewardRatio}:1`, "#00ff88"],
-                        ["Risk/Trade", `${params.riskPerTradePct}%`, "#ffaa00"],
-                        ["Max DD", `${params.maxDrawdownPct}%`, "#ff4466"],
-                        ["Max Daily", `${params.maxDailyLossPct}%`, "#ff4466"],
-                        ["Session", params.sessionMode, "#bb77ff"],
-                        ["Entry Window", `${params.entryWindowBars} bars`, "#bb77ff"],
-                        ["Wick Ratio", params.wickRatio, "#00e5ff"],
-                      ].map(([label, val, color]) => (
-                        <div key={label as string} className="flex justify-between items-center">
-                          <span className="text-xs text-[#667788] font-mono">{label}</span>
-                          <span className="text-xs font-mono font-bold" style={{ color: color as string }}>{val}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                  <div ref={logsEndRef} />
                 </div>
               </div>
             </div>
-          </>
-        )}
+
+            <div className="lg:col-span-4 space-y-4">
+
+              <div className="lt-card" data-testid="card-risk-gauges">
+                <div className="flex items-center gap-2 mb-4">
+                  <Gauge className="w-4 h-4 text-[#ff66aa]" />
+                  <span className="text-sm font-bold text-white uppercase tracking-wider">Risk Monitor</span>
+                </div>
+                <div className="space-y-4">
+                  <div>
+                    <div className="flex justify-between text-xs mb-1.5">
+                      <span className="text-[#8899aa] font-mono">Drawdown</span>
+                      <span className="font-mono lt-value" style={{ color: ddPercent > 60 ? "#ff4466" : ddPercent > 30 ? "#ffaa00" : "#00ff88" }}>
+                        {currentDD.toFixed(2)} / {maxDD}%
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-[#111822] overflow-hidden">
+                      <div className="h-full rounded-full transition-all duration-700 ease-out"
+                        style={{ width: `${ddPercent}%`, background: ddPercent > 60 ? "#ff4466" : ddPercent > 30 ? "#ffaa00" : "#00ff88" }} />
+                    </div>
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-xs mb-1.5">
+                      <span className="text-[#8899aa] font-mono">Daily Loss</span>
+                      <span className="font-mono lt-value" style={{ color: dailyLossPercent > 60 ? "#ff4466" : dailyLossPercent > 30 ? "#ffaa00" : "#00ff88" }}>
+                        {dailyPnl < 0 ? Math.abs(dailyPnl).toFixed(2) : "0.00"} / {maxDailyLoss}%
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-[#111822] overflow-hidden">
+                      <div className="h-full rounded-full transition-all duration-700 ease-out"
+                        style={{ width: `${dailyLossPercent}%`, background: dailyLossPercent > 60 ? "#ff4466" : dailyLossPercent > 30 ? "#ffaa00" : "#00ff88" }} />
+                    </div>
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-xs mb-1.5">
+                      <span className="text-[#8899aa] font-mono">Consec. Losses</span>
+                      <span className="font-mono lt-value" style={{ color: consecutiveLosses >= 3 ? "#ff4466" : consecutiveLosses >= 2 ? "#ffaa00" : "#00ff88" }}>
+                        {consecutiveLosses} / {params?.maxConsecutiveLosses || 3}
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-[#111822] overflow-hidden">
+                      <div className="h-full rounded-full transition-all duration-700 ease-out"
+                        style={{ width: `${(consecutiveLosses / (params?.maxConsecutiveLosses || 3)) * 100}%`,
+                          background: consecutiveLosses >= 3 ? "#ff4466" : consecutiveLosses >= 2 ? "#ffaa00" : "#00ff88" }} />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="lt-card" data-testid="card-session-info">
+                <div className="flex items-center gap-2 mb-3">
+                  <Zap className="w-4 h-4 text-[#00e5ff]" />
+                  <span className="text-sm font-bold text-white uppercase tracking-wider">Session</span>
+                </div>
+                <div className="space-y-2.5">
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs text-[#667788] font-mono">Symbol</span>
+                    <span className="text-xs text-white font-mono font-bold">XAUUSD</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs text-[#667788] font-mono">Bid / Ask</span>
+                    <span className="text-xs text-[#00e5ff] font-mono lt-value">{bid > 0 ? `${bid.toFixed(2)} / ${ask.toFixed(2)}` : "—"}</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs text-[#667788] font-mono">Spread</span>
+                    <span className="text-xs text-[#8899aa] font-mono lt-value">{spread} pts</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs text-[#667788] font-mono">Session</span>
+                    <span className="text-xs text-[#bb77ff] font-mono">{params?.sessionMode || "London+NY"}</span>
+                  </div>
+                  {lastUpdate && (
+                    <div className="flex justify-between items-center">
+                      <span className="text-xs text-[#667788] font-mono">Last Update</span>
+                      <span className="text-xs text-[#556677] font-mono">{new Date(lastUpdate).toLocaleTimeString("en-US", { hour12: false })}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="lt-card" data-testid="card-locked-params">
+                <button className="w-full flex items-center justify-between" onClick={() => setShowParams(!showParams)} data-testid="button-toggle-params">
+                  <div className="flex items-center gap-2">
+                    <Shield className="w-4 h-4 text-[#ffaa00]" />
+                    <span className="text-sm font-bold text-white uppercase tracking-wider">Locked Params</span>
+                  </div>
+                  {showParams ? <ChevronUp className="w-4 h-4 text-[#556677]" /> : <ChevronDown className="w-4 h-4 text-[#556677]" />}
+                </button>
+                {showParams && params && (
+                  <div className="mt-3 pt-3 space-y-2" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+                    {[
+                      ["Expansion", params.expansionThreshold, "#00e5ff"],
+                      ["Compression", params.compressionThreshold, "#00e5ff"],
+                      ["ATR Stop", `${params.atrStopMultiplier}x`, "#ff66aa"],
+                      ["Reward", `${params.rewardRatio}:1`, "#00ff88"],
+                      ["Risk/Trade", `${params.riskPerTradePct}%`, "#ffaa00"],
+                      ["Max DD", `${params.maxDrawdownPct}%`, "#ff4466"],
+                      ["Max Daily", `${params.maxDailyLossPct}%`, "#ff4466"],
+                      ["Session", params.sessionMode, "#bb77ff"],
+                      ["Entry Window", `${params.entryWindowBars} bars`, "#bb77ff"],
+                      ["Wick Ratio", params.wickRatio, "#00e5ff"],
+                    ].map(([label, val, color]) => (
+                      <div key={label as string} className="flex justify-between items-center">
+                        <span className="text-xs text-[#667788] font-mono">{label}</span>
+                        <span className="text-xs font-mono font-bold" style={{ color: color as string }}>{val}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
 
         {!isConnected && (
           <div className="text-center py-16">
