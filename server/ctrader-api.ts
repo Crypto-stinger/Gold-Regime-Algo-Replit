@@ -29,10 +29,10 @@ export enum ProtoOAPayloadType {
   CLOSE_POSITION_REQ = 2111,
   AMEND_POSITION_SLTP_REQ = 2109,
   ORDER_ERROR_EVENT = 2132,
-  SYMBOLS_LIST_REQ = 2116,
-  SYMBOLS_LIST_RES = 2117,
-  SYMBOL_BY_ID_REQ = 2114,
-  SYMBOL_BY_ID_RES = 2115,
+  SYMBOLS_LIST_REQ = 2114,
+  SYMBOLS_LIST_RES = 2115,
+  SYMBOL_BY_ID_REQ = 2116,
+  SYMBOL_BY_ID_RES = 2117,
   SUBSCRIBE_LIVE_TRENDBAR_REQ = 2161,
   TRENDBAR_EVENT = 2165,
 }
@@ -220,7 +220,10 @@ function buildProtoRoot(): protobuf.Root {
     .add(new protobuf.Field("symbolId", 1, "int64"))
     .add(new protobuf.Field("symbolName", 2, "string"))
     .add(new protobuf.Field("enabled", 3, "bool"))
-    .add(new protobuf.Field("description", 6, "string"))
+    .add(new protobuf.Field("baseAssetId", 4, "int64"))
+    .add(new protobuf.Field("quoteAssetId", 5, "int64"))
+    .add(new protobuf.Field("symbolCategoryId", 6, "int64"))
+    .add(new protobuf.Field("description", 7, "string"))
   );
 
   root.add(new protobuf.Type("ProtoOASymbolsListReq")
@@ -438,8 +441,9 @@ export class CTraderAPI extends EventEmitter {
               enums: Number,
               defaults: true,
             });
-          } catch {
-            decoded = { rawPayload: true };
+          } catch (decErr: any) {
+            console.error(`[cTrader] Failed to decode ${msgName}:`, decErr.message);
+            decoded = { rawPayload: true, payloadBytes: protoMsg.payload.length };
           }
         }
       }
@@ -779,24 +783,30 @@ export class CTraderAPI extends EventEmitter {
       ctidTraderAccountId: this.config.accountId,
     });
     const symbols = res?.symbol || [];
-    const xau = symbols.find((s: any) =>
-      s.symbolName === "XAUUSD" || s.symbolName === "XAU/USD" ||
-      (s.description && s.description.toLowerCase().includes("gold"))
-    );
-    if (xau) {
-      this.xauSymbolId = xau.symbolId;
-      console.log(`[cTrader] Found XAUUSD symbol: ID=${xau.symbolId}, name=${xau.symbolName}`);
-      return xau.symbolId;
+    console.log(`[cTrader] Symbols list: ${symbols.length} available`);
+    const exact = symbols.find((s: any) => s.symbolName === "XAUUSD");
+    if (exact) {
+      this.xauSymbolId = exact.symbolId;
+      console.log(`[cTrader] Found XAUUSD: ID=${exact.symbolId}`);
+      return exact.symbolId;
     }
-    const goldLike = symbols.find((s: any) =>
-      s.symbolName?.includes("XAU") || s.symbolName?.includes("GOLD")
-    );
-    if (goldLike) {
-      this.xauSymbolId = goldLike.symbolId;
-      console.log(`[cTrader] Found gold symbol: ID=${goldLike.symbolId}, name=${goldLike.symbolName}`);
-      return goldLike.symbolId;
+    const slash = symbols.find((s: any) => s.symbolName === "XAU/USD");
+    if (slash) {
+      this.xauSymbolId = slash.symbolId;
+      console.log(`[cTrader] Found XAU/USD: ID=${slash.symbolId}`);
+      return slash.symbolId;
     }
-    throw new Error("XAUUSD symbol not found on this account");
+    const goldUsd = symbols.find((s: any) =>
+      s.symbolName?.includes("XAU") && s.symbolName?.includes("USD")
+    );
+    if (goldUsd) {
+      this.xauSymbolId = goldUsd.symbolId;
+      console.log(`[cTrader] Found gold/USD symbol: ID=${goldUsd.symbolId}, name=${goldUsd.symbolName}`);
+      return goldUsd.symbolId;
+    }
+    const goldSymbols = symbols.filter((s: any) => s.symbolName?.includes("XAU"));
+    throw new Error("XAUUSD symbol not found on this account. Available gold symbols: " +
+      (goldSymbols.length > 0 ? goldSymbols.map((s: any) => s.symbolName).join(", ") : "none"));
   }
 
   async subscribeSpots(symbolId: number): Promise<void> {

@@ -98,10 +98,12 @@ The application is built with a clear separation between frontend and backend, e
 **Problem Solved**: Exporting .algo files and importing to cTrader caused parameter mismatches. Cloud-based trading eliminates this entirely.
 
 ### Architecture:
-- `server/ctrader-api.ts` — WebSocket client for cTrader Open API (JSON protocol)
+- `server/ctrader-api.ts` — WebSocket client for cTrader Open API (binary Protobuf protocol)
   - Connects to `wss://demo.ctraderapi.com:5035` or `wss://live.ctraderapi.com:5035`
-  - Handles app auth, account auth, spot price streaming, order execution
-  - Auto-reconnect with heartbeat
+  - Uses `protobufjs` with hand-defined message schemas matching cTrader proto definitions
+  - ProtoMessage wrapper (payloadType + payload bytes + clientMsgId) for all messages
+  - Handles app auth → account auth → symbol lookup → spot/trendbar streaming → order execution
+  - Auto-reconnect with heartbeat, request correlation via clientMsgId
 - `server/live-trader.ts` — Live trading engine using regime-engine.ts
   - All parameters hardcoded (same as bulletproof locked version)
   - Risk management enforced server-side (max drawdown, daily loss, consecutive losses)
@@ -114,6 +116,7 @@ The application is built with a clear separation between frontend and backend, e
   - Locked parameters display
 
 ### API Routes:
+- `POST /api/live-trading/discover-accounts` — List accounts linked to access token
 - `POST /api/live-trading/connect` — Connect to cTrader with credentials
 - `POST /api/live-trading/disconnect` — Disconnect
 - `POST /api/live-trading/start` — Start live trading engine
@@ -122,8 +125,15 @@ The application is built with a clear separation between frontend and backend, e
 - `GET /api/live-trading/positions` — Get open positions
 - `POST /api/live-trading/close-position` — Close a position
 - `GET /api/live-trading/logs` — Get trade logs
+- `GET /api/live-trading/credentials-status` — Check if env secrets are configured
 
-### Required Credentials (from openapi.ctrader.com):
-- Client ID and Client Secret (from app registration)
-- Access Token (OAuth2 token for account)
-- Account ID (ctid trader account)
+### Required Credentials (stored as Replit secrets):
+- CTRADER_CLIENT_ID and CTRADER_CLIENT_SECRET (from app registration at openapi.ctrader.com)
+- CTRADER_ACCESS_TOKEN (OAuth2 token for account)
+- CTRADER_ACCOUNT_ID (ctidTraderAccountId — NOT the login number; use discover-accounts to find it)
+
+### Key Protocol Details:
+- cTrader Open API uses binary Protobuf over WebSocket (NOT JSON, NOT TCP with length prefix)
+- Account login numbers (e.g., 6086049) differ from ctidTraderAccountId (e.g., 44442153)
+- XAUUSD symbol ID = 41 on Raw Trading Ltd / IC Markets
+- Balance returned as integer cents (divide by 100)
