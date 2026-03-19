@@ -22,33 +22,33 @@ const navItems = [
   { title: "Live Trading", url: "/live-trading", icon: Radio },
 ];
 
-export function AppSidebar({ isLivePage = false }: { isLivePage?: boolean }) {
+export function AppSidebar() {
   const [location] = useLocation();
 
   return (
-    <Sidebar className={isLivePage ? "lt-sidebar-dark" : ""}>
+    <Sidebar>
       <SidebarHeader className="px-4 py-5">
         <div className="flex items-center gap-2.5">
-          <div className={`w-8 h-8 rounded-md flex items-center justify-center shrink-0 ${isLivePage ? "bg-[#00e5ff]" : "bg-primary"}`}>
-            <TrendingUp className={`w-4 h-4 ${isLivePage ? "text-black" : "text-primary-foreground"}`} />
+          <div className="w-8 h-8 rounded-md bg-primary flex items-center justify-center shrink-0">
+            <TrendingUp className="w-4 h-4 text-primary-foreground" />
           </div>
           <div>
-            <div className={`font-semibold text-sm leading-tight ${isLivePage ? "text-white" : ""}`}>Gold Regime Lab</div>
-            <div className={`text-xs leading-tight ${isLivePage ? "text-[#556677]" : "text-muted-foreground"}`}>XAUUSD Strategy</div>
+            <div className="font-semibold text-sm leading-tight">Gold Regime Lab</div>
+            <div className="text-xs leading-tight text-muted-foreground">XAUUSD Strategy</div>
           </div>
         </div>
       </SidebarHeader>
 
       <SidebarContent>
         <SidebarGroup>
-          <SidebarGroupLabel className={isLivePage ? "text-[#445566]" : ""}>Navigation</SidebarGroupLabel>
+          <SidebarGroupLabel>Navigation</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               {navItems.map((item) => {
                 const isActive = location === item.url || (item.url !== "/" && location.startsWith(item.url));
                 return (
                   <SidebarMenuItem key={item.title}>
-                    <SidebarMenuButton asChild data-active={isActive} className={isLivePage ? "lt-sidebar-btn" : ""}>
+                    <SidebarMenuButton asChild data-active={isActive}>
                       <Link href={item.url}>
                         <item.icon className="w-4 h-4" />
                         <span>{item.title}</span>
@@ -63,8 +63,8 @@ export function AppSidebar({ isLivePage = false }: { isLivePage?: boolean }) {
       </SidebarContent>
 
       <SidebarFooter className="px-4 py-3">
-        <div className={`text-xs ${isLivePage ? "text-[#556677]" : "text-muted-foreground"}`}>
-          <div className={`font-medium mb-0.5 ${isLivePage ? "text-[#8899aa]" : "text-foreground/70"}`}>Strategy Params</div>
+        <div className="text-xs text-muted-foreground">
+          <div className="font-medium mb-0.5 text-foreground/70">Strategy Params</div>
           <div className="space-y-0.5">
             <div>Timeframe: H4 regime / H1 exec</div>
             <div>Default R:R = 4:1</div>

@@ -22,7 +22,7 @@ The application is built with a clear separation between frontend and backend, e
 
 **Frontend**:
 - **Technology Stack**: React, TypeScript, Vite, TailwindCSS for styling, and shadcn/ui for UI components.
-- **UI/UX Decisions**: A gold color theme (primary: `43 84% 45%` amber/gold) is used throughout, with dark mode support. The layout features a responsive sidebar for navigation. All interactive elements include `data-testid` attributes for easier testing.
+- **UI/UX Decisions**: A gold color theme (primary: `43 84% 55%` amber/gold) is used throughout. The app uses permanent dark mode — dark CSS variables are set directly on `:root` and `class="dark"` is hardcoded on the `<html>` element (no theme toggle, no light mode). The layout features a responsive sidebar for navigation. All interactive elements include `data-testid` attributes for easier testing.
 - **Charting**: Recharts library is used for various data visualizations like equity curves (AreaChart), monthly P&L (BarChart), and regime breakdowns (PieChart).
 - **Form Management**: `react-hook-form` integrated with `zod` and shadcn Form components provides robust form validation and state management.
 - **Routing**: `wouter` is used for client-side navigation.
