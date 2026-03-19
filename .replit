@@ -44,3 +44,8 @@ defaultBucketID = "replit-objstore-0ee432ca-1b87-499c-bd45-caf6b4efee19"
 
 [agent]
 integrations = ["javascript_openai_ai_integrations:2.0.0"]
+
+[userenv]
+
+[userenv.shared]
+CTRADER_ACCOUNT_ID = "46716462"

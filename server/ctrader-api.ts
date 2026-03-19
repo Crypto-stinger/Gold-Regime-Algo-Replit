@@ -455,49 +455,6 @@ export class CTraderAPI extends EventEmitter {
           try {
             const InnerType = this.root.lookupType(msgName);
             const rawDecoded = InnerType.decode(protoMsg.payload);
-            if (msgName === "ProtoOAGetAccountListByAccessTokenRes") {
-              console.log(`[cTrader] Raw decoded account list:`, JSON.stringify(rawDecoded, (key, val) => {
-                if (val && typeof val === 'object' && val.low !== undefined && val.high !== undefined) {
-                  return `Long(low=${val.low},high=${val.high},unsigned=${val.unsigned})`;
-                }
-                return val;
-              }).substring(0, 1000));
-              const payloadHex = Buffer.from(protoMsg.payload).toString('hex');
-              console.log(`[cTrader] Account list payload hex:`, payloadHex);
-              try {
-                const reader = protobuf.Reader.create(protoMsg.payload);
-                while (reader.pos < reader.len) {
-                  const tag = reader.uint32();
-                  const fieldNum = tag >>> 3;
-                  const wireType = tag & 7;
-                  if (fieldNum === 3 && wireType === 2) {
-                    const nestedBytes = reader.bytes();
-                    const nestedHex = Buffer.from(nestedBytes).toString('hex');
-                    console.log(`[cTrader] Account nested msg (field 3) hex: ${nestedHex}`);
-                    const nestedReader = protobuf.Reader.create(nestedBytes);
-                    while (nestedReader.pos < nestedReader.len) {
-                      const nTag = nestedReader.uint32();
-                      const nField = nTag >>> 3;
-                      const nWire = nTag & 7;
-                      if (nWire === 0) {
-                        const val = nestedReader.uint64();
-                        console.log(`[cTrader]   field ${nField} (varint): ${val}`);
-                      } else if (nWire === 2) {
-                        const bytes = nestedReader.bytes();
-                        console.log(`[cTrader]   field ${nField} (len-delim): ${Buffer.from(bytes).toString('hex')}`);
-                      } else {
-                        console.log(`[cTrader]   field ${nField} (wire ${nWire}): skipping`);
-                        nestedReader.skipType(nWire);
-                      }
-                    }
-                  } else {
-                    reader.skipType(wireType);
-                  }
-                }
-              } catch (e: any) {
-                console.log(`[cTrader] Manual parse error:`, e.message);
-              }
-            }
             decoded = InnerType.toObject(rawDecoded, {
               longs: Number,
               enums: Number,
@@ -836,26 +793,8 @@ export class CTraderAPI extends EventEmitter {
       accessToken: this.config.accessToken,
     });
     const accounts = res?.ctidTraderAccount || [];
-    console.log(`[cTrader] GetAccounts raw:`, JSON.stringify(res).substring(0, 1000));
-    if (accounts.length > 0 && accounts[0].ctidTraderAccountId === 0) {
-      console.log(`[cTrader] WARNING: Account IDs decoded as 0 — likely proto field issue. Trying manual decode...`);
-      try {
-        const rawRes = await this.sendRawAndWait(ProtoOAPayloadType.GET_ACCOUNTS_BY_TOKEN_REQ, {
-          accessToken: this.config.accessToken,
-        });
-        if (rawRes) {
-          const hexBytes = Buffer.from(rawRes).toString('hex');
-          console.log(`[cTrader] Raw account list hex (first 200):`, hexBytes.substring(0, 200));
-        }
-      } catch (e: any) {
-        console.log(`[cTrader] Manual decode attempt failed:`, e.message);
-      }
-    }
+    console.log(`[cTrader] GetAccounts: found ${accounts.length} accounts`);
     return accounts;
-  }
-
-  private async sendRawAndWait(payloadType: number, fields: Record<string, any>): Promise<Uint8Array | null> {
-    return null;
   }
 
   async getTraderInfo(): Promise<any> {

@@ -149,7 +149,7 @@ export default function LiveTradingPage() {
 
   useEffect(() => {
     if (serverCredsReady) {
-      setCredentials(prev => ({ ...prev, isLive: true }));
+      setCredentials(prev => ({ ...prev, isLive: false }));
     }
   }, [serverCredsReady]);
 
