@@ -118,13 +118,9 @@ export class LiveTrader extends EventEmitter {
 
       if (this.api.symbolId) {
         await this.api.subscribeSpots(this.api.symbolId);
-        this.log("info", "Subscribed to XAUUSD spot prices");
-        try {
-          await this.api.subscribeTrendbars(this.api.symbolId, ProtoOATrendbarPeriod.H1);
-          this.log("info", "Subscribed to H1 trendbars");
-        } catch (e: any) {
-          this.log("warning", `Could not subscribe to trendbars: ${e.message}`);
-        }
+        this.log("info", this.api.spotsSubscribed ? "Spot subscription active" : "Subscribed to XAUUSD spot prices");
+        await this.api.subscribeTrendbars(this.api.symbolId, ProtoOATrendbarPeriod.H1);
+        this.log("info", "Trendbar subscription active");
       }
 
       this.api.on("spot", (spot: SpotPrice) => this.onSpot(spot));

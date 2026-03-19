@@ -351,3 +351,39 @@
   border-color: rgba(255, 255, 255, 0.15) !important;
   color: #aabbcc !important;
 }
+
+.lt-dark-shell [data-sidebar="sidebar"] {
+  background: #080c12 !important;
+  border-color: #1a2030 !important;
+}
+
+.lt-dark-shell .bg-sidebar {
+  background: #080c12 !important;
+}
+
+.lt-sidebar-dark [data-sidebar="sidebar"] {
+  background: #080c12 !important;
+}
+
+.lt-sidebar-btn {
+  color: #8899aa !important;
+}
+
+.lt-sidebar-btn:hover {
+  background: rgba(0, 229, 255, 0.06) !important;
+  color: #ccddeeff !important;
+}
+
+.lt-sidebar-btn[data-active="true"] {
+  background: rgba(0, 229, 255, 0.1) !important;
+  color: #00e5ff !important;
+}
+
+.lt-dark-shell [data-sidebar="rail"],
+.lt-dark-shell [data-sidebar="rail"]:hover::after {
+  border-color: #1a2030 !important;
+}
+
+.lt-dark-shell [data-slot="sidebar-wrapper"] {
+  background: #0a0e14 !important;
+}

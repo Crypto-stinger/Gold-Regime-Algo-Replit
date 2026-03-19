@@ -701,6 +701,9 @@ export class CTraderAPI extends EventEmitter {
 
   private spotLogCount = 0;
   private spotDigitsCalibrated = false;
+  private _spotsSubscribed = false;
+  private _trendbarsSubscribed = false;
+  get spotsSubscribed() { return this._spotsSubscribed; }
   private lastRawBid = 0;
   private lastRawAsk = 0;
   private handleSpotEvent(payload: any) {
@@ -867,19 +870,29 @@ export class CTraderAPI extends EventEmitter {
   }
 
   async subscribeSpots(symbolId: number): Promise<void> {
+    if (this._spotsSubscribed) {
+      console.log(`[cTrader] Spots already subscribed for symbol ${symbolId}, skipping`);
+      return;
+    }
     await this.sendAndWait(ProtoOAPayloadType.SUBSCRIBE_SPOTS_REQ, {
       ctidTraderAccountId: this.config.accountId,
       symbolId: [symbolId],
     });
+    this._spotsSubscribed = true;
     console.log(`[cTrader] Subscribed to spots for symbol ${symbolId}`);
   }
 
   async subscribeTrendbars(symbolId: number, period: ProtoOATrendbarPeriod): Promise<void> {
+    if (this._trendbarsSubscribed) {
+      console.log(`[cTrader] Trendbars already subscribed for symbol ${symbolId}, skipping`);
+      return;
+    }
     this.sendRaw(ProtoOAPayloadType.SUBSCRIBE_LIVE_TRENDBAR_REQ, {
       ctidTraderAccountId: this.config.accountId,
       symbolId,
       period,
     });
+    this._trendbarsSubscribed = true;
     console.log(`[cTrader] Subscribed to trendbars period=${period} for symbol ${symbolId}`);
   }
 

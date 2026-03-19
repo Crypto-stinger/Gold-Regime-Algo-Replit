@@ -1,4 +1,4 @@
-import { Switch, Route } from "wouter";
+import { Switch, Route, useLocation } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -28,29 +28,42 @@ function Router() {
   );
 }
 
-function App() {
+function AppLayout() {
+  const [location] = useLocation();
+  const isLivePage = location === "/live-trading";
+
   const style = {
     "--sidebar-width": "15rem",
     "--sidebar-width-icon": "3.5rem",
   };
 
   return (
+    <SidebarProvider style={style as React.CSSProperties}>
+      <div className={`flex h-screen w-full ${isLivePage ? "lt-dark-shell" : ""}`}>
+        <AppSidebar isLivePage={isLivePage} />
+        <div className="flex flex-col flex-1 min-w-0">
+          <header className={`flex items-center justify-between px-4 py-2 border-b shrink-0 ${
+            isLivePage
+              ? "bg-[#0a0e14] border-[#1a2030]"
+              : "bg-background/95 backdrop-blur-sm"
+          }`}>
+            <SidebarTrigger data-testid="button-sidebar-toggle" className={isLivePage ? "text-[#8899aa] hover:text-white" : ""} />
+            {!isLivePage && <ThemeToggle />}
+          </header>
+          <main className="flex-1 overflow-hidden">
+            <Router />
+          </main>
+        </div>
+      </div>
+    </SidebarProvider>
+  );
+}
+
+function App() {
+  return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <SidebarProvider style={style as React.CSSProperties}>
-          <div className="flex h-screen w-full">
-            <AppSidebar />
-            <div className="flex flex-col flex-1 min-w-0">
-              <header className="flex items-center justify-between px-4 py-2 border-b bg-background/95 backdrop-blur-sm shrink-0">
-                <SidebarTrigger data-testid="button-sidebar-toggle" />
-                <ThemeToggle />
-              </header>
-              <main className="flex-1 overflow-hidden">
-                <Router />
-              </main>
-            </div>
-          </div>
-        </SidebarProvider>
+        <AppLayout />
         <Toaster />
       </TooltipProvider>
     </QueryClientProvider>
