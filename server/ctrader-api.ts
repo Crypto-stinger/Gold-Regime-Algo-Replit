@@ -203,7 +203,9 @@ function buildProtoRoot(): protobuf.Root {
   root.add(new protobuf.Type("ProtoOATrader")
     .add(new protobuf.Field("ctidTraderAccountId", 1, "int64"))
     .add(new protobuf.Field("balance", 2, "int64"))
+    .add(new protobuf.Field("balanceVersion", 3, "int64"))
     .add(new protobuf.Field("depositAssetId", 4, "int64"))
+    .add(new protobuf.Field("leverageInCents", 7, "int64"))
     .add(new protobuf.Field("registrationTimestamp", 8, "int64"))
   );
 
@@ -411,6 +413,8 @@ export class CTraderAPI extends EventEmitter {
   private lastSpot: SpotPrice | null = null;
   private xauSymbolId = 0;
   private xauDigits = 2;
+  private _balance: number | null = null;
+  private _leverage: number | null = null;
   private root: protobuf.Root;
   private ProtoMessage: protobuf.Type;
   constructor(config: CTraderConfig) {
@@ -804,7 +808,19 @@ export class CTraderAPI extends EventEmitter {
     const res = await this.sendAndWait(ProtoOAPayloadType.TRADER_REQ, {
       ctidTraderAccountId: this.config.accountId,
     });
-    return res?.trader;
+    const trader = res?.trader;
+    if (trader?.balance != null) {
+      this._balance = trader.balance / 100;
+    }
+    if (trader?.leverageInCents != null) {
+      this._leverage = trader.leverageInCents / 100;
+    }
+    return trader;
+  }
+
+  async refreshBalance(): Promise<number | null> {
+    await this.getTraderInfo();
+    return this._balance;
   }
 
   async reconcilePositions(): Promise<any> {
@@ -943,6 +959,8 @@ export class CTraderAPI extends EventEmitter {
     positions: Position[];
     lastSpot: SpotPrice | null;
     symbolId: number;
+    balance: number | null;
+    leverage: number | null;
   } {
     return {
       connected: this.connected,
@@ -951,6 +969,8 @@ export class CTraderAPI extends EventEmitter {
       positions: this.currentPositions,
       lastSpot: this.lastSpot,
       symbolId: this.xauSymbolId,
+      balance: this._balance,
+      leverage: this._leverage,
     };
   }
 }

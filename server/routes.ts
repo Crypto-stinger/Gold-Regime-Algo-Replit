@@ -1240,7 +1240,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         symbolId,
         accountId: config.accountId,
         isLive: config.isLive,
-        balance: trader?.balance ? trader.balance / 100 : null,
+        balance: activeCTraderAPI?.getStatus().balance ?? null,
         currency: "USD",
       });
     } catch (err: any) {

@@ -43,6 +43,8 @@ interface LiveStatus {
     positions: Position[];
     lastSpot: { bid: number; ask: number; timestamp: number } | null;
     symbolId: number;
+    balance: number | null;
+    leverage: number | null;
   } | null;
   trader: {
     running: boolean;
@@ -281,6 +283,8 @@ export default function LiveTradingPage() {
     const positions = status?.trader?.positions || status?.connection?.positions || [];
     const logs = status?.trader?.logs || [];
     const params = status?.trader?.params;
+    const balance = status?.connection?.balance || 0;
+    const leverage = status?.connection?.leverage || 0;
     const dailyPnl = status?.trader?.dailyPnl || 0;
     const totalPnl = status?.trader?.totalPnl || 0;
     const tradesToday = status?.trader?.tradestoday || 0;
@@ -300,6 +304,7 @@ export default function LiveTradingPage() {
       regime, currentPrice, positions, logs, params, dailyPnl, totalPnl,
       tradesToday, consecutiveLosses, bid, ask, spread, rc, maxDD,
       currentDD, ddPercent, maxDailyLoss, dailyLossPercent, lastUpdate,
+      balance, leverage,
     };
   }, [status]);
 
@@ -307,6 +312,7 @@ export default function LiveTradingPage() {
     regime, positions, logs, params, dailyPnl, totalPnl,
     tradesToday, consecutiveLosses, bid, ask, spread, rc, maxDD,
     currentDD, ddPercent, maxDailyLoss, dailyLossPercent, lastUpdate,
+    balance, leverage,
   } = derived;
 
   const RegimeIcon = rc.icon;
@@ -465,7 +471,7 @@ export default function LiveTradingPage() {
             </Button>
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
             <div className="lt-card col-span-2 flex items-center gap-5 transition-all duration-500" data-testid="card-regime"
               style={{ background: rc.bg, borderColor: rc.color + "33" }}>
               <div className="w-14 h-14 rounded-xl flex items-center justify-center transition-all duration-500" style={{ background: rc.color + "15", border: `2px solid ${rc.color}44` }}>
@@ -477,6 +483,17 @@ export default function LiveTradingPage() {
                   {rc.label}
                 </div>
               </div>
+            </div>
+
+            <div className="lt-card" data-testid="card-balance" style={{ borderColor: "rgba(255,170,0,0.15)" }}>
+              <div className="flex items-center gap-2 mb-2">
+                <DollarSign className="w-4 h-4 text-[#ffaa00]" />
+                <span className="text-xs uppercase tracking-wider text-[#8899aa]">Account Balance</span>
+              </div>
+              <div className="font-mono font-bold text-xl text-white lt-value" data-testid="text-balance">
+                {balance > 0 ? `$${balance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—"}
+              </div>
+              <div className="text-xs text-[#667788] mt-1 font-mono lt-value">Leverage: x{leverage > 0 ? leverage : (params?.leverage || 10)}</div>
             </div>
 
             <StatCard label="XAUUSD Bid" value={bid > 0 ? `$${bid.toFixed(2)}` : "—"} icon={DollarSign}
