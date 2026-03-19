@@ -188,23 +188,23 @@ export class LiveTrader extends EventEmitter {
     if (event.executionType === "ORDER_CANCELLED" || event.executionType === 4) {
       this.log("warning", `Order cancelled: ${event.errorCode || "unknown"}`);
     }
-    if (event.position?.positionStatus === "POSITION_STATUS_CLOSED" || event.position?.positionStatus === 2) {
+    if (event.position?.positionStatus === 2) {
       const pos = event.position;
       const deal = event.deal;
-      const swap = pos?.swap || 0;
-      const commission = pos?.commission || 0;
+      const swap = (pos?.swap || 0) / 100;
+      const commission = (pos?.commission || 0) / 100;
       const tradeSide = pos?.tradeData?.tradeSide;
       const volume = pos?.tradeData?.volume || 0;
-      const closePrice = (deal?.closePrice || deal?.executionPrice || 0) / 100000;
-      const openPrice = (pos?.price || 0) / 100000;
+      const closePrice = deal?.executionPrice || deal?.closePrice || 0;
+      const openPrice = pos?.price || 0;
 
       let pricePnl = 0;
-      if (tradeSide === 1 || tradeSide === "BUY") {
+      if (tradeSide === 1) {
         pricePnl = (closePrice - openPrice) * volume / 100;
       } else {
         pricePnl = (openPrice - closePrice) * volume / 100;
       }
-      const pnl = pricePnl + (swap / 100) + (commission / 100);
+      const pnl = pricePnl + swap + commission;
 
       this.log("close", `Position closed. Side=${tradeSide === 1 ? "BUY" : "SELL"} Open=${openPrice.toFixed(2)} Close=${closePrice.toFixed(2)} PnL=$${pnl.toFixed(2)}`);
       if (pnl < 0) {

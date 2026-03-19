@@ -1164,6 +1164,41 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     });
   });
 
+  app.post("/api/live-trading/discover-accounts", async (req, res) => {
+    try {
+      const clientId = req.body.clientId || process.env.CTRADER_CLIENT_ID;
+      const clientSecret = req.body.clientSecret || process.env.CTRADER_CLIENT_SECRET;
+      const accessToken = req.body.accessToken || process.env.CTRADER_ACCESS_TOKEN;
+
+      if (!clientId || !clientSecret || !accessToken) {
+        return res.status(400).json({ error: "Missing credentials" });
+      }
+
+      if (activeCTraderAPI?.isConnected) {
+        activeCTraderAPI.disconnect();
+      }
+
+      const tempConfig: CTraderConfig = {
+        clientId: String(clientId).trim(),
+        clientSecret: String(clientSecret).trim(),
+        accessToken: String(accessToken).trim(),
+        accountId: 0,
+        isLive: req.body.isLive === true,
+      };
+
+      activeCTraderAPI = new CTraderAPI(tempConfig);
+      await activeCTraderAPI.connectAppOnly();
+
+      const accounts = await activeCTraderAPI.getAccounts();
+      activeCTraderAPI.disconnect();
+      activeCTraderAPI = null;
+
+      res.json({ success: true, accounts });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   app.post("/api/live-trading/connect", async (req, res) => {
     try {
       const clientId = req.body.clientId || process.env.CTRADER_CLIENT_ID;

@@ -1,5 +1,6 @@
 import WebSocket from "ws";
 import { EventEmitter } from "events";
+import protobuf from "protobufjs";
 
 const DEMO_HOST = "demo.ctraderapi.com";
 const LIVE_HOST = "live.ctraderapi.com";
@@ -7,12 +8,14 @@ const PORT = 5035;
 
 export enum ProtoOAPayloadType {
   HEARTBEAT_EVENT = 51,
+  ERROR_RES = 50,
   APPLICATION_AUTH_REQ = 2100,
   APPLICATION_AUTH_RES = 2101,
   ACCOUNT_AUTH_REQ = 2102,
   ACCOUNT_AUTH_RES = 2103,
-  ERROR_RES = 2142,
+  OA_ERROR_RES = 2142,
   NEW_ORDER_REQ = 2106,
+  NEW_ORDER_RES = 2107,
   EXECUTION_EVENT = 2126,
   SPOT_EVENT = 2131,
   SUBSCRIBE_SPOTS_REQ = 2127,
@@ -25,16 +28,12 @@ export enum ProtoOAPayloadType {
   RECONCILE_RES = 2125,
   CLOSE_POSITION_REQ = 2111,
   AMEND_POSITION_SLTP_REQ = 2109,
-  AMEND_ORDER_REQ = 2108,
   ORDER_ERROR_EVENT = 2132,
-  DEAL_LIST_REQ = 2133,
-  DEAL_LIST_RES = 2134,
-  SYMBOL_BY_ID_REQ = 2114,
-  SYMBOL_BY_ID_RES = 2115,
   SYMBOLS_LIST_REQ = 2116,
   SYMBOLS_LIST_RES = 2117,
+  SYMBOL_BY_ID_REQ = 2114,
+  SYMBOL_BY_ID_RES = 2115,
   SUBSCRIBE_LIVE_TRENDBAR_REQ = 2161,
-  UNSUBSCRIBE_LIVE_TRENDBAR_REQ = 2163,
   TRENDBAR_EVENT = 2165,
 }
 
@@ -95,7 +94,286 @@ export interface TradeSignal {
   label: string;
 }
 
-type MessageCallback = (payload: any) => void;
+type MessageCallback = (payloadType: number, payload: Buffer, clientMsgId?: string) => void;
+
+function buildProtoRoot(): protobuf.Root {
+  const root = new protobuf.Root();
+
+  root.add(new protobuf.Type("ProtoMessage")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("payload", 2, "bytes"))
+    .add(new protobuf.Field("clientMsgId", 3, "string"))
+  );
+
+  root.add(new protobuf.Type("ProtoOAApplicationAuthReq")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("clientId", 2, "string"))
+    .add(new protobuf.Field("clientSecret", 3, "string"))
+  );
+
+  root.add(new protobuf.Type("ProtoOAApplicationAuthRes")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+  );
+
+  root.add(new protobuf.Type("ProtoOAAccountAuthReq")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
+    .add(new protobuf.Field("accessToken", 3, "string"))
+  );
+
+  root.add(new protobuf.Type("ProtoOAAccountAuthRes")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
+  );
+
+  root.add(new protobuf.Type("ProtoOAErrorRes")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
+    .add(new protobuf.Field("errorCode", 3, "string"))
+    .add(new protobuf.Field("description", 4, "string"))
+    .add(new protobuf.Field("maintenanceEndTimestamp", 5, "int64"))
+  );
+
+  root.add(new protobuf.Type("ProtoErrorRes")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("errorCode", 2, "string"))
+    .add(new protobuf.Field("description", 3, "string"))
+  );
+
+  root.add(new protobuf.Type("ProtoHeartbeatEvent")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+  );
+
+  root.add(new protobuf.Type("ProtoOASubscribeSpotsReq")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
+    .add(new protobuf.Field("symbolId", 3, "int64", "repeated"))
+  );
+
+  root.add(new protobuf.Type("ProtoOASubscribeSpotsRes")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
+  );
+
+  root.add(new protobuf.Type("ProtoOASpotEvent")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
+    .add(new protobuf.Field("symbolId", 3, "int64"))
+    .add(new protobuf.Field("bid", 4, "uint64"))
+    .add(new protobuf.Field("ask", 5, "uint64"))
+    .add(new protobuf.Field("trendbar", 6, "ProtoOATrendbar", "repeated"))
+  );
+
+  root.add(new protobuf.Type("ProtoOATrendbar")
+    .add(new protobuf.Field("volume", 3, "int64"))
+    .add(new protobuf.Field("period", 4, "uint32"))
+    .add(new protobuf.Field("low", 5, "int64"))
+    .add(new protobuf.Field("deltaOpen", 7, "uint64"))
+    .add(new protobuf.Field("deltaClose", 8, "uint64"))
+    .add(new protobuf.Field("deltaHigh", 9, "uint64"))
+    .add(new protobuf.Field("utcTimestampInMinutes", 10, "uint32"))
+  );
+
+  root.add(new protobuf.Type("ProtoOAGetAccountListByAccessTokenReq")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("accessToken", 2, "string"))
+  );
+
+  root.add(new protobuf.Type("ProtoOACtidTraderAccount")
+    .add(new protobuf.Field("ctidTraderAccountId", 1, "uint64"))
+    .add(new protobuf.Field("isLive", 2, "bool"))
+    .add(new protobuf.Field("traderLogin", 3, "int64"))
+  );
+
+  root.add(new protobuf.Type("ProtoOAGetAccountListByAccessTokenRes")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("ctidTraderAccount", 2, "ProtoOACtidTraderAccount", "repeated"))
+  );
+
+  root.add(new protobuf.Type("ProtoOATraderReq")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
+  );
+
+  root.add(new protobuf.Type("ProtoOATrader")
+    .add(new protobuf.Field("ctidTraderAccountId", 1, "int64"))
+    .add(new protobuf.Field("balance", 2, "int64"))
+    .add(new protobuf.Field("depositAssetId", 4, "int64"))
+    .add(new protobuf.Field("registrationTimestamp", 8, "int64"))
+  );
+
+  root.add(new protobuf.Type("ProtoOATraderRes")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
+    .add(new protobuf.Field("trader", 3, "ProtoOATrader"))
+  );
+
+  root.add(new protobuf.Type("ProtoOASymbol")
+    .add(new protobuf.Field("symbolId", 1, "int64"))
+    .add(new protobuf.Field("digits", 2, "int32"))
+    .add(new protobuf.Field("pipPosition", 3, "int32"))
+    .add(new protobuf.Field("symbolName", 13, "string"))
+    .add(new protobuf.Field("description", 16, "string"))
+  );
+
+  root.add(new protobuf.Type("ProtoOALightSymbol")
+    .add(new protobuf.Field("symbolId", 1, "int64"))
+    .add(new protobuf.Field("symbolName", 2, "string"))
+    .add(new protobuf.Field("enabled", 3, "bool"))
+    .add(new protobuf.Field("description", 6, "string"))
+  );
+
+  root.add(new protobuf.Type("ProtoOASymbolsListReq")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
+  );
+
+  root.add(new protobuf.Type("ProtoOASymbolsListRes")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
+    .add(new protobuf.Field("symbol", 3, "ProtoOALightSymbol", "repeated"))
+  );
+
+  root.add(new protobuf.Type("ProtoOAReconcileReq")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
+  );
+
+  root.add(new protobuf.Type("ProtoOATradeData")
+    .add(new protobuf.Field("symbolId", 1, "int64"))
+    .add(new protobuf.Field("volume", 2, "int64"))
+    .add(new protobuf.Field("tradeSide", 3, "int32"))
+    .add(new protobuf.Field("openTimestamp", 4, "int64"))
+    .add(new protobuf.Field("label", 5, "string"))
+  );
+
+  root.add(new protobuf.Type("ProtoOAPosition")
+    .add(new protobuf.Field("positionId", 1, "int64"))
+    .add(new protobuf.Field("tradeData", 2, "ProtoOATradeData"))
+    .add(new protobuf.Field("positionStatus", 3, "int32"))
+    .add(new protobuf.Field("swap", 4, "int64"))
+    .add(new protobuf.Field("price", 5, "double"))
+    .add(new protobuf.Field("stopLoss", 6, "double"))
+    .add(new protobuf.Field("takeProfit", 7, "double"))
+    .add(new protobuf.Field("commission", 10, "int64"))
+    .add(new protobuf.Field("channel", 11, "string"))
+  );
+
+  root.add(new protobuf.Type("ProtoOAOrder")
+    .add(new protobuf.Field("orderId", 1, "int64"))
+    .add(new protobuf.Field("tradeData", 2, "ProtoOATradeData"))
+    .add(new protobuf.Field("orderType", 3, "int32"))
+    .add(new protobuf.Field("orderStatus", 4, "int32"))
+  );
+
+  root.add(new protobuf.Type("ProtoOAReconcileRes")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
+    .add(new protobuf.Field("position", 3, "ProtoOAPosition", "repeated"))
+    .add(new protobuf.Field("order", 4, "ProtoOAOrder", "repeated"))
+  );
+
+  root.add(new protobuf.Type("ProtoOANewOrderReq")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
+    .add(new protobuf.Field("symbolId", 3, "int64"))
+    .add(new protobuf.Field("orderType", 4, "int32"))
+    .add(new protobuf.Field("tradeSide", 5, "int32"))
+    .add(new protobuf.Field("volume", 6, "int64"))
+    .add(new protobuf.Field("limitPrice", 7, "double"))
+    .add(new protobuf.Field("stopPrice", 8, "double"))
+    .add(new protobuf.Field("stopLoss", 12, "double"))
+    .add(new protobuf.Field("takeProfit", 13, "double"))
+    .add(new protobuf.Field("label", 17, "string"))
+    .add(new protobuf.Field("comment", 26, "string"))
+  );
+
+  root.add(new protobuf.Type("ProtoOAClosePositionReq")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
+    .add(new protobuf.Field("positionId", 3, "int64"))
+    .add(new protobuf.Field("volume", 4, "int64"))
+  );
+
+  root.add(new protobuf.Type("ProtoOAAmendPositionSLTPReq")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
+    .add(new protobuf.Field("positionId", 3, "int64"))
+    .add(new protobuf.Field("stopLoss", 4, "double"))
+    .add(new protobuf.Field("takeProfit", 5, "double"))
+  );
+
+  root.add(new protobuf.Type("ProtoOADeal")
+    .add(new protobuf.Field("dealId", 1, "int64"))
+    .add(new protobuf.Field("orderId", 2, "int64"))
+    .add(new protobuf.Field("positionId", 3, "int64"))
+    .add(new protobuf.Field("volume", 4, "int64"))
+    .add(new protobuf.Field("filledVolume", 5, "int64"))
+    .add(new protobuf.Field("symbolId", 6, "int64"))
+    .add(new protobuf.Field("createTimestamp", 7, "int64"))
+    .add(new protobuf.Field("executionTimestamp", 8, "int64"))
+    .add(new protobuf.Field("executionPrice", 10, "double"))
+    .add(new protobuf.Field("tradeSide", 11, "int32"))
+    .add(new protobuf.Field("closePrice", 15, "double"))
+    .add(new protobuf.Field("commission", 16, "int64"))
+  );
+
+  root.add(new protobuf.Type("ProtoOAExecutionEvent")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
+    .add(new protobuf.Field("executionType", 3, "int32"))
+    .add(new protobuf.Field("position", 4, "ProtoOAPosition"))
+    .add(new protobuf.Field("order", 5, "ProtoOAOrder"))
+    .add(new protobuf.Field("deal", 6, "ProtoOADeal"))
+    .add(new protobuf.Field("isServerEvent", 9, "bool"))
+    .add(new protobuf.Field("errorCode", 11, "string"))
+  );
+
+  root.add(new protobuf.Type("ProtoOAOrderErrorEvent")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
+    .add(new protobuf.Field("errorCode", 5, "string"))
+    .add(new protobuf.Field("orderId", 6, "int64"))
+    .add(new protobuf.Field("description", 7, "string"))
+  );
+
+  root.add(new protobuf.Type("ProtoOASubscribeLiveTrendbarReq")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
+    .add(new protobuf.Field("symbolId", 3, "int64"))
+    .add(new protobuf.Field("period", 4, "int32"))
+  );
+
+  root.resolveAll();
+  return root;
+}
+
+const payloadTypeToMessageName: Record<number, string> = {
+  [ProtoOAPayloadType.HEARTBEAT_EVENT]: "ProtoHeartbeatEvent",
+  [ProtoOAPayloadType.ERROR_RES]: "ProtoErrorRes",
+  [ProtoOAPayloadType.APPLICATION_AUTH_REQ]: "ProtoOAApplicationAuthReq",
+  [ProtoOAPayloadType.APPLICATION_AUTH_RES]: "ProtoOAApplicationAuthRes",
+  [ProtoOAPayloadType.ACCOUNT_AUTH_REQ]: "ProtoOAAccountAuthReq",
+  [ProtoOAPayloadType.ACCOUNT_AUTH_RES]: "ProtoOAAccountAuthRes",
+  [ProtoOAPayloadType.OA_ERROR_RES]: "ProtoOAErrorRes",
+  [ProtoOAPayloadType.SUBSCRIBE_SPOTS_REQ]: "ProtoOASubscribeSpotsReq",
+  [ProtoOAPayloadType.SUBSCRIBE_SPOTS_RES]: "ProtoOASubscribeSpotsRes",
+  [ProtoOAPayloadType.SPOT_EVENT]: "ProtoOASpotEvent",
+  [ProtoOAPayloadType.GET_ACCOUNTS_BY_TOKEN_REQ]: "ProtoOAGetAccountListByAccessTokenReq",
+  [ProtoOAPayloadType.GET_ACCOUNTS_BY_TOKEN_RES]: "ProtoOAGetAccountListByAccessTokenRes",
+  [ProtoOAPayloadType.TRADER_REQ]: "ProtoOATraderReq",
+  [ProtoOAPayloadType.TRADER_RES]: "ProtoOATraderRes",
+  [ProtoOAPayloadType.SYMBOLS_LIST_REQ]: "ProtoOASymbolsListReq",
+  [ProtoOAPayloadType.SYMBOLS_LIST_RES]: "ProtoOASymbolsListRes",
+  [ProtoOAPayloadType.RECONCILE_REQ]: "ProtoOAReconcileReq",
+  [ProtoOAPayloadType.RECONCILE_RES]: "ProtoOAReconcileRes",
+  [ProtoOAPayloadType.NEW_ORDER_REQ]: "ProtoOANewOrderReq",
+  [ProtoOAPayloadType.EXECUTION_EVENT]: "ProtoOAExecutionEvent",
+  [ProtoOAPayloadType.ORDER_ERROR_EVENT]: "ProtoOAOrderErrorEvent",
+  [ProtoOAPayloadType.CLOSE_POSITION_REQ]: "ProtoOAClosePositionReq",
+  [ProtoOAPayloadType.AMEND_POSITION_SLTP_REQ]: "ProtoOAAmendPositionSLTPReq",
+  [ProtoOAPayloadType.SUBSCRIBE_LIVE_TRENDBAR_REQ]: "ProtoOASubscribeLiveTrendbarReq",
+};
 
 export class CTraderAPI extends EventEmitter {
   private ws: WebSocket | null = null;
@@ -106,20 +384,124 @@ export class CTraderAPI extends EventEmitter {
   private reconnectTimer: NodeJS.Timeout | null = null;
   private heartbeatTimer: NodeJS.Timeout | null = null;
   private messageId = 1;
-  private pendingCallbacks = new Map<string, MessageCallback>();
+  private pendingCallbacks = new Map<string, (payloadType: number, decoded: any) => void>();
   private positions = new Map<number, Position>();
   private lastSpot: SpotPrice | null = null;
   private xauSymbolId = 0;
-
+  private xauDigits = 2;
+  private root: protobuf.Root;
+  private ProtoMessage: protobuf.Type;
   constructor(config: CTraderConfig) {
     super();
     this.config = config;
+    this.root = buildProtoRoot();
+    this.ProtoMessage = this.root.lookupType("ProtoMessage");
   }
 
   get isConnected() { return this.connected && this.authenticated && this.accountAuthed; }
   get currentPositions() { return Array.from(this.positions.values()); }
   get currentSpot() { return this.lastSpot; }
   get symbolId() { return this.xauSymbolId; }
+
+  private encodeMessage(payloadType: number, innerFields: Record<string, any>, clientMsgId?: string): Buffer {
+    const msgName = payloadTypeToMessageName[payloadType];
+    if (!msgName) throw new Error(`Unknown payloadType: ${payloadType}`);
+
+    const InnerType = this.root.lookupType(msgName);
+    const innerMsg = InnerType.create({ payloadType, ...innerFields });
+    const innerBuf = InnerType.encode(innerMsg).finish();
+
+    const protoMsg = this.ProtoMessage.create({
+      payloadType,
+      payload: innerBuf,
+      clientMsgId: clientMsgId || "",
+    });
+    const protoBuf = this.ProtoMessage.encode(protoMsg).finish();
+    return Buffer.from(protoBuf);
+  }
+
+  private decodeFrame(data: Buffer): { payloadType: number; payload: any; clientMsgId: string } | null {
+    try {
+      const protoMsg = this.ProtoMessage.decode(data) as any;
+      const payloadType: number = protoMsg.payloadType;
+      const clientMsgId: string = protoMsg.clientMsgId || "";
+
+      let decoded: any = {};
+      if (protoMsg.payload && protoMsg.payload.length > 0) {
+        const msgName = payloadTypeToMessageName[payloadType];
+        if (msgName) {
+          try {
+            const InnerType = this.root.lookupType(msgName);
+            decoded = InnerType.decode(protoMsg.payload);
+            decoded = InnerType.toObject(decoded, {
+              longs: Number,
+              enums: Number,
+              defaults: true,
+            });
+          } catch {
+            decoded = { rawPayload: true };
+          }
+        }
+      }
+      return { payloadType, payload: decoded, clientMsgId };
+    } catch (e: any) {
+      console.error("[cTrader] Failed to decode frame:", e.message);
+      return null;
+    }
+  }
+
+  async connectAppOnly(): Promise<void> {
+    const host = this.config.isLive ? LIVE_HOST : DEMO_HOST;
+    const url = `wss://${host}:${PORT}`;
+
+    return new Promise((resolve, reject) => {
+      console.log(`[cTrader] Connecting (app-only) to ${url}...`);
+      this.ws = new WebSocket(url);
+      this.ws.binaryType = "nodebuffer";
+
+      const connectTimeout = setTimeout(() => {
+        reject(new Error("Connection timeout after 15s"));
+        this.ws?.close();
+      }, 15000);
+
+      this.ws.on("open", () => {
+        console.log("[cTrader] WebSocket connected");
+        this.connected = true;
+        this.startHeartbeat();
+        this.authenticateApp()
+          .then(() => {
+            clearTimeout(connectTimeout);
+            console.log("[cTrader] App authenticated (no account auth)");
+            resolve();
+          })
+          .catch((err) => {
+            clearTimeout(connectTimeout);
+            reject(err);
+          });
+      });
+
+      this.ws.on("message", (data: Buffer | ArrayBuffer | Buffer[]) => {
+        let buf: Buffer;
+        if (Buffer.isBuffer(data)) buf = data;
+        else if (data instanceof ArrayBuffer) buf = Buffer.from(data);
+        else buf = Buffer.concat(data);
+        const decoded = this.decodeFrame(buf);
+        if (decoded) this.handleMessage(decoded.payloadType, decoded.payload, decoded.clientMsgId);
+      });
+
+      this.ws.on("close", () => {
+        this.connected = false;
+        this.authenticated = false;
+      });
+
+      this.ws.on("error", (err) => {
+        if (!this.connected) {
+          clearTimeout(connectTimeout);
+          reject(err);
+        }
+      });
+    });
+  }
 
   async connect(): Promise<void> {
     const host = this.config.isLive ? LIVE_HOST : DEMO_HOST;
@@ -128,6 +510,12 @@ export class CTraderAPI extends EventEmitter {
     return new Promise((resolve, reject) => {
       console.log(`[cTrader] Connecting to ${url}...`);
       this.ws = new WebSocket(url);
+      this.ws.binaryType = "nodebuffer";
+
+      const connectTimeout = setTimeout(() => {
+        reject(new Error("Connection timeout after 15s"));
+        this.ws?.close();
+      }, 15000);
 
       this.ws.on("open", () => {
         console.log("[cTrader] WebSocket connected");
@@ -136,15 +524,30 @@ export class CTraderAPI extends EventEmitter {
         this.authenticateApp()
           .then(() => this.authenticateAccount())
           .then(() => {
+            clearTimeout(connectTimeout);
             console.log("[cTrader] Fully authenticated");
             this.emit("ready");
             resolve();
           })
-          .catch(reject);
+          .catch((err) => {
+            clearTimeout(connectTimeout);
+            reject(err);
+          });
       });
 
-      this.ws.on("message", (data: Buffer) => {
-        this.handleMessage(data);
+      this.ws.on("message", (data: Buffer | ArrayBuffer | Buffer[]) => {
+        let buf: Buffer;
+        if (Buffer.isBuffer(data)) {
+          buf = data;
+        } else if (data instanceof ArrayBuffer) {
+          buf = Buffer.from(data);
+        } else {
+          buf = Buffer.concat(data);
+        }
+        const decoded = this.decodeFrame(buf);
+        if (decoded) {
+          this.handleMessage(decoded.payloadType, decoded.payload, decoded.clientMsgId);
+        }
       });
 
       this.ws.on("close", () => {
@@ -159,7 +562,10 @@ export class CTraderAPI extends EventEmitter {
       this.ws.on("error", (err) => {
         console.error("[cTrader] WebSocket error:", err.message);
         this.emit("error", err);
-        if (!this.connected) reject(err);
+        if (!this.connected) {
+          clearTimeout(connectTimeout);
+          reject(err);
+        }
       });
     });
   }
@@ -167,6 +573,7 @@ export class CTraderAPI extends EventEmitter {
   disconnect() {
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
     if (this.ws) {
       this.ws.removeAllListeners();
       this.ws.close();
@@ -179,9 +586,10 @@ export class CTraderAPI extends EventEmitter {
   }
 
   private startHeartbeat() {
+    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
     this.heartbeatTimer = setInterval(() => {
-      if (this.connected) {
-        this.sendMessage(ProtoOAPayloadType.HEARTBEAT_EVENT, {});
+      if (this.connected && this.ws?.readyState === WebSocket.OPEN) {
+        this.sendRaw(ProtoOAPayloadType.HEARTBEAT_EVENT, {});
       }
     }, 10000);
   }
@@ -200,92 +608,81 @@ export class CTraderAPI extends EventEmitter {
     }, 5000);
   }
 
-  private sendMessage(payloadType: number, payload: Record<string, any>, clientMsgId?: string): string {
+  private sendRaw(payloadType: number, fields: Record<string, any>, clientMsgId?: string): string {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
       throw new Error("Not connected");
     }
-
     const msgId = clientMsgId || `msg_${this.messageId++}`;
-    const message = JSON.stringify({
-      payloadType,
-      clientMsgId: msgId,
-      payload,
-    });
-
-    this.ws.send(message);
+    const buf = this.encodeMessage(payloadType, fields, msgId);
+    this.ws.send(buf);
     return msgId;
   }
 
-  private sendAndWait(payloadType: number, payload: Record<string, any>, timeout = 10000): Promise<any> {
+  private sendAndWait(payloadType: number, fields: Record<string, any>, timeout = 10000): Promise<any> {
     return new Promise((resolve, reject) => {
-      const msgId = this.sendMessage(payloadType, payload);
+      const msgId = this.sendRaw(payloadType, fields);
       const timer = setTimeout(() => {
         this.pendingCallbacks.delete(msgId);
-        reject(new Error(`Timeout waiting for response to ${payloadType}`));
+        reject(new Error(`Timeout waiting for response to ${payloadType} (${payloadTypeToMessageName[payloadType] || "unknown"})`));
       }, timeout);
 
-      this.pendingCallbacks.set(msgId, (response) => {
+      this.pendingCallbacks.set(msgId, (resPayloadType: number, decoded: any) => {
         clearTimeout(timer);
         this.pendingCallbacks.delete(msgId);
-        if (response.payloadType === ProtoOAPayloadType.ERROR_RES) {
-          reject(new Error(`cTrader error: ${response.payload?.errorCode} - ${response.payload?.description}`));
+        if (resPayloadType === ProtoOAPayloadType.OA_ERROR_RES || resPayloadType === ProtoOAPayloadType.ERROR_RES) {
+          reject(new Error(`cTrader error: ${decoded?.errorCode} - ${decoded?.description}`));
         } else {
-          resolve(response);
+          resolve(decoded);
         }
       });
     });
   }
 
-  private handleMessage(data: Buffer) {
-    try {
-      const message = JSON.parse(data.toString());
-      const { payloadType, clientMsgId, payload } = message;
+  private handleMessage(payloadType: number, payload: any, clientMsgId: string) {
+    if (clientMsgId && this.pendingCallbacks.has(clientMsgId)) {
+      this.pendingCallbacks.get(clientMsgId)!(payloadType, payload);
+      return;
+    }
 
-      if (clientMsgId && this.pendingCallbacks.has(clientMsgId)) {
-        this.pendingCallbacks.get(clientMsgId)!(message);
-        return;
-      }
+    switch (payloadType) {
+      case ProtoOAPayloadType.HEARTBEAT_EVENT:
+        break;
 
-      switch (payloadType) {
-        case ProtoOAPayloadType.HEARTBEAT_EVENT:
-          break;
+      case ProtoOAPayloadType.SPOT_EVENT:
+        this.handleSpotEvent(payload);
+        break;
 
-        case ProtoOAPayloadType.SPOT_EVENT:
-          this.handleSpotEvent(payload);
-          break;
+      case ProtoOAPayloadType.EXECUTION_EVENT:
+        this.handleExecutionEvent(payload);
+        break;
 
-        case ProtoOAPayloadType.EXECUTION_EVENT:
-          this.handleExecutionEvent(payload);
-          break;
+      case ProtoOAPayloadType.ORDER_ERROR_EVENT:
+        console.error("[cTrader] Order error:", payload?.errorCode, payload?.description);
+        this.emit("orderError", payload);
+        break;
 
-        case ProtoOAPayloadType.ORDER_ERROR_EVENT:
-          console.error("[cTrader] Order error:", payload);
-          this.emit("orderError", payload);
-          break;
+      case ProtoOAPayloadType.OA_ERROR_RES:
+      case ProtoOAPayloadType.ERROR_RES:
+        console.error("[cTrader] Error:", payload?.errorCode, payload?.description);
+        this.emit("apiError", payload);
+        break;
 
-        case ProtoOAPayloadType.ERROR_RES:
-          console.error("[cTrader] Error:", payload?.errorCode, payload?.description);
-          this.emit("apiError", payload);
-          break;
+      case ProtoOAPayloadType.TRENDBAR_EVENT:
+        this.emit("trendbar", payload);
+        break;
 
-        case ProtoOAPayloadType.TRENDBAR_EVENT:
-          this.emit("trendbar", payload);
-          break;
-
-        default:
-          break;
-      }
-    } catch (e: any) {
-      console.error("[cTrader] Failed to parse message:", e.message);
+      default:
+        break;
     }
   }
 
   private handleSpotEvent(payload: any) {
     if (!payload) return;
+    const pipFactor = Math.pow(10, this.xauDigits);
     const spot: SpotPrice = {
-      symbolId: payload.symbolId,
-      bid: (payload.bid || 0) / 100000,
-      ask: (payload.ask || 0) / 100000,
+      symbolId: payload.symbolId || 0,
+      bid: (payload.bid || 0) / pipFactor,
+      ask: (payload.ask || 0) / pipFactor,
       timestamp: Date.now(),
     };
     this.lastSpot = spot;
@@ -294,23 +691,24 @@ export class CTraderAPI extends EventEmitter {
 
   private handleExecutionEvent(payload: any) {
     if (!payload) return;
-    console.log("[cTrader] Execution event:", JSON.stringify(payload).substring(0, 200));
+    console.log("[cTrader] Execution event type:", payload.executionType);
 
     if (payload.position) {
       const pos = payload.position;
-      if (pos.positionStatus === "POSITION_STATUS_OPEN" || pos.positionStatus === 1) {
+      const status = pos.positionStatus;
+      if (status === 1) {
         this.positions.set(pos.positionId, {
           positionId: pos.positionId,
           symbolId: pos.tradeData?.symbolId || 0,
           tradeSide: pos.tradeData?.tradeSide || 0,
           volume: pos.tradeData?.volume || 0,
-          entryPrice: (pos.price || 0) / 100000,
-          stopLoss: pos.stopLoss ? pos.stopLoss / 100000 : undefined,
-          takeProfit: pos.takeProfit ? pos.takeProfit / 100000 : undefined,
+          entryPrice: pos.price || 0,
+          stopLoss: pos.stopLoss || undefined,
+          takeProfit: pos.takeProfit || undefined,
           unrealizedPnl: 0,
           openTimestamp: pos.tradeData?.openTimestamp || Date.now(),
         });
-      } else if (pos.positionStatus === "POSITION_STATUS_CLOSED" || pos.positionStatus === 2) {
+      } else if (status === 2) {
         this.positions.delete(pos.positionId);
       }
     }
@@ -320,7 +718,7 @@ export class CTraderAPI extends EventEmitter {
 
   private async authenticateApp(): Promise<void> {
     console.log("[cTrader] Authenticating application...");
-    const res = await this.sendAndWait(ProtoOAPayloadType.APPLICATION_AUTH_REQ, {
+    await this.sendAndWait(ProtoOAPayloadType.APPLICATION_AUTH_REQ, {
       clientId: this.config.clientId,
       clientSecret: this.config.clientSecret,
     });
@@ -330,7 +728,7 @@ export class CTraderAPI extends EventEmitter {
 
   private async authenticateAccount(): Promise<void> {
     console.log("[cTrader] Authenticating account...");
-    const res = await this.sendAndWait(ProtoOAPayloadType.ACCOUNT_AUTH_REQ, {
+    await this.sendAndWait(ProtoOAPayloadType.ACCOUNT_AUTH_REQ, {
       ctidTraderAccountId: this.config.accountId,
       accessToken: this.config.accessToken,
     });
@@ -342,32 +740,32 @@ export class CTraderAPI extends EventEmitter {
     const res = await this.sendAndWait(ProtoOAPayloadType.GET_ACCOUNTS_BY_TOKEN_REQ, {
       accessToken: this.config.accessToken,
     });
-    return res.payload?.ctidTraderAccount || [];
+    return res?.ctidTraderAccount || [];
   }
 
   async getTraderInfo(): Promise<any> {
     const res = await this.sendAndWait(ProtoOAPayloadType.TRADER_REQ, {
       ctidTraderAccountId: this.config.accountId,
     });
-    return res.payload?.trader;
+    return res?.trader;
   }
 
   async reconcilePositions(): Promise<any> {
     const res = await this.sendAndWait(ProtoOAPayloadType.RECONCILE_REQ, {
       ctidTraderAccountId: this.config.accountId,
     });
-    const positions = res.payload?.position || [];
+    const positions = res?.position || [];
     this.positions.clear();
     for (const pos of positions) {
-      if (pos.positionStatus === "POSITION_STATUS_OPEN" || pos.positionStatus === 1) {
+      if (pos.positionStatus === 1) {
         this.positions.set(pos.positionId, {
           positionId: pos.positionId,
           symbolId: pos.tradeData?.symbolId || 0,
           tradeSide: pos.tradeData?.tradeSide || 0,
           volume: pos.tradeData?.volume || 0,
-          entryPrice: (pos.price || 0) / 100000,
-          stopLoss: pos.stopLoss ? pos.stopLoss / 100000 : undefined,
-          takeProfit: pos.takeProfit ? pos.takeProfit / 100000 : undefined,
+          entryPrice: pos.price || 0,
+          stopLoss: pos.stopLoss || undefined,
+          takeProfit: pos.takeProfit || undefined,
           unrealizedPnl: 0,
           openTimestamp: pos.tradeData?.openTimestamp || Date.now(),
         });
@@ -380,15 +778,23 @@ export class CTraderAPI extends EventEmitter {
     const res = await this.sendAndWait(ProtoOAPayloadType.SYMBOLS_LIST_REQ, {
       ctidTraderAccountId: this.config.accountId,
     });
-    const symbols = res.payload?.symbol || [];
+    const symbols = res?.symbol || [];
     const xau = symbols.find((s: any) =>
       s.symbolName === "XAUUSD" || s.symbolName === "XAU/USD" ||
-      (s.description && s.description.includes("Gold"))
+      (s.description && s.description.toLowerCase().includes("gold"))
     );
     if (xau) {
       this.xauSymbolId = xau.symbolId;
-      console.log(`[cTrader] Found XAUUSD symbol: ID=${xau.symbolId}`);
+      console.log(`[cTrader] Found XAUUSD symbol: ID=${xau.symbolId}, name=${xau.symbolName}`);
       return xau.symbolId;
+    }
+    const goldLike = symbols.find((s: any) =>
+      s.symbolName?.includes("XAU") || s.symbolName?.includes("GOLD")
+    );
+    if (goldLike) {
+      this.xauSymbolId = goldLike.symbolId;
+      console.log(`[cTrader] Found gold symbol: ID=${goldLike.symbolId}, name=${goldLike.symbolName}`);
+      return goldLike.symbolId;
     }
     throw new Error("XAUUSD symbol not found on this account");
   }
@@ -402,7 +808,7 @@ export class CTraderAPI extends EventEmitter {
   }
 
   async subscribeTrendbars(symbolId: number, period: ProtoOATrendbarPeriod): Promise<void> {
-    this.sendMessage(ProtoOAPayloadType.SUBSCRIBE_LIVE_TRENDBAR_REQ, {
+    this.sendRaw(ProtoOAPayloadType.SUBSCRIBE_LIVE_TRENDBAR_REQ, {
       ctidTraderAccountId: this.config.accountId,
       symbolId,
       period,
@@ -411,7 +817,7 @@ export class CTraderAPI extends EventEmitter {
   }
 
   async placeMarketOrder(signal: TradeSignal): Promise<any> {
-    const payload: any = {
+    const fields: any = {
       ctidTraderAccountId: this.config.accountId,
       symbolId: signal.symbolId,
       orderType: ProtoOAOrderType.MARKET,
@@ -420,18 +826,13 @@ export class CTraderAPI extends EventEmitter {
       label: signal.label,
     };
 
-    if (signal.stopLoss > 0) {
-      payload.stopLoss = Math.round(signal.stopLoss * 100000);
-      payload.stopLossTriggerMethod = 1;
-    }
-    if (signal.takeProfit > 0) {
-      payload.takeProfit = Math.round(signal.takeProfit * 100000);
-    }
+    if (signal.stopLoss > 0) fields.stopLoss = signal.stopLoss;
+    if (signal.takeProfit > 0) fields.takeProfit = signal.takeProfit;
 
     console.log(`[cTrader] Placing ${signal.side} order: vol=${signal.volume} SL=${signal.stopLoss} TP=${signal.takeProfit}`);
-    const res = await this.sendAndWait(ProtoOAPayloadType.NEW_ORDER_REQ, payload, 15000);
-    console.log("[cTrader] Order result:", JSON.stringify(res.payload).substring(0, 200));
-    return res.payload;
+    const res = await this.sendAndWait(ProtoOAPayloadType.NEW_ORDER_REQ, fields, 15000);
+    console.log("[cTrader] Order result received");
+    return res;
   }
 
   async closePosition(positionId: number, volume: number): Promise<any> {
@@ -440,19 +841,19 @@ export class CTraderAPI extends EventEmitter {
       positionId,
       volume,
     });
-    return res.payload;
+    return res;
   }
 
   async amendPositionSLTP(positionId: number, stopLoss?: number, takeProfit?: number): Promise<any> {
-    const payload: any = {
+    const fields: any = {
       ctidTraderAccountId: this.config.accountId,
       positionId,
     };
-    if (stopLoss !== undefined) payload.stopLoss = Math.round(stopLoss * 100000);
-    if (takeProfit !== undefined) payload.takeProfit = Math.round(takeProfit * 100000);
+    if (stopLoss !== undefined) fields.stopLoss = stopLoss;
+    if (takeProfit !== undefined) fields.takeProfit = takeProfit;
 
-    const res = await this.sendAndWait(ProtoOAPayloadType.AMEND_POSITION_SLTP_REQ, payload);
-    return res.payload;
+    const res = await this.sendAndWait(ProtoOAPayloadType.AMEND_POSITION_SLTP_REQ, fields);
+    return res;
   }
 
   getStatus(): {
