@@ -1232,6 +1232,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       await activeCTraderAPI.connect();
 
       const symbolId = await activeCTraderAPI.findXAUUSDSymbol();
+      await activeCTraderAPI.subscribeSpots(symbolId);
       const trader = await activeCTraderAPI.getTraderInfo();
 
       res.json({

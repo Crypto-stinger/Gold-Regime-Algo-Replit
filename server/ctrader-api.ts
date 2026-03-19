@@ -216,6 +216,18 @@ function buildProtoRoot(): protobuf.Root {
     .add(new protobuf.Field("description", 16, "string"))
   );
 
+  root.add(new protobuf.Type("ProtoOASymbolByIdReq")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
+    .add(new protobuf.Field("symbolId", 3, "int64", "repeated"))
+  );
+
+  root.add(new protobuf.Type("ProtoOASymbolByIdRes")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
+    .add(new protobuf.Field("symbol", 3, "ProtoOASymbol", "repeated"))
+  );
+
   root.add(new protobuf.Type("ProtoOALightSymbol")
     .add(new protobuf.Field("symbolId", 1, "int64"))
     .add(new protobuf.Field("symbolName", 2, "string"))
@@ -376,6 +388,8 @@ const payloadTypeToMessageName: Record<number, string> = {
   [ProtoOAPayloadType.CLOSE_POSITION_REQ]: "ProtoOAClosePositionReq",
   [ProtoOAPayloadType.AMEND_POSITION_SLTP_REQ]: "ProtoOAAmendPositionSLTPReq",
   [ProtoOAPayloadType.SUBSCRIBE_LIVE_TRENDBAR_REQ]: "ProtoOASubscribeLiveTrendbarReq",
+  [ProtoOAPayloadType.SYMBOL_BY_ID_REQ]: "ProtoOASymbolByIdReq",
+  [ProtoOAPayloadType.SYMBOL_BY_ID_RES]: "ProtoOASymbolByIdRes",
 };
 
 export class CTraderAPI extends EventEmitter {
@@ -680,15 +694,44 @@ export class CTraderAPI extends EventEmitter {
     }
   }
 
+  private spotLogCount = 0;
+  private spotDigitsCalibrated = false;
+  private lastRawBid = 0;
+  private lastRawAsk = 0;
   private handleSpotEvent(payload: any) {
     if (!payload) return;
+    if (payload.bid && payload.bid > 0) this.lastRawBid = payload.bid;
+    if (payload.ask && payload.ask > 0) this.lastRawAsk = payload.ask;
+    const rawBid = this.lastRawBid;
+    const rawAsk = this.lastRawAsk;
+
+    if (!this.spotDigitsCalibrated && rawBid > 0) {
+      for (let d = 0; d <= 10; d++) {
+        const testPrice = rawBid / Math.pow(10, d);
+        if (testPrice >= 1000 && testPrice <= 15000) {
+          if (d !== this.xauDigits) {
+            console.log(`[cTrader] Auto-calibrated spot digits: ${this.xauDigits} → ${d} (test price=$${testPrice.toFixed(2)})`);
+            this.xauDigits = d;
+          }
+          break;
+        }
+      }
+      this.spotDigitsCalibrated = true;
+    }
+
+    if (rawBid === 0 && rawAsk === 0) return;
+
     const pipFactor = Math.pow(10, this.xauDigits);
     const spot: SpotPrice = {
       symbolId: payload.symbolId || 0,
-      bid: (payload.bid || 0) / pipFactor,
-      ask: (payload.ask || 0) / pipFactor,
+      bid: rawBid / pipFactor,
+      ask: rawAsk / pipFactor,
       timestamp: Date.now(),
     };
+    if (this.spotLogCount < 5) {
+      console.log(`[cTrader] Spot tick #${this.spotLogCount + 1}: rawBid=${rawBid} rawAsk=${rawAsk} digits=${this.xauDigits} pipFactor=${pipFactor} → bid=${spot.bid.toFixed(2)} ask=${spot.ask.toFixed(2)}`);
+      this.spotLogCount++;
+    }
     this.lastSpot = spot;
     this.emit("spot", spot);
   }
@@ -784,29 +827,36 @@ export class CTraderAPI extends EventEmitter {
     });
     const symbols = res?.symbol || [];
     console.log(`[cTrader] Symbols list: ${symbols.length} available`);
-    const exact = symbols.find((s: any) => s.symbolName === "XAUUSD");
-    if (exact) {
-      this.xauSymbolId = exact.symbolId;
-      console.log(`[cTrader] Found XAUUSD: ID=${exact.symbolId}`);
-      return exact.symbolId;
+    let foundSymbol: any = null;
+    foundSymbol = symbols.find((s: any) => s.symbolName === "XAUUSD");
+    if (!foundSymbol) foundSymbol = symbols.find((s: any) => s.symbolName === "XAU/USD");
+    if (!foundSymbol) foundSymbol = symbols.find((s: any) => s.symbolName?.includes("XAU") && s.symbolName?.includes("USD"));
+    if (!foundSymbol) {
+      const goldSymbols = symbols.filter((s: any) => s.symbolName?.includes("XAU"));
+      throw new Error("XAUUSD symbol not found on this account. Available gold symbols: " +
+        (goldSymbols.length > 0 ? goldSymbols.map((s: any) => s.symbolName).join(", ") : "none"));
     }
-    const slash = symbols.find((s: any) => s.symbolName === "XAU/USD");
-    if (slash) {
-      this.xauSymbolId = slash.symbolId;
-      console.log(`[cTrader] Found XAU/USD: ID=${slash.symbolId}`);
-      return slash.symbolId;
+
+    this.xauSymbolId = foundSymbol.symbolId;
+    console.log(`[cTrader] Found ${foundSymbol.symbolName}: ID=${foundSymbol.symbolId}`);
+
+    try {
+      const detailRes = await this.sendAndWait(ProtoOAPayloadType.SYMBOL_BY_ID_REQ, {
+        ctidTraderAccountId: this.config.accountId,
+        symbolId: [foundSymbol.symbolId],
+      });
+      const symbolDetails = detailRes?.symbol?.[0];
+      if (symbolDetails?.digits) {
+        this.xauDigits = symbolDetails.digits;
+        console.log(`[cTrader] XAUUSD digits=${this.xauDigits}, pipPosition=${symbolDetails.pipPosition}`);
+      } else {
+        console.log(`[cTrader] Could not get digits, using default=${this.xauDigits}. Detail response:`, JSON.stringify(detailRes).substring(0, 300));
+      }
+    } catch (e: any) {
+      console.warn(`[cTrader] Failed to get symbol details, using default digits=${this.xauDigits}:`, e.message);
     }
-    const goldUsd = symbols.find((s: any) =>
-      s.symbolName?.includes("XAU") && s.symbolName?.includes("USD")
-    );
-    if (goldUsd) {
-      this.xauSymbolId = goldUsd.symbolId;
-      console.log(`[cTrader] Found gold/USD symbol: ID=${goldUsd.symbolId}, name=${goldUsd.symbolName}`);
-      return goldUsd.symbolId;
-    }
-    const goldSymbols = symbols.filter((s: any) => s.symbolName?.includes("XAU"));
-    throw new Error("XAUUSD symbol not found on this account. Available gold symbols: " +
-      (goldSymbols.length > 0 ? goldSymbols.map((s: any) => s.symbolName).join(", ") : "none"));
+
+    return foundSymbol.symbolId;
   }
 
   async subscribeSpots(symbolId: number): Promise<void> {

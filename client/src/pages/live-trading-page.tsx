@@ -155,7 +155,9 @@ export default function LiveTradingPage() {
 
   const { data: status, refetch: refetchStatus } = useQuery<LiveStatus>({
     queryKey: ["/api/live-trading/status"],
-    refetchInterval: 2000,
+    refetchInterval: 5000,
+    refetchIntervalInBackground: false,
+    structuralSharing: true,
   });
 
   useEffect(() => {

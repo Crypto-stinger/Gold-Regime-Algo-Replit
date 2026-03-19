@@ -137,3 +137,5 @@ The application is built with a clear separation between frontend and backend, e
 - Account login numbers (e.g., 6086049) differ from ctidTraderAccountId (e.g., 44442153)
 - XAUUSD symbol ID = 41 on Raw Trading Ltd / IC Markets
 - Balance returned as integer cents (divide by 100)
+- Spot bid/ask are raw integers; cTrader reports `digits=2` for XAUUSD but the actual encoding uses 5 decimal places (auto-calibrated on first tick by checking price falls in $1000–$15000 gold range)
+- Spot events are delta updates: bid or ask may be 0 when unchanged; keep last known raw values
