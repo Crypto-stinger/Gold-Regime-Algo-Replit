@@ -11,7 +11,7 @@ import {
   SidebarMenuItem,
   SidebarFooter,
 } from "@/components/ui/sidebar";
-import { BarChart3, FlaskConical, List, BookOpen, TrendingUp, Brain, Radio } from "lucide-react";
+import { BarChart3, FlaskConical, List, BookOpen, TrendingUp, Brain, Radio, ExternalLink } from "lucide-react";
 
 const navItems = [
   { title: "Dashboard", url: "/", icon: BarChart3 },
@@ -62,7 +62,21 @@ export function AppSidebar() {
         </SidebarGroup>
       </SidebarContent>
 
-      <SidebarFooter className="px-4 py-3">
+      <SidebarFooter className="px-4 py-3 space-y-3">
+        <a
+          href="https://ct.spotware.com"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-2 px-3 py-2.5 rounded-md border border-primary/30 bg-primary/5 hover:bg-primary/10 transition-colors group"
+          data-testid="link-ctrader-web"
+        >
+          <TrendingUp className="w-4 h-4 text-primary" />
+          <div className="flex-1 min-w-0">
+            <div className="text-xs font-semibold text-primary">Open cTrader</div>
+            <div className="text-[10px] text-muted-foreground">Live charts & trades</div>
+          </div>
+          <ExternalLink className="w-3 h-3 text-muted-foreground group-hover:text-primary transition-colors" />
+        </a>
         <div className="text-xs text-muted-foreground">
           <div className="font-medium mb-0.5 text-foreground/70">Strategy Params</div>
           <div className="space-y-0.5">
