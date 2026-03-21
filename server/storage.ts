@@ -19,6 +19,13 @@ export interface IStorage {
 
 const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 10000,
+  max: 10,
+});
+
+pool.on("error", (err) => {
+  console.error("Unexpected PostgreSQL pool error (non-fatal):", err.message);
 });
 
 const priceTableReady = (async () => {
