@@ -64,7 +64,7 @@ export function AppSidebar() {
 
       <SidebarFooter className="px-4 py-3 space-y-3">
         <a
-          href="https://ct.spotware.com"
+          href="https://app.ctrader.com/symbols/XAUUSD"
           target="_blank"
           rel="noopener noreferrer"
           className="flex items-center gap-2 px-3 py-2.5 rounded-md border border-primary/30 bg-primary/5 hover:bg-primary/10 transition-colors group"
