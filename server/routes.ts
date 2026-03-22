@@ -213,85 +213,110 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   app.get("/api/backtests", async (req, res) => {
-    const results = await storage.listBacktestResults();
-    const limit = parseInt(req.query.limit as string) || 0;
-    const sorted = [...results].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-    const sliced = limit > 0 ? sorted.slice(0, limit) : sorted;
-    const summaries = sliced.map(({ trades, equityCurve, ...rest }) => ({
-      ...rest,
-      tradeCount: trades.length,
-    }));
-    res.json(summaries);
-  });
-
-  app.get("/api/backtests/leaderboard", async (req, res) => {
-    const results = await storage.listBacktestResults();
-    const withRDD = results
-      .filter(r => r.stats.totalTrades >= 5 && r.dataSource === "real")
-      .map(r => {
-        const rdd = r.stats.maxDrawdownPct > 0 ? r.stats.returnPct / r.stats.maxDrawdownPct : 0;
-        return { ...r, returnDD: Math.round(rdd * 100) / 100 };
-      })
-      .sort((a, b) => b.returnDD - a.returnDD || b.stats.returnPct - a.stats.returnPct);
-
-    const seen = new Set<string>();
-    const ranked = withRDD.filter(r => {
-      const key = `${r.stats.returnPct}_${r.stats.maxDrawdownPct}_${r.stats.totalTrades}_${r.stats.winRate}_${r.stats.profitFactor}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-      .slice(0, 5)
-      .map(({ trades, equityCurve, ...rest }) => ({
+    try {
+      const results = await storage.listBacktestResults();
+      const limit = parseInt(req.query.limit as string) || 0;
+      const sorted = [...results].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      const sliced = limit > 0 ? sorted.slice(0, limit) : sorted;
+      const summaries = sliced.map(({ trades, equityCurve, ...rest }) => ({
         ...rest,
         tradeCount: trades.length,
       }));
-    res.json(ranked);
+      res.json(summaries);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/backtests/leaderboard", async (req, res) => {
+    try {
+      const results = await storage.listBacktestResults();
+      const withRDD = results
+        .filter(r => r.stats.totalTrades >= 5 && r.dataSource === "real")
+        .map(r => {
+          const rdd = r.stats.maxDrawdownPct > 0 ? r.stats.returnPct / r.stats.maxDrawdownPct : 0;
+          return { ...r, returnDD: Math.round(rdd * 100) / 100 };
+        })
+        .sort((a, b) => b.returnDD - a.returnDD || b.stats.returnPct - a.stats.returnPct);
+
+      const seen = new Set<string>();
+      const ranked = withRDD.filter(r => {
+        const key = `${r.stats.returnPct}_${r.stats.maxDrawdownPct}_${r.stats.totalTrades}_${r.stats.winRate}_${r.stats.profitFactor}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+        .slice(0, 5)
+        .map(({ trades, equityCurve, ...rest }) => ({
+          ...rest,
+          tradeCount: trades.length,
+        }));
+      res.json(ranked);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
   });
 
   app.get("/api/backtest/:id", async (req, res) => {
-    const result = await storage.getBacktestResult(req.params.id);
-    if (!result) return res.status(404).json({ error: "Not found" });
-    res.json(result);
+    try {
+      const result = await storage.getBacktestResult(req.params.id);
+      if (!result) return res.status(404).json({ error: "Not found" });
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
   });
 
   app.delete("/api/backtest/:id", async (req, res) => {
-    await storage.deleteBacktestResult(req.params.id);
-    res.json({ success: true });
+    try {
+      await storage.deleteBacktestResult(req.params.id);
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
   });
 
   // ─── Export endpoints ──────────────────────────────────────────────
   app.get("/api/backtest/:id/export/csv", async (req, res) => {
-    const result = await storage.getBacktestResult(req.params.id);
-    if (!result) return res.status(404).json({ error: "Not found" });
+    try {
+      const result = await storage.getBacktestResult(req.params.id);
+      if (!result) return res.status(404).json({ error: "Not found" });
 
-    const headers = [
-      "Entry Date", "Exit Date", "Side", "Regime", "Entry Reason", "Exit Reason",
-      "Entry Price", "Exit Price", "Stop Loss", "Take Profit", "P&L", "Result R", "Balance"
-    ];
-    const rows = result.trades.map((t) => [
-      t.entryTime.substring(0, 19), t.exitTime.substring(0, 19),
-      t.side, t.regime, t.entryReason, t.exitReason,
-      t.entryPrice.toFixed(2), t.exitPrice.toFixed(2),
-      t.stopLoss.toFixed(2), t.takeProfit.toFixed(2),
-      t.pnl.toFixed(2), t.resultR.toFixed(2), t.balance.toFixed(2),
-    ]);
-    const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+      const headers = [
+        "Entry Date", "Exit Date", "Side", "Regime", "Entry Reason", "Exit Reason",
+        "Entry Price", "Exit Price", "Stop Loss", "Take Profit", "P&L", "Result R", "Balance"
+      ];
+      const rows = result.trades.map((t) => [
+        t.entryTime.substring(0, 19), t.exitTime.substring(0, 19),
+        t.side, t.regime, t.entryReason, t.exitReason,
+        t.entryPrice.toFixed(2), t.exitPrice.toFixed(2),
+        t.stopLoss.toFixed(2), t.takeProfit.toFixed(2),
+        t.pnl.toFixed(2), t.resultR.toFixed(2), t.balance.toFixed(2),
+      ]);
+      const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
 
-    res.setHeader("Content-Type", "text/csv");
-    res.setHeader("Content-Disposition", `attachment; filename="gold_regime_trades_${result.createdAt.substring(0, 10)}.csv"`);
-    res.send(csv);
+      res.setHeader("Content-Type", "text/csv");
+      res.setHeader("Content-Disposition", `attachment; filename="gold_regime_trades_${result.createdAt.substring(0, 10)}.csv"`);
+      res.send(csv);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
   });
 
   app.get("/api/backtest/:id/export/json", async (req, res) => {
-    const result = await storage.getBacktestResult(req.params.id);
-    if (!result) return res.status(404).json({ error: "Not found" });
-    res.setHeader("Content-Type", "application/json");
-    res.setHeader("Content-Disposition", `attachment; filename="gold_regime_results_${result.createdAt.substring(0, 10)}.json"`);
-    res.send(JSON.stringify(result, null, 2));
+    try {
+      const result = await storage.getBacktestResult(req.params.id);
+      if (!result) return res.status(404).json({ error: "Not found" });
+      res.setHeader("Content-Type", "application/json");
+      res.setHeader("Content-Disposition", `attachment; filename="gold_regime_results_${result.createdAt.substring(0, 10)}.json"`);
+      res.send(JSON.stringify(result, null, 2));
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
   });
 
   app.get("/api/backtest/:id/export/txt", async (req, res) => {
+    try {
     const result = await storage.getBacktestResult(req.params.id);
     if (!result) return res.status(404).json({ error: "Not found" });
 
@@ -352,6 +377,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     res.setHeader("Content-Type", "text/plain");
     res.setHeader("Content-Disposition", `attachment; filename="gold_regime_report_${result.createdAt.substring(0, 10)}.txt"`);
     res.send(lines.join("\n"));
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
   });
 
   // ─── AI Advisor Endpoints ─────────────────────────────────────────

@@ -113,6 +113,14 @@ app.get("/healthz", (_req, res) => {
   }
   process.on("SIGINT", shutdown);
 
+  process.on("unhandledRejection", (reason: any) => {
+    console.error("[unhandledRejection] Caught unhandled promise rejection:", reason?.message || reason);
+  });
+
+  process.on("uncaughtException", (err: any) => {
+    console.error("[uncaughtException] Caught uncaught exception:", err?.message || err);
+  });
+
   httpServer.listen(
     {
       port,
