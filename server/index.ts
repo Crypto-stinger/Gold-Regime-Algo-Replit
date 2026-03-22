@@ -2,8 +2,8 @@ import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
+import https from "https";
 import { loadCachedDataFromDB, autoRefreshIfStale } from "./data-fetcher";
-import http from "http";
 
 const app = express();
 const httpServer = createServer(app);
@@ -103,7 +103,14 @@ app.get("/healthz", (_req, res) => {
     httpServer.close(() => process.exit(0));
     setTimeout(() => process.exit(1), 3000);
   };
-  process.on("SIGTERM", shutdown);
+
+  if (process.env.NODE_ENV === "production") {
+    process.on("SIGTERM", () => {
+      log("SIGTERM received in production — ignoring to stay alive", "keepalive");
+    });
+  } else {
+    process.on("SIGTERM", shutdown);
+  }
   process.on("SIGINT", shutdown);
 
   httpServer.listen(
@@ -128,13 +135,22 @@ app.get("/healthz", (_req, res) => {
         });
 
       if (process.env.NODE_ENV === "production") {
-        const KEEPALIVE_INTERVAL = 5 * 60 * 1000;
-        setInterval(() => {
-          http.get(`http://0.0.0.0:${port}/healthz`, (res) => {
-            res.resume();
-          }).on("error", () => {});
-        }, KEEPALIVE_INTERVAL);
-        log("Self-ping keepalive started (every 5 min)", "startup");
+        const KEEPALIVE_INTERVAL = 4 * 60 * 1000;
+        const domain = process.env.REPLIT_DOMAINS || process.env.REPL_SLUG;
+        if (domain) {
+          const pingUrl = `https://${domain}/healthz`;
+          setInterval(() => {
+            https.get(pingUrl, (res) => {
+              res.resume();
+              log(`Keepalive ping OK (uptime: ${Math.floor(process.uptime())}s)`, "keepalive");
+            }).on("error", (err) => {
+              log(`Keepalive ping failed: ${err.message}`, "keepalive");
+            });
+          }, KEEPALIVE_INTERVAL);
+          log(`External keepalive started: ${pingUrl} (every 4 min)`, "startup");
+        } else {
+          log("WARNING: No REPLIT_DOMAINS found, keepalive disabled", "startup");
+        }
       }
     },
   );
