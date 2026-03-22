@@ -3,6 +3,7 @@ import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import { loadCachedDataFromDB, autoRefreshIfStale } from "./data-fetcher";
+import http from "http";
 
 const app = express();
 const httpServer = createServer(app);
@@ -59,6 +60,10 @@ app.use((req, res, next) => {
   });
 
   next();
+});
+
+app.get("/healthz", (_req, res) => {
+  res.status(200).json({ status: "ok", uptime: process.uptime() });
 });
 
 (async () => {
@@ -121,6 +126,16 @@ app.use((req, res, next) => {
         .catch((err: any) => {
           log(`Failed to load/refresh price data: ${err.message}`, "startup");
         });
+
+      if (process.env.NODE_ENV === "production") {
+        const KEEPALIVE_INTERVAL = 5 * 60 * 1000;
+        setInterval(() => {
+          http.get(`http://0.0.0.0:${port}/healthz`, (res) => {
+            res.resume();
+          }).on("error", () => {});
+        }, KEEPALIVE_INTERVAL);
+        log("Self-ping keepalive started (every 5 min)", "startup");
+      }
     },
   );
 })();
