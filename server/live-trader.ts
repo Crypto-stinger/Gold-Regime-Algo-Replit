@@ -7,7 +7,7 @@ import { getCachedData } from "./data-fetcher";
 const LOCKED_PARAMS = {
   lotSize: 1,
   atrPeriod: 14,
-  atrStopMultiplier: 3,
+  atrStopMultiplier: 2.75,
   rewardRatio: 4,
   compressionThreshold: 0.022,
   expansionThreshold: 1.15,
@@ -17,7 +17,7 @@ const LOCKED_PARAMS = {
   wickRatio: 0.5,
   sessionMode: "London+NewYork",
   sessionORBEnabled: true,
-  riskPerTradePct: 1.75,
+  riskPerTradePct: 1.5,
   leverage: 10,
   maxDrawdownPct: 25,
   maxDailyLossPct: 2,
