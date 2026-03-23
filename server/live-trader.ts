@@ -13,7 +13,7 @@ const LOCKED_PARAMS = {
   expansionThreshold: 1.15,
   rangeWidthBars: 7,
   midpointBandPct: 0.1,
-  entryWindowBars: 2,
+  entryWindowBars: 0,
   wickRatio: 0.5,
   sessionMode: "London+NewYork",
   sessionORBEnabled: true,
