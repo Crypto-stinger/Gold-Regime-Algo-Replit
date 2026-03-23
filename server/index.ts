@@ -138,11 +138,16 @@ app.get("/healthz", (_req, res) => {
           if (refreshed) {
             log(`Auto-refresh complete — data updated to latest`, "startup");
           }
-
-          await autoConnectAndTrade();
         })
         .catch((err: any) => {
           log(`Failed to load/refresh price data: ${err.message}`, "startup");
+        })
+        .finally(async () => {
+          try {
+            await autoConnectAndTrade();
+          } catch (err: any) {
+            log(`Auto-connect failed: ${err.message}`, "startup");
+          }
         });
 
       if (process.env.NODE_ENV === "production") {

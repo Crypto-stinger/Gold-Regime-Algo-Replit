@@ -1438,6 +1438,18 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  app.get("/api/live-trading/analysis", async (req, res) => {
+    try {
+      if (!activeLiveTrader || !activeLiveTrader.isRunning) {
+        return res.status(400).json({ error: "Live trader not running. Connect and start trading first." });
+      }
+      const analysis = activeLiveTrader.getAnalysis();
+      res.json(analysis);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   app.get("/api/live-trading/logs", async (req, res) => {
     try {
       if (!activeLiveTrader) {

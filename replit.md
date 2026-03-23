@@ -127,6 +127,22 @@ The application is built with a clear separation between frontend and backend, e
 - `GET /api/live-trading/logs` — Get trade logs
 - `GET /api/live-trading/credentials-status` — Check if env secrets are configured
 
+### Auto-Connect & Strategy Mind (v3.3):
+- `CTRADER_AUTO_TRADE=true` env var enables automatic connection and trading on server boot
+- `GET /api/live-trading/analysis` — Full strategy analysis endpoint returning:
+  - Current regime classification with reasoning
+  - Indicator values (ATR H1/H4, BB Width, expansion/compression status)
+  - H4 range levels (support, resistance, midpoint, dead zone)
+  - Price position relative to range
+  - Entry conditions checklist (9 conditions with pass/fail status)
+  - Plan of action (what the bot is waiting for)
+  - Expected entry setup (price, side, SL, TP, distance away)
+  - Performance metrics (balance, P&L, drawdown)
+  - Last H1 candle wick analysis
+  - 50-bar H1 chart data for visualization
+- `client/src/pages/strategy-mind-page.tsx` — Strategy Mind page displaying all analysis data
+- VM deployment configured for 24/7 persistent WebSocket connections
+
 ### Required Credentials (stored as Replit secrets):
 - CTRADER_CLIENT_ID and CTRADER_CLIENT_SECRET (from app registration at openapi.ctrader.com)
 - CTRADER_ACCESS_TOKEN (OAuth2 token for account)

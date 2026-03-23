@@ -1,0 +1,561 @@
+import { useQuery } from "@tanstack/react-query";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
+import { Separator } from "@/components/ui/separator";
+import {
+  Brain, Target, TrendingUp, TrendingDown, Shield, Activity,
+  CheckCircle2, XCircle, Clock, AlertTriangle, Eye, Crosshair,
+  BarChart3, ArrowUpDown, Gauge, Zap,
+} from "lucide-react";
+import {
+  ResponsiveContainer, ComposedChart, Bar, Cell, XAxis, YAxis,
+  CartesianGrid, Tooltip, ReferenceLine,
+} from "recharts";
+
+interface ConditionCheck {
+  name: string;
+  met: boolean;
+  detail: string;
+}
+
+interface StrategyAnalysis {
+  timestamp: string;
+  running: boolean;
+  regime: string;
+  regimeReasoning: string;
+  currentPrice: number;
+  indicators: {
+    atrH1: number;
+    atrH4: number;
+    avgAtrH4: number;
+    bbWidthH4: number;
+    compressionThreshold: number;
+    expansionThreshold: number;
+    atrExpanding: boolean;
+    bbCompressed: boolean;
+  };
+  range: { high: number; low: number; width: number; midpoint: number; midBandUpper: number; midBandLower: number };
+  pricePosition: {
+    distToSupport: number;
+    distToResistance: number;
+    nearSupport: boolean;
+    nearResistance: boolean;
+    inMidpointBand: boolean;
+    percentInRange: number;
+  };
+  conditions: ConditionCheck[];
+  allConditionsMet: boolean;
+  planOfAction: string;
+  expectedEntry: { price: number; side: string; distance: number; sl: number; tp: number } | null;
+  performance: {
+    balance: number;
+    dailyPnl: number;
+    totalPnl: number;
+    drawdown: number;
+    peak: number;
+    tradesToday: number;
+    consecutiveLosses: number;
+  };
+  lastBar: { timestamp: string; open: number; high: number; low: number; close: number } | null;
+  wickAnalysis: { body: number; upperWick: number; lowerWick: number; bullishRejection: boolean; bearishRejection: boolean; wickRatioThreshold: number } | null;
+  h1Chart: { timestamp: string; open: number; high: number; low: number; close: number }[];
+  params: any;
+}
+
+function RegimeBadge({ regime }: { regime: string }) {
+  const config: Record<string, { color: string; icon: typeof TrendingUp }> = {
+    trend: { color: "bg-blue-500/20 text-blue-400 border-blue-500/30", icon: TrendingUp },
+    range: { color: "bg-amber-500/20 text-amber-400 border-amber-500/30", icon: ArrowUpDown },
+    no_trade: { color: "bg-red-500/20 text-red-400 border-red-500/30", icon: XCircle },
+  };
+  const c = config[regime] || config.no_trade;
+  const Icon = c.icon;
+  return (
+    <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-semibold border ${c.color}`} data-testid="badge-regime">
+      <Icon className="w-4 h-4" />
+      {regime.toUpperCase().replace("_", " ")}
+    </span>
+  );
+}
+
+function ConditionRow({ condition }: { condition: ConditionCheck }) {
+  return (
+    <div className="flex items-start gap-3 py-2" data-testid={`condition-${condition.name.toLowerCase().replace(/\s+/g, "-")}`}>
+      {condition.met ? (
+        <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+      ) : (
+        <XCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
+      )}
+      <div className="flex-1 min-w-0">
+        <div className="text-sm font-medium">{condition.name}</div>
+        <div className="text-xs text-muted-foreground">{condition.detail}</div>
+      </div>
+    </div>
+  );
+}
+
+function PriceRangeVisual({ analysis }: { analysis: StrategyAnalysis }) {
+  const { range, currentPrice, pricePosition } = analysis;
+  if (range.width === 0) return null;
+
+  const padding = range.width * 0.15;
+  const chartLow = range.low - padding;
+  const chartHigh = range.high + padding;
+  const chartRange = chartHigh - chartLow;
+
+  const pricePct = ((currentPrice - chartLow) / chartRange) * 100;
+  const rangeLowPct = ((range.low - chartLow) / chartRange) * 100;
+  const rangeHighPct = ((range.high - chartLow) / chartRange) * 100;
+  const midLowPct = ((range.midBandLower - chartLow) / chartRange) * 100;
+  const midHighPct = ((range.midBandUpper - chartLow) / chartRange) * 100;
+
+  return (
+    <div className="relative h-32 rounded-lg bg-muted/30 border overflow-hidden" data-testid="visual-price-range">
+      <div className="absolute inset-0 flex flex-col justify-between p-2 text-[10px] text-muted-foreground">
+        <span>${range.high.toFixed(2)}</span>
+        <span>${range.low.toFixed(2)}</span>
+      </div>
+
+      <div
+        className="absolute left-8 right-8 bg-blue-500/10 border-y border-blue-500/20"
+        style={{ bottom: `${rangeLowPct}%`, height: `${rangeHighPct - rangeLowPct}%` }}
+      />
+
+      <div
+        className="absolute left-8 right-8 bg-red-500/10 border-y border-red-500/10"
+        style={{ bottom: `${midLowPct}%`, height: `${midHighPct - midLowPct}%` }}
+      >
+        <span className="absolute right-1 top-0 text-[9px] text-red-400/60">DEAD ZONE</span>
+      </div>
+
+      <div
+        className="absolute left-8 right-8 h-0.5 bg-amber-400 z-10"
+        style={{ bottom: `${rangeLowPct}%` }}
+      >
+        <span className="absolute -top-4 left-0 text-[10px] text-amber-400 font-medium">Support</span>
+      </div>
+      <div
+        className="absolute left-8 right-8 h-0.5 bg-amber-400 z-10"
+        style={{ bottom: `${rangeHighPct}%` }}
+      >
+        <span className="absolute -bottom-4 left-0 text-[10px] text-amber-400 font-medium">Resistance</span>
+      </div>
+
+      <div
+        className="absolute left-6 right-6 h-1 bg-emerald-400 rounded-full z-20 shadow-lg shadow-emerald-400/50"
+        style={{ bottom: `${Math.max(2, Math.min(98, pricePct))}%` }}
+      >
+        <span className="absolute -top-4 right-0 text-[11px] text-emerald-400 font-bold">
+          ${currentPrice.toFixed(2)}
+        </span>
+      </div>
+
+      {analysis.expectedEntry && (
+        <div
+          className="absolute left-6 right-6 h-0.5 bg-purple-400 z-10 border-dashed"
+          style={{ bottom: `${Math.max(2, Math.min(98, ((analysis.expectedEntry.price - chartLow) / chartRange) * 100))}%` }}
+        >
+          <span className="absolute -top-4 right-0 text-[10px] text-purple-400 font-medium">
+            Entry ${analysis.expectedEntry.price.toFixed(2)}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function H1CandleChart({ data, range, currentPrice }: { data: StrategyAnalysis["h1Chart"]; range: StrategyAnalysis["range"]; currentPrice: number }) {
+  if (data.length === 0) {
+    return <div className="text-sm text-muted-foreground text-center py-10">No chart data available</div>;
+  }
+
+  const chartData = data.map((bar) => {
+    const bullish = bar.close >= bar.open;
+    return {
+      time: new Date(bar.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      close: bar.close,
+      high: bar.high,
+      low: bar.low,
+      color: bullish ? "#22c55e" : "#ef4444",
+    };
+  });
+
+  const allPrices = data.flatMap(b => [b.high, b.low]);
+  if (range.high > 0) { allPrices.push(range.high, range.low); }
+  const yMin = Math.min(...allPrices) - 5;
+  const yMax = Math.max(...allPrices) + 5;
+
+  return (
+    <ResponsiveContainer width="100%" height={250}>
+      <ComposedChart data={chartData} margin={{ top: 10, right: 10, bottom: 0, left: 0 }}>
+        <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
+        <XAxis dataKey="time" tick={{ fontSize: 10, fill: "#888" }} interval="preserveStartEnd" />
+        <YAxis domain={[yMin, yMax]} tick={{ fontSize: 10, fill: "#888" }} tickFormatter={(v: number) => v.toFixed(0)} />
+        <Tooltip
+          contentStyle={{ background: "#1a1a2e", border: "1px solid #333", borderRadius: 8, fontSize: 12 }}
+          formatter={(value: number, name: string) => [`$${value.toFixed(2)}`, name]}
+        />
+        {range.high > 0 && (
+          <>
+            <ReferenceLine y={range.high} stroke="#f59e0b" strokeDasharray="5 5" label={{ value: `R: $${range.high.toFixed(0)}`, position: "right", fill: "#f59e0b", fontSize: 10 }} />
+            <ReferenceLine y={range.low} stroke="#f59e0b" strokeDasharray="5 5" label={{ value: `S: $${range.low.toFixed(0)}`, position: "right", fill: "#f59e0b", fontSize: 10 }} />
+          </>
+        )}
+        <ReferenceLine y={currentPrice} stroke="#22c55e" strokeDasharray="2 2" />
+        <Bar dataKey="close" barSize={4}>
+          {chartData.map((entry, index) => (
+            <Cell key={index} fill={entry.color} />
+          ))}
+        </Bar>
+      </ComposedChart>
+    </ResponsiveContainer>
+  );
+}
+
+export default function StrategyMindPage() {
+  const { data: analysis, isLoading, error } = useQuery<StrategyAnalysis>({
+    queryKey: ["/api/live-trading/analysis"],
+    refetchInterval: 5000,
+  });
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center h-full" data-testid="loading-strategy-mind">
+        <div className="text-center space-y-3">
+          <Brain className="w-12 h-12 text-primary mx-auto animate-pulse" />
+          <p className="text-muted-foreground">Loading strategy analysis...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !analysis) {
+    return (
+      <div className="flex items-center justify-center h-full" data-testid="error-strategy-mind">
+        <div className="text-center space-y-3 max-w-md">
+          <AlertTriangle className="w-12 h-12 text-amber-400 mx-auto" />
+          <p className="text-lg font-medium">Strategy Mind Unavailable</p>
+          <p className="text-sm text-muted-foreground">
+            The live trader needs to be running to view the strategy analysis. Go to Live Trading and start the connection.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const conditionsMet = analysis.conditions.filter(c => c.met).length;
+  const conditionsTotal = analysis.conditions.length;
+  const readinessPercent = (conditionsMet / conditionsTotal) * 100;
+
+  return (
+    <div className="h-full overflow-y-auto p-4 md:p-6 space-y-6" data-testid="page-strategy-mind">
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div className="flex items-center gap-3">
+          <Brain className="w-7 h-7 text-primary" />
+          <div>
+            <h1 className="text-xl font-bold" data-testid="text-page-title">Strategy Mind</h1>
+            <p className="text-xs text-muted-foreground">
+              Live analysis updated {new Date(analysis.timestamp).toLocaleTimeString()}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-3">
+          <RegimeBadge regime={analysis.regime} />
+          <Badge variant={analysis.running ? "default" : "destructive"} data-testid="badge-running-status">
+            {analysis.running ? "LIVE" : "OFFLINE"}
+          </Badge>
+        </div>
+      </div>
+
+      <Card className="border-primary/20 bg-gradient-to-r from-primary/5 to-transparent" data-testid="card-plan-of-action">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm flex items-center gap-2">
+            <Eye className="w-4 h-4 text-primary" />
+            Bot's Plan of Action
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="text-sm leading-relaxed" data-testid="text-plan-of-action">{analysis.planOfAction}</p>
+          <div className="mt-3">
+            <p className="text-xs text-muted-foreground mb-2" data-testid="text-regime-reasoning">{analysis.regimeReasoning}</p>
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card data-testid="card-price-chart">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm flex items-center gap-2">
+              <BarChart3 className="w-4 h-4" />
+              H1 Price Action (Last 50 Bars)
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <H1CandleChart data={analysis.h1Chart} range={analysis.range} currentPrice={analysis.currentPrice} />
+          </CardContent>
+        </Card>
+
+        <Card data-testid="card-price-position">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm flex items-center gap-2">
+              <Crosshair className="w-4 h-4" />
+              Price Position in Range
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <PriceRangeVisual analysis={analysis} />
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              <div className="p-2 rounded bg-muted/30">
+                <div className="text-xs text-muted-foreground">Distance to Support</div>
+                <div className="font-semibold" data-testid="text-dist-support">${analysis.pricePosition.distToSupport.toFixed(2)}</div>
+              </div>
+              <div className="p-2 rounded bg-muted/30">
+                <div className="text-xs text-muted-foreground">Distance to Resistance</div>
+                <div className="font-semibold" data-testid="text-dist-resistance">${analysis.pricePosition.distToResistance.toFixed(2)}</div>
+              </div>
+              <div className="p-2 rounded bg-muted/30">
+                <div className="text-xs text-muted-foreground">Position in Range</div>
+                <div className="font-semibold" data-testid="text-pct-in-range">{analysis.pricePosition.percentInRange.toFixed(1)}%</div>
+              </div>
+              <div className="p-2 rounded bg-muted/30">
+                <div className="text-xs text-muted-foreground">Zone</div>
+                <div className="font-semibold" data-testid="text-zone">
+                  {analysis.pricePosition.nearSupport ? "Near Support" :
+                   analysis.pricePosition.nearResistance ? "Near Resistance" :
+                   analysis.pricePosition.inMidpointBand ? "Dead Zone" : "Mid-Range"}
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {analysis.expectedEntry && (
+        <Card className="border-purple-500/20 bg-gradient-to-r from-purple-500/5 to-transparent" data-testid="card-expected-entry">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm flex items-center gap-2">
+              <Target className="w-4 h-4 text-purple-400" />
+              Expected Entry Setup
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-sm">
+              <div className="p-3 rounded bg-purple-500/10 border border-purple-500/20">
+                <div className="text-xs text-muted-foreground">Side</div>
+                <div className={`font-bold text-lg ${analysis.expectedEntry.side === "BUY" ? "text-emerald-400" : "text-red-400"}`} data-testid="text-expected-side">
+                  {analysis.expectedEntry.side}
+                </div>
+              </div>
+              <div className="p-3 rounded bg-muted/30">
+                <div className="text-xs text-muted-foreground">Entry Price</div>
+                <div className="font-semibold" data-testid="text-expected-price">${analysis.expectedEntry.price.toFixed(2)}</div>
+              </div>
+              <div className="p-3 rounded bg-muted/30">
+                <div className="text-xs text-muted-foreground">Distance Away</div>
+                <div className="font-semibold" data-testid="text-expected-distance">${analysis.expectedEntry.distance.toFixed(2)}</div>
+              </div>
+              <div className="p-3 rounded bg-red-500/10 border border-red-500/20">
+                <div className="text-xs text-muted-foreground">Stop Loss</div>
+                <div className="font-semibold text-red-400" data-testid="text-expected-sl">${analysis.expectedEntry.sl.toFixed(2)}</div>
+              </div>
+              <div className="p-3 rounded bg-emerald-500/10 border border-emerald-500/20">
+                <div className="text-xs text-muted-foreground">Take Profit</div>
+                <div className="font-semibold text-emerald-400" data-testid="text-expected-tp">${analysis.expectedEntry.tp.toFixed(2)}</div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card data-testid="card-entry-conditions">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm flex items-center gap-2">
+              <Shield className="w-4 h-4" />
+              Entry Conditions Checklist
+              <Badge variant={analysis.allConditionsMet ? "default" : "secondary"} className="ml-auto" data-testid="badge-conditions-summary">
+                {conditionsMet}/{conditionsTotal}
+              </Badge>
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="mb-3">
+              <div className="flex justify-between text-xs text-muted-foreground mb-1">
+                <span>Trade Readiness</span>
+                <span>{readinessPercent.toFixed(0)}%</span>
+              </div>
+              <Progress value={readinessPercent} className="h-2" data-testid="progress-readiness" />
+            </div>
+            <div className="divide-y divide-border">
+              {analysis.conditions.map((c, i) => (
+                <ConditionRow key={i} condition={c} />
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+
+        <div className="space-y-4">
+          <Card data-testid="card-indicators">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm flex items-center gap-2">
+                <Activity className="w-4 h-4" />
+                Market Indicators
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-2 gap-3 text-sm">
+                <div className="p-2 rounded bg-muted/30">
+                  <div className="text-xs text-muted-foreground">ATR H1</div>
+                  <div className="font-semibold" data-testid="text-atr-h1">{analysis.indicators.atrH1.toFixed(2)}</div>
+                </div>
+                <div className="p-2 rounded bg-muted/30">
+                  <div className="text-xs text-muted-foreground">ATR H4</div>
+                  <div className="font-semibold" data-testid="text-atr-h4">{analysis.indicators.atrH4.toFixed(2)}</div>
+                </div>
+                <div className="p-2 rounded bg-muted/30">
+                  <div className="text-xs text-muted-foreground">Avg ATR H4</div>
+                  <div className="font-semibold" data-testid="text-avg-atr-h4">{analysis.indicators.avgAtrH4.toFixed(2)}</div>
+                </div>
+                <div className="p-2 rounded bg-muted/30">
+                  <div className="text-xs text-muted-foreground">BB Width H4</div>
+                  <div className="font-semibold" data-testid="text-bb-width">{analysis.indicators.bbWidthH4.toFixed(4)}</div>
+                </div>
+              </div>
+
+              <Separator className="my-3" />
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-muted-foreground flex items-center gap-1.5">
+                    <Zap className="w-3.5 h-3.5" />
+                    ATR Expanding
+                  </span>
+                  <Badge variant={analysis.indicators.atrExpanding ? "default" : "secondary"} data-testid="badge-atr-expanding">
+                    {analysis.indicators.atrExpanding ? "YES" : "NO"}
+                  </Badge>
+                </div>
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-muted-foreground flex items-center gap-1.5">
+                    <Gauge className="w-3.5 h-3.5" />
+                    BB Compressed
+                  </span>
+                  <Badge variant={analysis.indicators.bbCompressed ? "default" : "secondary"} data-testid="badge-bb-compressed">
+                    {analysis.indicators.bbCompressed ? "YES" : "NO"}
+                  </Badge>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card data-testid="card-performance">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm flex items-center gap-2">
+                <TrendingUp className="w-4 h-4" />
+                Performance
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-2 gap-3 text-sm">
+                <div className="p-2 rounded bg-muted/30">
+                  <div className="text-xs text-muted-foreground">Balance</div>
+                  <div className="font-semibold" data-testid="text-balance">${analysis.performance.balance.toFixed(2)}</div>
+                </div>
+                <div className="p-2 rounded bg-muted/30">
+                  <div className="text-xs text-muted-foreground">Daily P&L</div>
+                  <div className={`font-semibold ${analysis.performance.dailyPnl >= 0 ? "text-emerald-400" : "text-red-400"}`} data-testid="text-daily-pnl">
+                    {analysis.performance.dailyPnl >= 0 ? "+" : ""}${analysis.performance.dailyPnl.toFixed(2)}
+                  </div>
+                </div>
+                <div className="p-2 rounded bg-muted/30">
+                  <div className="text-xs text-muted-foreground">Total P&L</div>
+                  <div className={`font-semibold ${analysis.performance.totalPnl >= 0 ? "text-emerald-400" : "text-red-400"}`} data-testid="text-total-pnl">
+                    {analysis.performance.totalPnl >= 0 ? "+" : ""}${analysis.performance.totalPnl.toFixed(2)}
+                  </div>
+                </div>
+                <div className="p-2 rounded bg-muted/30">
+                  <div className="text-xs text-muted-foreground">Drawdown</div>
+                  <div className="font-semibold" data-testid="text-drawdown">{analysis.performance.drawdown.toFixed(1)}%</div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {analysis.wickAnalysis && (
+            <Card data-testid="card-candle-analysis">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm flex items-center gap-2">
+                  <Clock className="w-4 h-4" />
+                  Last H1 Candle Analysis
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-3 gap-2 text-sm mb-3">
+                  <div className="p-2 rounded bg-muted/30 text-center">
+                    <div className="text-[10px] text-muted-foreground">Body</div>
+                    <div className="font-semibold">{analysis.wickAnalysis.body.toFixed(2)}</div>
+                  </div>
+                  <div className="p-2 rounded bg-muted/30 text-center">
+                    <div className="text-[10px] text-muted-foreground">Upper Wick</div>
+                    <div className="font-semibold">{analysis.wickAnalysis.upperWick.toFixed(2)}</div>
+                  </div>
+                  <div className="p-2 rounded bg-muted/30 text-center">
+                    <div className="text-[10px] text-muted-foreground">Lower Wick</div>
+                    <div className="font-semibold">{analysis.wickAnalysis.lowerWick.toFixed(2)}</div>
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <Badge variant={analysis.wickAnalysis.bullishRejection ? "default" : "outline"} className="text-xs" data-testid="badge-bullish-rejection">
+                    {analysis.wickAnalysis.bullishRejection ? <CheckCircle2 className="w-3 h-3 mr-1" /> : <XCircle className="w-3 h-3 mr-1" />}
+                    Bullish Rejection
+                  </Badge>
+                  <Badge variant={analysis.wickAnalysis.bearishRejection ? "default" : "outline"} className="text-xs" data-testid="badge-bearish-rejection">
+                    {analysis.wickAnalysis.bearishRejection ? <CheckCircle2 className="w-3 h-3 mr-1" /> : <XCircle className="w-3 h-3 mr-1" />}
+                    Bearish Rejection
+                  </Badge>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      </div>
+
+      <Card data-testid="card-range-levels">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm flex items-center gap-2">
+            <ArrowUpDown className="w-4 h-4" />
+            H4 Range Levels
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-3 md:grid-cols-6 gap-3 text-sm">
+            <div className="p-2 rounded bg-muted/30">
+              <div className="text-xs text-muted-foreground">Range High</div>
+              <div className="font-semibold text-amber-400" data-testid="text-range-high">${analysis.range.high.toFixed(2)}</div>
+            </div>
+            <div className="p-2 rounded bg-muted/30">
+              <div className="text-xs text-muted-foreground">Range Low</div>
+              <div className="font-semibold text-amber-400" data-testid="text-range-low">${analysis.range.low.toFixed(2)}</div>
+            </div>
+            <div className="p-2 rounded bg-muted/30">
+              <div className="text-xs text-muted-foreground">Range Width</div>
+              <div className="font-semibold" data-testid="text-range-width">${analysis.range.width.toFixed(2)}</div>
+            </div>
+            <div className="p-2 rounded bg-muted/30">
+              <div className="text-xs text-muted-foreground">Midpoint</div>
+              <div className="font-semibold" data-testid="text-midpoint">${analysis.range.midpoint.toFixed(2)}</div>
+            </div>
+            <div className="p-2 rounded bg-muted/30">
+              <div className="text-xs text-muted-foreground">Dead Zone Upper</div>
+              <div className="font-semibold text-red-400" data-testid="text-dz-upper">${analysis.range.midBandUpper.toFixed(2)}</div>
+            </div>
+            <div className="p-2 rounded bg-muted/30">
+              <div className="text-xs text-muted-foreground">Dead Zone Lower</div>
+              <div className="font-semibold text-red-400" data-testid="text-dz-lower">${analysis.range.midBandLower.toFixed(2)}</div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

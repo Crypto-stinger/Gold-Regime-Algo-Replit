@@ -30,6 +30,56 @@ const LOCKED_PARAMS = {
   reducedRiskPerTradePct: 0.25,
 };
 
+export interface ConditionCheck {
+  name: string;
+  met: boolean;
+  detail: string;
+}
+
+export interface StrategyAnalysis {
+  timestamp: string;
+  running: boolean;
+  regime: RegimeState;
+  regimeReasoning: string;
+  currentPrice: number;
+  indicators: {
+    atrH1: number;
+    atrH4: number;
+    avgAtrH4: number;
+    bbWidthH4: number;
+    compressionThreshold: number;
+    expansionThreshold: number;
+    atrExpanding: boolean;
+    bbCompressed: boolean;
+  };
+  range: { high: number; low: number; width: number; midpoint: number; midBandUpper: number; midBandLower: number };
+  pricePosition: {
+    distToSupport: number;
+    distToResistance: number;
+    nearSupport: boolean;
+    nearResistance: boolean;
+    inMidpointBand: boolean;
+    percentInRange: number;
+  };
+  conditions: ConditionCheck[];
+  allConditionsMet: boolean;
+  planOfAction: string;
+  expectedEntry: { price: number; side: string; distance: number; sl: number; tp: number } | null;
+  performance: {
+    balance: number;
+    dailyPnl: number;
+    totalPnl: number;
+    drawdown: number;
+    peak: number;
+    tradesToday: number;
+    consecutiveLosses: number;
+  };
+  lastBar: { timestamp: string; open: number; high: number; low: number; close: number } | null;
+  wickAnalysis: { body: number; upperWick: number; lowerWick: number; bullishRejection: boolean; bearishRejection: boolean; wickRatioThreshold: number } | null;
+  h1Chart: { timestamp: string; open: number; high: number; low: number; close: number }[];
+  params: any;
+}
+
 export interface TradeLog {
   timestamp: string;
   type: "signal" | "order" | "close" | "info" | "warning" | "error" | "regime";
@@ -90,6 +140,214 @@ export class LiveTrader extends EventEmitter {
       logs: this.logs.slice(-100),
       params: LOCKED_PARAMS,
       lastUpdate: new Date().toISOString(),
+    };
+  }
+
+  getAnalysis(): StrategyAnalysis {
+    const now = new Date();
+    const utcHour = now.getUTCHours();
+    const balance = LOCKED_PARAMS.startingBalance + this.totalPnl;
+    const drawdown = this.peak > 0 ? (this.peak - balance) / this.peak * 100 : 0;
+    const dailyLossPct = balance > 0 ? Math.abs(this.dailyPnl) / balance * 100 : 0;
+
+    let rangeHigh = 0, rangeLow = 0, currentAtrH4 = 0, avgAtrH4 = 0, currentBBWidth = 0;
+    let currentAtrH1 = 0;
+
+    if (this.h4Bars.length >= LOCKED_PARAMS.rangeWidthBars + 2) {
+      const h4Atrs = calcATR(this.h4Bars, LOCKED_PARAMS.atrPeriod);
+      const h4Closes = this.h4Bars.map(c => c.close);
+      const h4BBWidths = calcBBWidth(h4Closes, 20);
+      const lastH4Idx = this.h4Bars.length - 1;
+
+      const recentH4 = this.h4Bars.slice(-LOCKED_PARAMS.rangeWidthBars);
+      rangeHigh = Math.max(...recentH4.map(c => c.high));
+      rangeLow = Math.min(...recentH4.map(c => c.low));
+
+      const atrSlice = h4Atrs.slice(-LOCKED_PARAMS.rangeWidthBars - 2, -2);
+      const validAtrs = atrSlice.filter(v => !isNaN(v));
+      avgAtrH4 = validAtrs.length > 0 ? validAtrs.reduce((a, b) => a + b, 0) / validAtrs.length : 0;
+      currentAtrH4 = h4Atrs[lastH4Idx] || 0;
+      currentBBWidth = h4BBWidths[lastH4Idx] || 0;
+    }
+
+    if (this.h1Bars.length >= LOCKED_PARAMS.atrPeriod + 1) {
+      const h1Atrs = calcATR(this.h1Bars, LOCKED_PARAMS.atrPeriod);
+      currentAtrH1 = h1Atrs[h1Atrs.length - 1] || 0;
+    }
+
+    const rangeWidth = rangeHigh - rangeLow;
+    const midpoint = (rangeHigh + rangeLow) / 2;
+    const midBandUpper = midpoint + rangeWidth * LOCKED_PARAMS.midpointBandPct;
+    const midBandLower = midpoint - rangeWidth * LOCKED_PARAMS.midpointBandPct;
+    const price = this.currentPrice;
+
+    const slDistance = currentAtrH1 * LOCKED_PARAMS.atrStopMultiplier;
+    const tpDistance = slDistance * LOCKED_PARAMS.rewardRatio;
+
+    const inSession = this.isInSession(utcHour);
+    const inEntryWindow = this.isInEntryWindow(utcHour);
+    const belowMaxTrades = this.tradesToday < LOCKED_PARAMS.maxTradesPerDay;
+    const belowMaxLosses = this.consecutiveLosses < LOCKED_PARAMS.maxConsecutiveLosses;
+    const belowMaxDrawdown = drawdown < LOCKED_PARAMS.maxDrawdownPct;
+    const belowDailyLoss = !(this.dailyPnl < 0 && dailyLossPct >= LOCKED_PARAMS.maxDailyLossPct);
+    const noOpenPosition = this.api.currentPositions.length === 0;
+
+    const hasRangeData = rangeHigh > 0 && rangeLow > 0 && rangeWidth > 0;
+    const distToSupport = hasRangeData ? price - rangeLow : 0;
+    const distToResistance = hasRangeData ? rangeHigh - price : 0;
+    const nearSupport = hasRangeData && distToSupport >= 0 && distToSupport <= LOCKED_PARAMS.retestBuffer;
+    const nearResistance = hasRangeData && distToResistance >= 0 && distToResistance <= LOCKED_PARAMS.retestBuffer;
+    const inMidpointBand = hasRangeData && price >= midBandLower && price <= midBandUpper;
+
+    let lastBar = null;
+    let wickAnalysis = null;
+    if (this.h1Bars.length >= 2) {
+      const bar = this.h1Bars[this.h1Bars.length - 1];
+      const body = Math.abs(bar.close - bar.open);
+      const upperWick = bar.high - Math.max(bar.close, bar.open);
+      const lowerWick = Math.min(bar.close, bar.open) - bar.low;
+      lastBar = {
+        timestamp: bar.timestamp,
+        open: bar.open,
+        high: bar.high,
+        low: bar.low,
+        close: bar.close,
+      };
+      wickAnalysis = {
+        body,
+        upperWick,
+        lowerWick,
+        bullishRejection: lowerWick > body * LOCKED_PARAMS.wickRatio,
+        bearishRejection: upperWick > body * LOCKED_PARAMS.wickRatio,
+        wickRatioThreshold: LOCKED_PARAMS.wickRatio,
+      };
+    }
+
+    let regimeReasoning = "";
+    if (this.h4Bars.length < LOCKED_PARAMS.rangeWidthBars + 2) {
+      regimeReasoning = "Insufficient H4 data for regime classification.";
+    } else {
+      const atrExpanding = currentAtrH4 > avgAtrH4 * LOCKED_PARAMS.expansionThreshold;
+      const priceAboveRange = price > rangeHigh;
+      const priceBelowRange = price < rangeLow;
+      const priceInsideRange = price >= rangeLow && price <= rangeHigh;
+      const compressed = currentBBWidth < LOCKED_PARAMS.compressionThreshold;
+
+      if (this.regime === "trend") {
+        regimeReasoning = `TREND detected: ATR is expanding (${currentAtrH4.toFixed(2)} > ${(avgAtrH4 * LOCKED_PARAMS.expansionThreshold).toFixed(2)} threshold) and price is ${priceAboveRange ? "above" : "below"} the H4 range. Looking for breakout continuation.`;
+      } else if (this.regime === "range") {
+        regimeReasoning = `RANGE detected: ATR is flat/low (${currentAtrH4.toFixed(2)} vs avg ${avgAtrH4.toFixed(2)}) and price is inside the H4 range. ${compressed ? "Bollinger Bands are compressed — tight consolidation." : "Waiting for price to approach support/resistance for rejection entry."}`;
+      } else {
+        const reasons: string[] = [];
+        if (inMidpointBand) reasons.push(`price is in the midpoint dead zone ($${midBandLower.toFixed(2)}-$${midBandUpper.toFixed(2)})`);
+        if (!atrExpanding && !priceInsideRange) reasons.push("conditions don't fit trend or range classification");
+        regimeReasoning = `NO TRADE: ${reasons.length > 0 ? reasons.join("; ") : "Market conditions are ambiguous — no clear edge."}`;
+      }
+    }
+
+    let planOfAction = "";
+    let expectedEntry = null as { price: number; side: string; distance: number; sl: number; tp: number } | null;
+
+    if (this.regime === "range") {
+      if (nearSupport) {
+        planOfAction = `Price is near support ($${rangeLow.toFixed(2)}). Waiting for a bullish rejection candle (lower wick > ${(LOCKED_PARAMS.wickRatio * 100).toFixed(0)}% of body) to trigger a BUY.`;
+        expectedEntry = { price: rangeLow + LOCKED_PARAMS.retestBuffer / 2, side: "BUY", distance: distToSupport, sl: rangeLow - slDistance, tp: rangeLow + tpDistance };
+      } else if (nearResistance) {
+        planOfAction = `Price is near resistance ($${rangeHigh.toFixed(2)}). Waiting for a bearish rejection candle (upper wick > ${(LOCKED_PARAMS.wickRatio * 100).toFixed(0)}% of body) to trigger a SELL.`;
+        expectedEntry = { price: rangeHigh - LOCKED_PARAMS.retestBuffer / 2, side: "SELL", distance: distToResistance, sl: rangeHigh + slDistance, tp: rangeHigh - tpDistance };
+      } else {
+        const closerToSupport = distToSupport < distToResistance;
+        planOfAction = `Ranging market. Price is mid-range. Closest level: ${closerToSupport ? "support" : "resistance"} at $${closerToSupport ? rangeLow.toFixed(2) : rangeHigh.toFixed(2)} ($${(closerToSupport ? distToSupport : distToResistance).toFixed(2)} away). Waiting for price to approach a level.`;
+        if (closerToSupport) {
+          expectedEntry = { price: rangeLow + LOCKED_PARAMS.retestBuffer / 2, side: "BUY", distance: distToSupport, sl: rangeLow - slDistance, tp: rangeLow + tpDistance };
+        } else {
+          expectedEntry = { price: rangeHigh - LOCKED_PARAMS.retestBuffer / 2, side: "SELL", distance: distToResistance, sl: rangeHigh + slDistance, tp: rangeHigh - tpDistance };
+        }
+      }
+    } else if (this.regime === "trend") {
+      const closerToHigh = distToResistance < distToSupport;
+      if (closerToHigh) {
+        planOfAction = `Trending market. Price is approaching range high ($${rangeHigh.toFixed(2)}). Waiting for an H1 close above this level to trigger a breakout BUY.`;
+        expectedEntry = { price: rangeHigh, side: "BUY", distance: distToResistance, sl: rangeHigh - slDistance, tp: rangeHigh + tpDistance };
+      } else {
+        planOfAction = `Trending market. Price is approaching range low ($${rangeLow.toFixed(2)}). Waiting for an H1 close below this level to trigger a breakdown SELL.`;
+        expectedEntry = { price: rangeLow, side: "SELL", distance: distToSupport, sl: rangeLow + slDistance, tp: rangeLow - tpDistance };
+      }
+    } else {
+      planOfAction = "No actionable setup. The bot is monitoring for a regime change. It needs either ATR expansion for trend entries or price at range boundaries for range entries.";
+    }
+
+    const conditions: ConditionCheck[] = [
+      { name: "Active Session", met: inSession, detail: inSession ? `In ${LOCKED_PARAMS.sessionMode} session (hour ${utcHour} UTC)` : `Outside ${LOCKED_PARAMS.sessionMode} session (hour ${utcHour} UTC, need 07-21)` },
+      { name: "Entry Window", met: inEntryWindow, detail: inEntryWindow ? `Within entry window (London open bars)` : `Outside entry window (hour ${utcHour}, need 07-${7 + LOCKED_PARAMS.entryWindowBars})` },
+      { name: "Trades Today", met: belowMaxTrades, detail: `${this.tradesToday}/${LOCKED_PARAMS.maxTradesPerDay} trades used` },
+      { name: "Consecutive Losses", met: belowMaxLosses, detail: `${this.consecutiveLosses}/${LOCKED_PARAMS.maxConsecutiveLosses} consecutive losses` },
+      { name: "Drawdown", met: belowMaxDrawdown, detail: `${drawdown.toFixed(1)}% / ${LOCKED_PARAMS.maxDrawdownPct}% max` },
+      { name: "Daily Loss", met: belowDailyLoss, detail: this.dailyPnl >= 0 ? `Daily P&L: +$${this.dailyPnl.toFixed(2)}` : `Daily loss: ${dailyLossPct.toFixed(1)}% / ${LOCKED_PARAMS.maxDailyLossPct}% max` },
+      { name: "No Open Position", met: noOpenPosition, detail: noOpenPosition ? "No position open" : `${this.api.currentPositions.length} position(s) open` },
+      { name: "Tradeable Regime", met: this.regime !== "no_trade", detail: `Current regime: ${this.regime}` },
+      { name: "Near Key Level", met: hasRangeData && (nearSupport || nearResistance || this.regime === "trend"), detail: !hasRangeData ? "Insufficient range data" : this.regime === "range" ? `Support: $${distToSupport.toFixed(2)} away | Resistance: $${distToResistance.toFixed(2)} away (buffer: ${LOCKED_PARAMS.retestBuffer})` : this.regime === "trend" ? "Trend mode — watching for breakout" : "Price not near any key level" },
+    ];
+
+    if (this.regime === "range" && wickAnalysis) {
+      const wickMet = (nearSupport && wickAnalysis.bullishRejection) || (nearResistance && wickAnalysis.bearishRejection);
+      conditions.push({
+        name: "Candle Rejection",
+        met: wickMet,
+        detail: wickMet ? `${nearSupport ? "Bullish" : "Bearish"} rejection detected` : `No rejection pattern yet. Lower wick: ${wickAnalysis.lowerWick.toFixed(2)}, Upper wick: ${wickAnalysis.upperWick.toFixed(2)}, Body: ${wickAnalysis.body.toFixed(2)}`
+      });
+    }
+
+    const h1ChartData = this.h1Bars.slice(-50).map(bar => ({
+      timestamp: bar.timestamp,
+      open: bar.open,
+      high: bar.high,
+      low: bar.low,
+      close: bar.close,
+    }));
+
+    return {
+      timestamp: now.toISOString(),
+      running: this.running,
+      regime: this.regime,
+      regimeReasoning,
+      currentPrice: price,
+      indicators: {
+        atrH1: currentAtrH1,
+        atrH4: currentAtrH4,
+        avgAtrH4,
+        bbWidthH4: currentBBWidth,
+        compressionThreshold: LOCKED_PARAMS.compressionThreshold,
+        expansionThreshold: LOCKED_PARAMS.expansionThreshold,
+        atrExpanding: currentAtrH4 > avgAtrH4 * LOCKED_PARAMS.expansionThreshold,
+        bbCompressed: currentBBWidth < LOCKED_PARAMS.compressionThreshold,
+      },
+      range: { high: rangeHigh, low: rangeLow, width: rangeWidth, midpoint, midBandUpper, midBandLower },
+      pricePosition: {
+        distToSupport,
+        distToResistance,
+        nearSupport,
+        nearResistance,
+        inMidpointBand,
+        percentInRange: rangeWidth > 0 ? ((price - rangeLow) / rangeWidth) * 100 : 50,
+      },
+      conditions,
+      allConditionsMet: conditions.every(c => c.met),
+      planOfAction,
+      expectedEntry,
+      performance: {
+        balance,
+        dailyPnl: this.dailyPnl,
+        totalPnl: this.totalPnl,
+        drawdown,
+        peak: this.peak,
+        tradesToday: this.tradesToday,
+        consecutiveLosses: this.consecutiveLosses,
+      },
+      lastBar,
+      wickAnalysis,
+      h1Chart: h1ChartData,
+      params: LOCKED_PARAMS,
     };
   }
 
