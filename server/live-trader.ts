@@ -47,6 +47,18 @@ export interface ConditionCheck {
   detail: string;
 }
 
+export interface OpenPositionInfo {
+  positionId: number;
+  side: string;
+  entryPrice: number;
+  currentPrice: number;
+  volume: number;
+  unrealizedPnl: number;
+  stopLoss: number | null;
+  takeProfit: number | null;
+  openTimestamp: number;
+}
+
 export interface StrategyAnalysis {
   activeParams: Record<string, any>;
   timestamp: string;
@@ -54,6 +66,7 @@ export interface StrategyAnalysis {
   regime: RegimeState;
   regimeReasoning: string;
   currentPrice: number;
+  openPositions: OpenPositionInfo[];
   indicators: {
     atrH1: number;
     atrH4: number;
@@ -318,6 +331,23 @@ export class LiveTrader extends EventEmitter {
       close: bar.close,
     }));
 
+    const openPositions: OpenPositionInfo[] = this.api.currentPositions.map(pos => {
+      const isBuy = pos.tradeSide === 1;
+      const priceDiff = isBuy ? (price - pos.entryPrice) : (pos.entryPrice - price);
+      const unrealizedPnl = priceDiff * pos.volume / 100;
+      return {
+        positionId: pos.positionId,
+        side: isBuy ? "BUY" : "SELL",
+        entryPrice: pos.entryPrice,
+        currentPrice: price,
+        volume: pos.volume,
+        unrealizedPnl,
+        stopLoss: pos.stopLoss || null,
+        takeProfit: pos.takeProfit || null,
+        openTimestamp: pos.openTimestamp,
+      };
+    });
+
     return {
       activeParams: { ...LOCKED_PARAMS },
       timestamp: now.toISOString(),
@@ -325,6 +355,7 @@ export class LiveTrader extends EventEmitter {
       regime: this.regime,
       regimeReasoning,
       currentPrice: price,
+      openPositions,
       indicators: {
         atrH1: currentAtrH1,
         atrH4: currentAtrH4,
@@ -712,7 +743,18 @@ export class LiveTrader extends EventEmitter {
     try {
       this.log("order", `Executing ${signal.side.toUpperCase()}: vol=${signal.volume} SL=${signal.stopLoss.toFixed(2)} TP=${signal.takeProfit.toFixed(2)}`);
       const result = await this.api.placeMarketOrder(signal);
-      this.log("order", `Order executed successfully`);
+      this.log("order", `Order response received`);
+
+      await new Promise(r => setTimeout(r, 2000));
+      await this.api.reconcilePositions();
+      const openPositions = this.api.currentPositions;
+      if (openPositions.length > 0) {
+        const pos = openPositions[0];
+        this.log("order", `Position confirmed: ID=${pos.positionId} side=${pos.tradeSide === 1 ? "BUY" : "SELL"} entry=$${pos.entryPrice.toFixed(2)} vol=${pos.volume} SL=${pos.stopLoss?.toFixed(2) || "none"} TP=${pos.takeProfit?.toFixed(2) || "none"}`);
+        this.tradesToday++;
+      } else {
+        this.log("warning", `Order sent but no open position found after reconcile — order may have been rejected`);
+      }
 
       const balance = LOCKED_PARAMS.startingBalance + this.totalPnl;
       if (balance > this.peak) this.peak = balance;

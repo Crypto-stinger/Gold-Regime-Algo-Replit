@@ -33,6 +33,18 @@ interface RecommendedStrategy {
   createdAt: string;
 }
 
+interface OpenPositionInfo {
+  positionId: number;
+  side: string;
+  entryPrice: number;
+  currentPrice: number;
+  volume: number;
+  unrealizedPnl: number;
+  stopLoss: number | null;
+  takeProfit: number | null;
+  openTimestamp: number;
+}
+
 interface StrategyAnalysis {
   activeParams: Record<string, any>;
   timestamp: string;
@@ -40,6 +52,7 @@ interface StrategyAnalysis {
   regime: string;
   regimeReasoning: string;
   currentPrice: number;
+  openPositions: OpenPositionInfo[];
   indicators: {
     atrH1: number;
     atrH4: number;
@@ -406,6 +419,76 @@ export default function StrategyMindPage() {
       </div>
 
       <ActiveStrategyCard analysis={analysis} />
+
+      {analysis.openPositions.length > 0 && (
+        <Card className="border-emerald-500/30 bg-gradient-to-r from-emerald-500/5 to-transparent" data-testid="card-open-positions">
+          <CardHeader className="pb-2">
+            <div className="flex items-center justify-between">
+              <CardTitle className="text-sm flex items-center gap-2">
+                <Activity className="w-4 h-4 text-emerald-500" />
+                Open Positions
+              </CardTitle>
+              <Badge variant="outline" className="text-xs border-emerald-500/50 text-emerald-400" data-testid="badge-position-count">
+                {analysis.openPositions.length} active
+              </Badge>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {analysis.openPositions.map(pos => {
+              const pnlColor = pos.unrealizedPnl >= 0 ? "text-emerald-400" : "text-red-400";
+              const sideColor = pos.side === "BUY" ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/40" : "bg-red-500/20 text-red-400 border-red-500/40";
+              return (
+                <div key={pos.positionId} className="rounded-lg border bg-muted/20 p-3 space-y-2" data-testid={`position-${pos.positionId}`}>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Badge variant="outline" className={`text-xs font-bold ${sideColor}`} data-testid={`position-side-${pos.positionId}`}>
+                        {pos.side}
+                      </Badge>
+                      <span className="text-sm font-semibold">XAUUSD</span>
+                      <span className="text-xs text-muted-foreground">#{pos.positionId}</span>
+                    </div>
+                    <div className={`text-lg font-bold ${pnlColor}`} data-testid={`position-pnl-${pos.positionId}`}>
+                      {pos.unrealizedPnl >= 0 ? "+" : ""}${pos.unrealizedPnl.toFixed(2)}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                    <div className="bg-muted/30 rounded p-1.5">
+                      <div className="text-[10px] text-muted-foreground">Entry Price</div>
+                      <div className="font-semibold" data-testid={`position-entry-${pos.positionId}`}>${pos.entryPrice.toFixed(2)}</div>
+                    </div>
+                    <div className="bg-muted/30 rounded p-1.5">
+                      <div className="text-[10px] text-muted-foreground">Current Price</div>
+                      <div className="font-semibold" data-testid={`position-current-${pos.positionId}`}>${pos.currentPrice.toFixed(2)}</div>
+                    </div>
+                    <div className="bg-muted/30 rounded p-1.5">
+                      <div className="text-[10px] text-muted-foreground">Volume</div>
+                      <div className="font-semibold" data-testid={`position-vol-${pos.positionId}`}>{pos.volume}</div>
+                    </div>
+                    <div className="bg-muted/30 rounded p-1.5">
+                      <div className="text-[10px] text-muted-foreground">Opened</div>
+                      <div className="font-semibold">{new Date(pos.openTimestamp).toLocaleTimeString()}</div>
+                    </div>
+                  </div>
+                  <div className="flex gap-2 text-xs">
+                    {pos.stopLoss && (
+                      <div className="flex items-center gap-1 text-red-400/80">
+                        <Shield className="w-3 h-3" />
+                        <span>SL: ${pos.stopLoss.toFixed(2)}</span>
+                      </div>
+                    )}
+                    {pos.takeProfit && (
+                      <div className="flex items-center gap-1 text-emerald-400/80">
+                        <Target className="w-3 h-3" />
+                        <span>TP: ${pos.takeProfit.toFixed(2)}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
 
       <Card className="border-primary/20 bg-gradient-to-r from-primary/5 to-transparent" data-testid="card-plan-of-action">
         <CardHeader className="pb-2">

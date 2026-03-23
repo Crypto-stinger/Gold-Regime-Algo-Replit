@@ -354,9 +354,11 @@ function buildProtoRoot(): protobuf.Root {
   root.add(new protobuf.Type("ProtoOAOrderErrorEvent")
     .add(new protobuf.Field("payloadType", 1, "uint32"))
     .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
-    .add(new protobuf.Field("errorCode", 5, "string"))
-    .add(new protobuf.Field("orderId", 6, "int64"))
-    .add(new protobuf.Field("description", 7, "string"))
+    .add(new protobuf.Field("errorCode", 3, "string"))
+    .add(new protobuf.Field("orderId", 4, "int64"))
+    .add(new protobuf.Field("positionId", 5, "int64"))
+    .add(new protobuf.Field("description", 6, "string"))
+    .add(new protobuf.Field("orderType", 7, "int32"))
   );
 
   root.add(new protobuf.Type("ProtoOASubscribeLiveTrendbarReq")
