@@ -1032,7 +1032,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         return s && s.returnPct >= 100 && s.maxDrawdownPct <= 25 && s.totalTrades >= 10;
       });
       if (!qualifying.length) return res.status(404).json({ error: "No qualifying strategies" });
-      const sorted = [...qualifying].sort((a: any, b: any) => a.stats.maxDrawdownPct - b.stats.maxDrawdownPct);
+      const sorted = [...qualifying].sort((a: any, b: any) => b.stats.returnPct - a.stats.returnPct);
       const best = sorted[0] as any;
       res.json({
         id: best.id,
