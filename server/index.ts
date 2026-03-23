@@ -4,6 +4,7 @@ import { serveStatic } from "./static";
 import { createServer } from "http";
 import https from "https";
 import { loadCachedDataFromDB, autoRefreshIfStale } from "./data-fetcher";
+import { autoConnectAndTrade } from "./routes";
 
 const app = express();
 const httpServer = createServer(app);
@@ -137,6 +138,8 @@ app.get("/healthz", (_req, res) => {
           if (refreshed) {
             log(`Auto-refresh complete — data updated to latest`, "startup");
           }
+
+          await autoConnectAndTrade();
         })
         .catch((err: any) => {
           log(`Failed to load/refresh price data: ${err.message}`, "startup");

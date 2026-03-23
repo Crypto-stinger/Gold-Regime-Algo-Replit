@@ -17,6 +17,69 @@ import { LiveTrader } from "./live-trader";
 let activeCTraderAPI: CTraderAPI | null = null;
 let activeLiveTrader: LiveTrader | null = null;
 
+export function getActiveCTraderAPI() { return activeCTraderAPI; }
+export function getActiveLiveTrader() { return activeLiveTrader; }
+
+export async function autoConnectAndTrade(): Promise<void> {
+  const clientId = process.env.CTRADER_CLIENT_ID;
+  const clientSecret = process.env.CTRADER_CLIENT_SECRET;
+  const accessToken = process.env.CTRADER_ACCESS_TOKEN;
+  const accountId = process.env.CTRADER_ACCOUNT_ID;
+  const autoTrade = process.env.CTRADER_AUTO_TRADE;
+
+  if (!clientId || !clientSecret || !accessToken || !accountId) {
+    console.log("[auto-connect] cTrader credentials not fully configured — skipping auto-connect");
+    return;
+  }
+
+  if (autoTrade !== "true" && autoTrade !== "1") {
+    console.log("[auto-connect] CTRADER_AUTO_TRADE is not enabled — skipping auto-connect. Set CTRADER_AUTO_TRADE=true to enable.");
+    return;
+  }
+
+  const parsedAccountId = parseInt(accountId);
+  if (isNaN(parsedAccountId) || parsedAccountId <= 0) {
+    console.log("[auto-connect] Invalid CTRADER_ACCOUNT_ID — skipping auto-connect");
+    return;
+  }
+
+  try {
+    console.log("[auto-connect] Credentials found. Connecting to cTrader...");
+
+    const config: CTraderConfig = {
+      clientId: clientId.trim(),
+      clientSecret: clientSecret.trim(),
+      accessToken: accessToken.trim(),
+      accountId: parsedAccountId,
+      isLive: process.env.CTRADER_IS_LIVE === "true",
+    };
+
+    activeCTraderAPI = new CTraderAPI(config);
+    await activeCTraderAPI.connect();
+
+    const symbolId = await activeCTraderAPI.findXAUUSDSymbol();
+    await activeCTraderAPI.subscribeSpots(symbolId);
+    const trader = await activeCTraderAPI.getTraderInfo();
+
+    console.log(`[auto-connect] Connected to cTrader successfully. Account: ${config.accountId}, Balance: ${activeCTraderAPI.getStatus().balance ?? "N/A"}`);
+
+    console.log("[auto-connect] Starting live trader...");
+    activeLiveTrader = new LiveTrader(activeCTraderAPI);
+    await activeLiveTrader.start();
+    console.log("[auto-connect] Live trader started successfully — trading is now active");
+  } catch (err: any) {
+    console.error(`[auto-connect] Failed to auto-connect/start: ${err.message}`);
+    if (activeLiveTrader) {
+      try { activeLiveTrader.stop(); } catch {}
+      activeLiveTrader = null;
+    }
+    if (activeCTraderAPI) {
+      try { activeCTraderAPI.disconnect(); } catch {}
+      activeCTraderAPI = null;
+    }
+  }
+}
+
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
 
   // ─── Market Data Endpoints ────────────────────────────────────────
