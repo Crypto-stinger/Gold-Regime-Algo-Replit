@@ -241,6 +241,88 @@ function H1CandleChart({ data, range, currentPrice }: { data: StrategyAnalysis["
   );
 }
 
+type JournalEntry = {
+  id: string;
+  createdAt: string;
+  source: string;
+  suggestions: Array<{ parameter: string; fromValue: string | number; toValue: string | number; rationale: string }>;
+  beforeStats?: { returnPct: number; maxDrawdownPct: number; winRate: number; totalTrades: number; profitFactor: number };
+  afterStats?: { returnPct: number; maxDrawdownPct: number; winRate: number; totalTrades: number; profitFactor: number };
+  outcome?: string;
+  learnings?: string;
+};
+
+function OptimizationJournal() {
+  const { data: journalData } = useQuery<{ entries: JournalEntry[]; count: number }>({
+    queryKey: ["/api/ai/journal"],
+    staleTime: 30000,
+  });
+
+  if (!journalData || journalData.entries.length === 0) return null;
+
+  const entries = journalData.entries.slice(0, 10);
+
+  return (
+    <Card data-testid="card-optimization-journal">
+      <CardHeader className="pb-2">
+        <div className="flex items-center justify-between">
+          <CardTitle className="text-sm flex items-center gap-2">
+            <Brain className="w-4 h-4 text-violet-400" />
+            AI Optimization Journal ({journalData.count} entries)
+          </CardTitle>
+          <Badge variant="outline" className="text-xs border-violet-500/50 text-violet-400" data-testid="badge-journal-count">
+            Persistent Memory
+          </Badge>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {entries.map((entry) => {
+          const outcomeColor = entry.outcome === "improved" ? "text-emerald-400" :
+            entry.outcome === "worsened" ? "text-red-400" :
+            entry.outcome === "pending" ? "text-amber-400" : "text-blue-400";
+          const outcomeBg = entry.outcome === "improved" ? "border-emerald-500/30 bg-emerald-500/5" :
+            entry.outcome === "worsened" ? "border-red-500/30 bg-red-500/5" :
+            entry.outcome === "pending" ? "border-amber-500/30 bg-amber-500/5" : "border-blue-500/30 bg-blue-500/5";
+
+          return (
+            <div key={entry.id} className={`rounded-lg border p-3 ${outcomeBg}`} data-testid={`journal-entry-${entry.id}`}>
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-xs text-muted-foreground">
+                  {new Date(entry.createdAt).toLocaleDateString()} {new Date(entry.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  <span className="ml-2 uppercase">{entry.source}</span>
+                </span>
+                <span className={`text-xs font-semibold uppercase ${outcomeColor}`} data-testid={`journal-outcome-${entry.id}`}>
+                  {entry.outcome || "pending"}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5 mb-1">
+                {entry.suggestions.map((s, i) => (
+                  <span key={i} className="text-xs bg-muted/50 rounded px-1.5 py-0.5">
+                    {s.parameter}: {String(s.fromValue)}→{String(s.toValue)}
+                  </span>
+                ))}
+              </div>
+              {entry.beforeStats && entry.afterStats && (
+                <div className="text-xs text-muted-foreground">
+                  Return: {entry.beforeStats.returnPct}%→
+                  <span className={entry.afterStats.returnPct > entry.beforeStats.returnPct ? "text-emerald-400" : "text-red-400"}>
+                    {entry.afterStats.returnPct}%
+                  </span>
+                  {" | DD: "}{entry.beforeStats.maxDrawdownPct}%→
+                  <span className={entry.afterStats.maxDrawdownPct <= entry.beforeStats.maxDrawdownPct ? "text-emerald-400" : "text-red-400"}>
+                    {entry.afterStats.maxDrawdownPct}%
+                  </span>
+                  {" | WR: "}{entry.beforeStats.winRate}%→{entry.afterStats.winRate}%
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </CardContent>
+    </Card>
+  );
+}
+
 function paramLabel(key: string): string {
   const labels: Record<string, string> = {
     atrPeriod: "ATR Period", atrStopMultiplier: "ATR Stop ×", rewardRatio: "Reward Ratio",
@@ -741,6 +823,8 @@ export default function StrategyMindPage() {
           )}
         </div>
       </div>
+
+      <OptimizationJournal />
 
       <Card data-testid="card-range-levels">
         <CardHeader className="pb-2">

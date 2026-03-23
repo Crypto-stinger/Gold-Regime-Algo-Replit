@@ -5,8 +5,9 @@ import { backtestConfigSchema } from "../shared/schema";
 import type { AsianMarketSnapshot, EconomicEvent } from "./data-fetcher";
 import { runBacktest } from "./backtest";
 import { getCachedData, getDataFreshness, fetchLivePrice, ensureDataReady } from "./data-fetcher";
-import { storage } from "./storage";
+import { storage, type JournalEntry } from "./storage";
 import { calcATR, calcBBWidth, calcEMA } from "./regime-engine";
+import crypto from "crypto";
 
 const openai = replit_openai;
 
@@ -106,6 +107,152 @@ export function getChatHistory(): ChatEntry[] {
 
 export function clearChatHistory(): void {
   chatHistory = [];
+}
+
+export async function recordAnalysisSuggestions(
+  suggestions: Array<{ parameter: string; currentValue: string | number; suggestedValue: string | number; rationale: string }>,
+  beforeBacktestId?: string,
+  beforeStats?: { returnPct: number; maxDrawdownPct: number; winRate: number; totalTrades: number; profitFactor: number }
+): Promise<string> {
+  const id = crypto.randomBytes(4).toString("hex");
+  const entry: JournalEntry = {
+    id,
+    createdAt: new Date().toISOString(),
+    source: "analysis",
+    suggestions: suggestions.map(s => ({
+      parameter: s.parameter,
+      fromValue: s.currentValue,
+      toValue: s.suggestedValue,
+      rationale: s.rationale,
+    })),
+    beforeBacktestId,
+    beforeStats,
+    outcome: "pending",
+  };
+  await storage.saveJournalEntry(entry);
+  console.log(`[Journal] Recorded analysis suggestions (${suggestions.length} params) → journal ${id}`);
+  return id;
+}
+
+export async function recordChatBacktestResult(
+  backtestId: string,
+  stats: { returnPct: number; maxDrawdownPct: number; winRate: number; totalTrades: number; profitFactor: number },
+  changedParams: Array<{ parameter: string; fromValue: string | number; toValue: string | number; rationale: string }>,
+  previousStats?: { returnPct: number; maxDrawdownPct: number; winRate: number; totalTrades: number; profitFactor: number }
+): Promise<void> {
+  const pending = await storage.getLatestPendingJournal();
+
+  if (pending && changedParams.length > 0) {
+    const pendingParamNames = new Set(pending.suggestions.map(s => s.parameter));
+    const changedParamNames = new Set(changedParams.map(c => c.parameter));
+    const overlap = [...pendingParamNames].filter(p => changedParamNames.has(p));
+    const matchRatio = pendingParamNames.size > 0 ? overlap.length / pendingParamNames.size : 0;
+
+    if (matchRatio >= 0.5) {
+      const before = pending.beforeStats || previousStats;
+      let outcome: "improved" | "worsened" | "mixed" = "mixed";
+      if (before) {
+        const retBetter = stats.returnPct > before.returnPct;
+        const ddBetter = stats.maxDrawdownPct <= before.maxDrawdownPct;
+        if (retBetter && ddBetter) outcome = "improved";
+        else if (!retBetter && !ddBetter) outcome = "worsened";
+        else outcome = "mixed";
+      }
+
+      const learnings = generateLearnings(pending.suggestions, before, stats);
+
+      await storage.updateJournalEntry(pending.id, {
+        afterBacktestId: backtestId,
+        afterStats: stats,
+        outcome,
+        learnings,
+      });
+      console.log(`[Journal] Updated journal ${pending.id}: ${outcome} (ret ${before?.returnPct ?? '?'}%→${stats.returnPct}%, dd ${before?.maxDrawdownPct ?? '?'}%→${stats.maxDrawdownPct}%)`);
+      return;
+    }
+  }
+
+  if (changedParams.length > 0) {
+    const id = crypto.randomBytes(4).toString("hex");
+    let outcome: "improved" | "worsened" | "mixed" = "mixed";
+    if (previousStats) {
+      const retBetter = stats.returnPct > previousStats.returnPct;
+      const ddBetter = stats.maxDrawdownPct <= previousStats.maxDrawdownPct;
+      if (retBetter && ddBetter) outcome = "improved";
+      else if (!retBetter && !ddBetter) outcome = "worsened";
+    }
+    const entry: JournalEntry = {
+      id,
+      createdAt: new Date().toISOString(),
+      source: "chat",
+      suggestions: changedParams,
+      beforeStats: previousStats,
+      afterBacktestId: backtestId,
+      afterStats: stats,
+      outcome,
+      learnings: generateLearnings(changedParams, previousStats, stats),
+    };
+    await storage.saveJournalEntry(entry);
+    console.log(`[Journal] Recorded chat backtest result → journal ${id}: ${outcome}`);
+  }
+
+  if (pending && pending.outcome === "pending") {
+    const ageMs = Date.now() - new Date(pending.createdAt).getTime();
+    if (ageMs > 30 * 60 * 1000) {
+      await storage.updateJournalEntry(pending.id, { outcome: "pending" as any, learnings: "Expired — no matching backtest was run within 30 minutes." });
+    }
+  }
+}
+
+function generateLearnings(
+  suggestions: JournalEntry["suggestions"],
+  before: { returnPct: number; maxDrawdownPct: number; winRate: number; totalTrades: number; profitFactor: number } | undefined,
+  after: { returnPct: number; maxDrawdownPct: number; winRate: number; totalTrades: number; profitFactor: number }
+): string {
+  if (!before) return `First recorded result: ${after.returnPct}% return, ${after.maxDrawdownPct}% DD, ${after.winRate}% WR.`;
+
+  const parts: string[] = [];
+  const paramChanges = suggestions.map(s => `${s.parameter}: ${s.fromValue}→${s.toValue}`).join(', ');
+  parts.push(`Changed: ${paramChanges}`);
+
+  const retDelta = after.returnPct - before.returnPct;
+  const ddDelta = after.maxDrawdownPct - before.maxDrawdownPct;
+  parts.push(`Return: ${before.returnPct}%→${after.returnPct}% (${retDelta >= 0 ? '+' : ''}${retDelta.toFixed(1)}%)`);
+  parts.push(`DD: ${before.maxDrawdownPct}%→${after.maxDrawdownPct}% (${ddDelta >= 0 ? '+' : ''}${ddDelta.toFixed(1)}%)`);
+  parts.push(`WR: ${before.winRate}%→${after.winRate}%, PF: ${before.profitFactor}→${after.profitFactor}`);
+
+  if (retDelta > 0 && ddDelta <= 0) parts.push(`VERDICT: Pure improvement — keep these changes.`);
+  else if (retDelta < 0 && ddDelta > 0) parts.push(`VERDICT: Worse on both metrics — REVERT these changes.`);
+  else if (retDelta > 0 && ddDelta > 0) parts.push(`VERDICT: Higher return but higher risk — evaluate if trade-off is worth it.`);
+  else parts.push(`VERDICT: Lower return but safer — may be useful for conservative configs.`);
+
+  return parts.join(' | ');
+}
+
+async function formatJournalForPrompt(): Promise<string> {
+  const entries = await storage.listJournalEntries(30);
+  if (entries.length === 0) return '';
+
+  const lines = entries.reverse().map((e, i) => {
+    const paramStr = e.suggestions.map(s => `${s.parameter}: ${s.fromValue}→${s.toValue}`).join(', ');
+    let result = `  #${i + 1} [${e.source.toUpperCase()}] ${e.createdAt.substring(0, 16)} | ${paramStr}`;
+    if (e.beforeStats && e.afterStats) {
+      result += `\n    Before: ${e.beforeStats.returnPct}% ret, ${e.beforeStats.maxDrawdownPct}% DD, ${e.beforeStats.winRate}% WR`;
+      result += `\n    After:  ${e.afterStats.returnPct}% ret, ${e.afterStats.maxDrawdownPct}% DD, ${e.afterStats.winRate}% WR`;
+      result += ` → ${e.outcome?.toUpperCase()}`;
+    } else if (e.afterStats) {
+      result += `\n    Result: ${e.afterStats.returnPct}% ret, ${e.afterStats.maxDrawdownPct}% DD, ${e.afterStats.winRate}% WR → ${e.outcome?.toUpperCase()}`;
+    } else {
+      result += ` → PENDING (not yet tested)`;
+    }
+    if (e.learnings) {
+      const truncated = e.learnings.length > 200 ? e.learnings.substring(0, 200) + '...' : e.learnings;
+      result += `\n    Learning: ${truncated}`;
+    }
+    return result;
+  });
+
+  return `\n## OPTIMIZATION JOURNAL (${entries.length} entries — YOUR MEMORY of past experiments)\nThis is your persistent learning history. NEVER repeat changes that WORSENED results. BUILD on changes that IMPROVED results.\n${lines.join('\n\n')}`;
 }
 
 const BACKTEST_TOOL_DEFINITION = {
@@ -501,19 +648,7 @@ async function executeBacktest(params: Record<string, any>): Promise<{ success: 
       events: cached.events.map(e => ({ timestamp: e.timestamp })),
     });
 
-    const existingResults = await storage.listBacktestResults();
-    const isDup = existingResults.some(e =>
-      e.stats.returnPct === result.stats.returnPct &&
-      e.stats.maxDrawdownPct === result.stats.maxDrawdownPct &&
-      e.stats.totalTrades === result.stats.totalTrades &&
-      e.stats.winRate === result.stats.winRate &&
-      e.stats.netPnl === result.stats.netPnl
-    );
-    if (!isDup) {
-      storage.saveBacktestResult(result).catch(err => console.error("Failed to save backtest:", err));
-    } else {
-      console.log(`[AI Backtest] Skipping duplicate: ${result.stats.returnPct}% ret, ${result.stats.totalTrades} trades`);
-    }
+    storage.saveBacktestResult(result).catch(err => console.error("Failed to save backtest:", err));
 
     const s = result.stats;
     const rdr = s.maxDrawdownPct > 0 ? (s.returnPct / s.maxDrawdownPct).toFixed(2) : (s.returnPct > 0 ? "999" : "0");
@@ -566,6 +701,51 @@ async function executeBacktest(params: Record<string, any>): Promise<{ success: 
   }
 }
 
+function parseStatsFromResult(resultText: string): { returnPct: number; maxDrawdownPct: number; winRate: number; totalTrades: number; profitFactor: number } | undefined {
+  try {
+    const lines = resultText.split('\n');
+    const get = (prefix: string) => {
+      const l = lines.find(l => l.includes(prefix));
+      return l || '';
+    };
+    const parseNum = (s: string) => parseFloat(s.replace(/[^0-9.\-]/g, '')) || 0;
+
+    const tradesLine = get('Trades:');
+    const totalTrades = parseNum(tradesLine.split('total')[0].replace(/.*Trades:\s*/, ''));
+    const winRateMatch = get('Win Rate:').match(/Win Rate:\s*([\d.]+)%/);
+    const winRate = winRateMatch ? parseFloat(winRateMatch[1]) : 0;
+    const returnMatch = get('Return:').match(/Return:\s*([\d.\-]+)%/);
+    const returnPct = returnMatch ? parseFloat(returnMatch[1]) : 0;
+    const pfMatch = get('Profit Factor:').match(/Profit Factor:\s*([\d.]+)/);
+    const profitFactor = pfMatch ? parseFloat(pfMatch[1]) : 0;
+    const ddMatch = get('Drawdown:').match(/\(([\d.]+)%\)/);
+    const maxDrawdownPct = ddMatch ? parseFloat(ddMatch[1]) : 0;
+
+    if (totalTrades === 0 && returnPct === 0) return undefined;
+    return { returnPct, maxDrawdownPct, winRate, totalTrades, profitFactor };
+  } catch {
+    return undefined;
+  }
+}
+
+function detectChangedParams(
+  prevParams: Record<string, any>,
+  currentParams: Record<string, any>
+): Array<{ parameter: string; fromValue: string | number; toValue: string | number; rationale: string }> {
+  const changes: Array<{ parameter: string; fromValue: string | number; toValue: string | number; rationale: string }> = [];
+  for (const key of Object.keys(currentParams)) {
+    if (prevParams[key] !== undefined && prevParams[key] !== currentParams[key]) {
+      changes.push({
+        parameter: key,
+        fromValue: prevParams[key],
+        toValue: currentParams[key],
+        rationale: "AI chat iteration",
+      });
+    }
+  }
+  return changes;
+}
+
 function buildChatSystemPrompt(): string {
   return `You are an expert quantitative trading advisor and optimizer for XAUUSD (Gold). You have FULL CONTROL over a 3-state regime classifier backtester.
 
@@ -607,6 +787,13 @@ CRITICAL LEARNING RULES:
 - Track what parameters improve vs degrade performance across iterations. If a change makes things worse, REVERT it immediately — never drift away from known-good settings.
 - After finding a good config (R/DD > 4), ALWAYS save it using save_strategy with a descriptive name so it is remembered permanently.
 - When you see a pattern (e.g. "lower wickRatio always helps", "expansion > 1.1 hurts"), state it explicitly and follow it consistently.
+
+OPTIMIZATION JOURNAL:
+- You have a PERSISTENT OPTIMIZATION JOURNAL that survives between sessions. It records every suggestion you made, the before/after stats, and whether the change improved or worsened performance.
+- ALWAYS check the journal before making suggestions. If the journal shows a parameter change WORSENED results previously, DO NOT suggest it again.
+- If the journal shows a parameter change IMPROVED results, build on it — push further in that direction.
+- Reference specific journal entries when explaining your reasoning (e.g. "Journal entry #3 shows lowering wickRatio from 0.6→0.4 improved return by 12%").
+- The journal is your accumulated wisdom — treat it as your memory of what works and what doesn't.
 
 OPTIMIZATION APPROACH:
 1. FIRST: Study the TOP 5 BEST historical runs. Start your first backtest from the BEST known config, NOT from defaults.
@@ -675,19 +862,21 @@ export async function getChatResponse(
   onProgress?: (update: { type: string; message: string }) => void
 ): Promise<{ reply: string; actions: Array<{ type: string; params: Record<string, any>; result: string }> }> {
   const savedStrategies = await storage.listStrategies();
-  const savedStrategiesSummary = savedStrategies.length > 0
-    ? `\n\nSAVED STRATEGIES (${savedStrategies.length}):\n${savedStrategies.map(s => {
+  const cappedStrategies = savedStrategies.slice(0, 15);
+  const savedStrategiesSummary = cappedStrategies.length > 0
+    ? `\n\nSAVED STRATEGIES (${savedStrategies.length} total, showing ${cappedStrategies.length}):\n${cappedStrategies.map(s => {
         const rdr = s.stats.maxDrawdownPct > 0 ? (s.stats.returnPct / s.stats.maxDrawdownPct).toFixed(2) : 'N/A';
         return `  [${s.category}] "${s.name}" — ${s.stats.totalTrades}t, ${s.stats.winRate}%WR, ${s.stats.returnPct}%ret, R/DD=${rdr}, RR=${s.config.rewardRatio}`;
       }).join('\n')}`
     : '';
+  const journalContext = await formatJournalForPrompt();
   const messages: Array<any> = [
     { role: "system", content: buildChatSystemPrompt() },
   ];
 
-  if (contextData || savedStrategiesSummary) {
-    messages.push({ role: "user", content: `[CONTEXT — current backtest data and history]\n${contextData}${savedStrategiesSummary}` });
-    messages.push({ role: "assistant", content: "I have the backtest context loaded. I can run backtests, analyze results, and optimize parameters. What would you like me to do?" });
+  if (contextData || savedStrategiesSummary || journalContext) {
+    messages.push({ role: "user", content: `[CONTEXT — current backtest data and history]\n${contextData}${savedStrategiesSummary}${journalContext}` });
+    messages.push({ role: "assistant", content: "I have the backtest context and optimization journal loaded. I can see what changes previously worked or didn't. I can run backtests, analyze results, and optimize parameters. What would you like me to do?" });
   }
 
   for (const msg of chatHistory) {
@@ -736,6 +925,20 @@ export async function getChatResponse(
 
           const resolvedParams = toolResult.fullConfig || params;
           actions.push({ type: "run_backtest", params: resolvedParams, result: resultText });
+
+          if (toolResult.success && toolResult.backtestId) {
+            try {
+              const prevAction = [...actions].slice(0, -1).reverse().find(a => a.type === "run_backtest" && !a.result.startsWith('ERROR:'));
+              const prevStats = prevAction ? parseStatsFromResult(prevAction.result) : undefined;
+              const currentStats = parseStatsFromResult(resultText);
+              const changedParams = prevAction ? detectChangedParams(prevAction.params, resolvedParams) : [];
+              if (currentStats) {
+                await recordChatBacktestResult(toolResult.backtestId, currentStats, changedParams, prevStats);
+              }
+            } catch (journalErr) {
+              console.error("[Journal] Failed to record chat backtest:", journalErr);
+            }
+          }
 
           messages.push({
             role: "tool",
@@ -968,7 +1171,7 @@ CRITICAL LEARNING RULES:
 - Primary goal: MAXIMIZE RETURN % (target 100%+). Secondary goal: reduce drawdown below 25% while preserving as much return as possible
 - The TOP 5 LEADERBOARD is ranked by return % — these are the scores to beat. When optimizing, NEVER sacrifice more than 20% of return to reduce drawdown. Preserve profits first, then tighten risk.
 
-BACKTEST HISTORY: You will receive FULL BACKTEST HISTORY showing all previous runs with their configs, stats, and diagnostics. You MUST:
+BACKTEST HISTORY: You will receive key historical runs (top 5 best, worst 5, recent 10) with their configs, stats, and diagnostics. You MUST:
 1. Compare runs chronologically to identify which parameter changes improved or worsened performance
 2. Identify patterns: which configs produce the best return/DD ratio
 3. Learn from failures: if a parameter change hurt performance, explain why and warn against repeating it
@@ -976,6 +1179,12 @@ BACKTEST HISTORY: You will receive FULL BACKTEST HISTORY showing all previous ru
 5. Reference specific past runs when making suggestions (e.g., "Run #3 with RR=3.5 achieved 48% WR vs Run #7 with RR=2 at 51% WR")
 6. Focus on the return-to-drawdown ratio as the primary optimization metric, not raw return
 7. Consider whether real-data runs confirm or contradict synthetic-data findings
+
+OPTIMIZATION JOURNAL: You will also receive a PERSISTENT OPTIMIZATION JOURNAL — this is your memory across sessions. It shows:
+- Every suggestion you previously made and the resulting before/after performance
+- Whether each change IMPROVED, WORSENED, or had MIXED results
+- Accumulated learnings about what works and what doesn't
+CRITICAL: Study the journal FIRST. Never repeat suggestions that previously worsened results. Build on what improved results. Reference journal entries in your analysis.
 
 CONSISTENCY RULES — apply these EXACT fixed evaluation grades mechanically every time:
 
@@ -1051,10 +1260,25 @@ function buildUserPrompt(req: AdvisorRequest): string {
 
   if (req.historicalRuns && req.historicalRuns.length > 0) {
     const sorted = [...req.historicalRuns].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
-    parts.push(`## FULL BACKTEST HISTORY (${sorted.length} runs, oldest first)
-Analyze the progression of parameter changes and their impact on performance.
 
-${sorted.map((r, i) => formatRunSummary(r, i)).join('\n\n')}`);
+    const byReturn = [...sorted].filter(r => r.stats.totalTrades > 0).sort((a, b) => b.stats.returnPct - a.stats.returnPct);
+    const top5 = byReturn.slice(0, 5);
+    const worst5 = byReturn.slice(-5).reverse();
+    const recent10 = sorted.slice(-10);
+
+    const uniqueRuns = new Map<string, HistoricalRunSummary>();
+    for (const r of [...top5, ...worst5, ...recent10]) uniqueRuns.set(r.id, r);
+    const capped = [...uniqueRuns.values()].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+
+    parts.push(`## BACKTEST HISTORY (${sorted.length} total runs, showing ${capped.length} key runs)
+TOP 5 BEST by return %, WORST 5, and MOST RECENT 10. Analyze the progression.
+
+${capped.map((r, i) => {
+  const isTop = top5.some(t => t.id === r.id);
+  const isWorst = worst5.some(w => w.id === r.id);
+  const tag = isTop ? ' [TOP]' : isWorst ? ' [WORST]' : '';
+  return formatRunSummary(r, i) + tag;
+}).join('\n\n')}`);
   }
 
   if (req.config) {
@@ -1131,7 +1355,8 @@ ${req.userQuestion}`);
 
 export async function getAdvisorAnalysis(req: AdvisorRequest): Promise<AdvisorResponse> {
   const systemPrompt = buildSystemPrompt();
-  const userPrompt = buildUserPrompt(req);
+  const journalContext = await formatJournalForPrompt();
+  const userPrompt = buildUserPrompt(req) + journalContext;
 
   const response = await openai.chat.completions.create({
     model: AI_MODEL,
@@ -1151,6 +1376,24 @@ export async function getAdvisorAnalysis(req: AdvisorRequest): Promise<AdvisorRe
 
   const raw = JSON.parse(content);
   const parsed = advisorResponseSchema.parse(raw);
+
+  if (parsed.parameterSuggestions.length > 0 && req.stats) {
+    try {
+      await recordAnalysisSuggestions(
+        parsed.parameterSuggestions,
+        req.backtestId,
+        {
+          returnPct: req.stats.returnPct,
+          maxDrawdownPct: req.stats.maxDrawdownPct,
+          winRate: req.stats.winRate,
+          totalTrades: req.stats.totalTrades,
+          profitFactor: req.stats.profitFactor,
+        }
+      );
+    } catch (err) {
+      console.error("[Journal] Failed to record analysis suggestions:", err);
+    }
+  }
 
   return parsed as AdvisorResponse;
 }

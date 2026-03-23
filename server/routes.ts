@@ -5,7 +5,7 @@ import { runBacktest } from "./backtest";
 import { runRSIBacktest } from "./rsi-backtest";
 import { backtestConfigSchema } from "../shared/schema";
 import { fetchXAUUSD, fetchLowerTimeframes, fetchAllTimeframes, fetchEconomicEvents, fetchAsianMarkets, getCachedData, getDataStatus, hasApiKeys, loadCachedDataFromDB, getDbPriceStatus, ensureDataReady } from "./data-fetcher";
-import { getAdvisorAnalysis, analyzeRequestSchema, chatRequestSchema, checkRateLimit, getChatResponse, getChatHistory, clearChatHistory, getMarketSnapshot } from "./ai-advisor";
+import { getAdvisorAnalysis, analyzeRequestSchema, chatRequestSchema, checkRateLimit, getChatResponse, getChatHistory, clearChatHistory, getMarketSnapshot, recordChatBacktestResult } from "./ai-advisor";
 import { runAutoTune, getAutoTuneProgress } from "./auto-tuner";
 import { generateCTraderBot, generateStrategyJSON, lockCriticalParameters } from "./ctrader-export";
 import { generateStrategyPDF } from "./pdf-export";
@@ -616,6 +616,18 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.post("/api/ai/chat/clear", (req, res) => {
     clearChatHistory();
     res.json({ cleared: true });
+  });
+
+  app.get("/api/ai/journal", async (req, res) => {
+    try {
+      const rawLimit = parseInt(req.query.limit as string) || 50;
+      const limit = Math.max(1, Math.min(200, rawLimit));
+      const entries = await storage.listJournalEntries(limit);
+      const allEntries = await storage.listJournalEntries(200);
+      res.json({ entries, count: allEntries.length });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
   });
 
   app.get("/api/ai/market-snapshot", async (req, res) => {

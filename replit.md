@@ -35,7 +35,7 @@ The application is built with a clear separation between frontend and backend, e
     - `regime-engine.ts`: Contains core financial calculations (ATR, EMA, BB Width, RSI) and the 3-state regime classifier.
     - `filters.ts`: Manages session filters, event blackouts, and trade entry validators.
     - `data-fetcher.ts`: Handles data acquisition from external APIs and internal event generation.
-    - `ai-advisor.ts`: Implements the OpenAI-powered strategy advisor, capable of running backtests via tool calling, performing iterative optimization, and providing contextual analysis with server-side conversation memory.
+    - `ai-advisor.ts`: Implements the OpenAI-powered strategy advisor, capable of running backtests via tool calling, performing iterative optimization, and providing contextual analysis with server-side conversation memory. Includes a **persistent optimization journal** (`optimization_journal` DB table) that records every AI suggestion, the before/after backtest stats, and whether the change improved or worsened performance — creating a learning loop across sessions.
     - `risk-validator.ts`: Assesses strategy configurations against safety parameters and assigns a risk rating.
     - `ctrader-export.ts`: Generates cTrader C# source code for strategies.
 - **Data Pipeline**: On startup, all historical candle data (M1, M15, H1, H4, Daily) is loaded from PostgreSQL into memory. The `ensureDataReady()` function efficiently fetches only new or stale data from external APIs, ensuring an up-to-date in-memory cache without redundant API calls.

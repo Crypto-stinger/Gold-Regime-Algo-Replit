@@ -1,6 +1,24 @@
 import pg from "pg";
 import type { BacktestResult, Candle, SavedStrategy } from "../shared/schema";
 
+export type JournalEntry = {
+  id: string;
+  createdAt: string;
+  source: "analysis" | "chat";
+  suggestions: Array<{
+    parameter: string;
+    fromValue: string | number;
+    toValue: string | number;
+    rationale: string;
+  }>;
+  beforeBacktestId?: string;
+  beforeStats?: { returnPct: number; maxDrawdownPct: number; winRate: number; totalTrades: number; profitFactor: number };
+  afterBacktestId?: string;
+  afterStats?: { returnPct: number; maxDrawdownPct: number; winRate: number; totalTrades: number; profitFactor: number };
+  outcome?: "improved" | "worsened" | "mixed" | "pending";
+  learnings?: string;
+};
+
 export interface IStorage {
   saveBacktestResult(result: BacktestResult): Promise<BacktestResult>;
   getBacktestResult(id: string): Promise<BacktestResult | undefined>;
@@ -15,6 +33,10 @@ export interface IStorage {
   getStrategyByName(name: string): Promise<SavedStrategy | undefined>;
   listStrategies(): Promise<SavedStrategy[]>;
   deleteStrategy(id: string): Promise<void>;
+  saveJournalEntry(entry: JournalEntry): Promise<JournalEntry>;
+  updateJournalEntry(id: string, updates: Partial<JournalEntry>): Promise<void>;
+  listJournalEntries(limit?: number): Promise<JournalEntry[]>;
+  getLatestPendingJournal(): Promise<JournalEntry | undefined>;
 }
 
 const pool = new pg.Pool({
@@ -51,6 +73,20 @@ const priceTableReady = (async () => {
       diagnostics JSONB,
       notes TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS optimization_journal (
+      id VARCHAR(64) PRIMARY KEY,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      source TEXT NOT NULL DEFAULT 'chat',
+      suggestions JSONB NOT NULL DEFAULT '[]',
+      before_backtest_id VARCHAR(64),
+      before_stats JSONB,
+      after_backtest_id VARCHAR(64),
+      after_stats JSONB,
+      outcome TEXT DEFAULT 'pending',
+      learnings TEXT
     )
   `);
 })().catch((err) => console.error("Failed to create tables:", err));
@@ -267,6 +303,89 @@ export class DatabaseStorage implements IStorage {
       diagnostics: row.diagnostics || undefined,
       notes: row.notes || undefined,
       createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
+    };
+  }
+
+  async saveJournalEntry(entry: JournalEntry): Promise<JournalEntry> {
+    await priceTableReady;
+    await pool.query(
+      `INSERT INTO optimization_journal (id, created_at, source, suggestions, before_backtest_id, before_stats, after_backtest_id, after_stats, outcome, learnings)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       ON CONFLICT (id) DO UPDATE SET
+         suggestions = EXCLUDED.suggestions,
+         before_backtest_id = EXCLUDED.before_backtest_id,
+         before_stats = EXCLUDED.before_stats,
+         after_backtest_id = EXCLUDED.after_backtest_id,
+         after_stats = EXCLUDED.after_stats,
+         outcome = EXCLUDED.outcome,
+         learnings = EXCLUDED.learnings`,
+      [
+        entry.id,
+        entry.createdAt,
+        entry.source,
+        JSON.stringify(entry.suggestions),
+        entry.beforeBacktestId || null,
+        entry.beforeStats ? JSON.stringify(entry.beforeStats) : null,
+        entry.afterBacktestId || null,
+        entry.afterStats ? JSON.stringify(entry.afterStats) : null,
+        entry.outcome || 'pending',
+        entry.learnings || null,
+      ]
+    );
+    return entry;
+  }
+
+  async updateJournalEntry(id: string, updates: Partial<JournalEntry>): Promise<void> {
+    await priceTableReady;
+    const sets: string[] = [];
+    const values: any[] = [];
+    let idx = 1;
+    if (updates.afterBacktestId !== undefined) { sets.push(`after_backtest_id = $${idx++}`); values.push(updates.afterBacktestId); }
+    if (updates.afterStats !== undefined) { sets.push(`after_stats = $${idx++}`); values.push(JSON.stringify(updates.afterStats)); }
+    if (updates.outcome !== undefined) { sets.push(`outcome = $${idx++}`); values.push(updates.outcome); }
+    if (updates.learnings !== undefined) { sets.push(`learnings = $${idx++}`); values.push(updates.learnings); }
+    if (sets.length === 0) return;
+    values.push(id);
+    await pool.query(`UPDATE optimization_journal SET ${sets.join(', ')} WHERE id = $${idx}`, values);
+  }
+
+  async listJournalEntries(limit = 50): Promise<JournalEntry[]> {
+    await priceTableReady;
+    const { rows } = await pool.query(
+      `SELECT * FROM optimization_journal ORDER BY created_at DESC LIMIT $1`, [limit]
+    );
+    return rows.map((row: any) => ({
+      id: row.id,
+      createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
+      source: row.source,
+      suggestions: row.suggestions || [],
+      beforeBacktestId: row.before_backtest_id || undefined,
+      beforeStats: row.before_stats || undefined,
+      afterBacktestId: row.after_backtest_id || undefined,
+      afterStats: row.after_stats || undefined,
+      outcome: row.outcome || 'pending',
+      learnings: row.learnings || undefined,
+    }));
+  }
+
+  async getLatestPendingJournal(): Promise<JournalEntry | undefined> {
+    await priceTableReady;
+    const { rows } = await pool.query(
+      `SELECT * FROM optimization_journal WHERE outcome = 'pending' ORDER BY created_at DESC LIMIT 1`
+    );
+    if (rows.length === 0) return undefined;
+    const row = rows[0];
+    return {
+      id: row.id,
+      createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
+      source: row.source,
+      suggestions: row.suggestions || [],
+      beforeBacktestId: row.before_backtest_id || undefined,
+      beforeStats: row.before_stats || undefined,
+      afterBacktestId: row.after_backtest_id || undefined,
+      afterStats: row.after_stats || undefined,
+      outcome: row.outcome || 'pending',
+      learnings: row.learnings || undefined,
     };
   }
 }
