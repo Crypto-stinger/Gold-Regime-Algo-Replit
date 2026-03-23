@@ -19,16 +19,22 @@ interface ConditionCheck {
   detail: string;
 }
 
-interface StrategyIdentity {
+interface RecommendedStrategy {
+  id: string;
   name: string;
-  mode: string;
-  description: string;
-  version: string;
-  keyRules: string[];
+  config: Record<string, any>;
+  stats: {
+    returnPct: number;
+    maxDrawdownPct: number;
+    winRate: number;
+    totalTrades: number;
+    profitFactor: number;
+  };
+  createdAt: string;
 }
 
 interface StrategyAnalysis {
-  strategy: StrategyIdentity;
+  activeParams: Record<string, any>;
   timestamp: string;
   running: boolean;
   regime: string;
@@ -222,6 +228,128 @@ function H1CandleChart({ data, range, currentPrice }: { data: StrategyAnalysis["
   );
 }
 
+function paramLabel(key: string): string {
+  const labels: Record<string, string> = {
+    atrPeriod: "ATR Period", atrStopMultiplier: "ATR Stop ×", rewardRatio: "Reward Ratio",
+    compressionThreshold: "BB Compression", expansionThreshold: "ATR Expansion ×",
+    rangeWidthBars: "Range Width Bars", midpointBandPct: "Midpoint Band %",
+    entryWindowBars: "Entry Window", wickRatio: "Wick Ratio",
+    sessionMode: "Session", sessionORBEnabled: "ORB Enabled",
+    riskPerTradePct: "Risk/Trade %", leverage: "Leverage",
+    maxDrawdownPct: "Max DD %", maxDailyLossPct: "Daily Loss Limit %",
+    maxConsecutiveLosses: "Max Consec. Losses", maxTradesPerDay: "Max Trades/Day",
+    trailingStopEnabled: "Trailing Stop", trailingStopTriggerR: "Trail Trigger R",
+    startingBalance: "Starting Balance", retestBuffer: "Retest Buffer $",
+    reduceSizeAfterLoss: "Reduce After Loss", reducedRiskPerTradePct: "Reduced Risk %",
+    gapFilterEnabled: "Gap Filter", gapThresholdAtr: "Gap ATR Threshold",
+    gapCooldownBars: "Gap Cooldown", postLossCooldownBars: "Post-Loss Cooldown",
+    secondTradeRiskFactor: "2nd Trade Risk ×", atrRiskScaleEnabled: "ATR Risk Scale",
+    atrRiskScaleFactor: "ATR Scale Factor", atrRiskScaleThreshold: "ATR Scale Threshold",
+    lotSize: "Lot Size",
+  };
+  return labels[key] || key;
+}
+
+function formatParamValue(value: any): string {
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "number") return String(value);
+  return String(value);
+}
+
+function ActiveStrategyCard({ analysis }: { analysis: StrategyAnalysis }) {
+  const { data: recommended } = useQuery<RecommendedStrategy>({
+    queryKey: ["/api/strategies/recommended"],
+    staleTime: 60000,
+  });
+
+  const activeParams = analysis.activeParams;
+
+  const paramDiffs: { key: string; active: any; recommended: any }[] = [];
+  const matchingKeys: string[] = [];
+  if (recommended) {
+    const recConfig = recommended.config;
+    const allKeys = new Set([...Object.keys(activeParams), ...Object.keys(recConfig)]);
+    allKeys.forEach(key => {
+      const av = activeParams[key];
+      const rv = recConfig[key];
+      if (av !== undefined && rv !== undefined && String(av) !== String(rv)) {
+        paramDiffs.push({ key, active: av, recommended: rv });
+      } else if (av !== undefined && rv !== undefined) {
+        matchingKeys.push(key);
+      }
+    });
+  }
+
+  const paramsMatch = recommended && paramDiffs.length === 0;
+
+  return (
+    <Card className="border-amber-500/30 bg-gradient-to-r from-amber-500/5 to-transparent" data-testid="card-active-strategy">
+      <CardHeader className="pb-2">
+        <div className="flex items-center justify-between">
+          <CardTitle className="text-sm flex items-center gap-2">
+            <Shield className="w-4 h-4 text-amber-500" />
+            Active Strategy
+          </CardTitle>
+          <div className="flex items-center gap-2">
+            {paramsMatch ? (
+              <Badge variant="outline" className="text-xs border-emerald-500/50 text-emerald-400" data-testid="badge-strategy-match">
+                <CheckCircle2 className="w-3 h-3 mr-1" /> Matches Recommended
+              </Badge>
+            ) : recommended ? (
+              <Badge variant="outline" className="text-xs border-amber-500/50 text-amber-400" data-testid="badge-strategy-mismatch">
+                <AlertTriangle className="w-3 h-3 mr-1" /> {paramDiffs.length} param{paramDiffs.length !== 1 ? "s" : ""} differ
+              </Badge>
+            ) : null}
+            <Badge variant="outline" className="text-xs" data-testid="badge-strategy-mode">REGIME</Badge>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {recommended && (
+          <div>
+            <p className="text-base font-semibold" data-testid="text-strategy-name">{recommended.name}</p>
+            <div className="flex gap-3 mt-1 text-xs text-muted-foreground">
+              <span data-testid="text-rec-return">Return: <span className="text-emerald-400 font-medium">{recommended.stats.returnPct}%</span></span>
+              <span data-testid="text-rec-dd">DD: <span className="text-amber-400 font-medium">{recommended.stats.maxDrawdownPct}%</span></span>
+              <span data-testid="text-rec-wr">Win Rate: {recommended.stats.winRate}%</span>
+              <span data-testid="text-rec-trades">Trades: {recommended.stats.totalTrades}</span>
+              <span data-testid="text-rec-pf">PF: {recommended.stats.profitFactor}</span>
+            </div>
+          </div>
+        )}
+
+        {!recommended && (
+          <p className="text-sm text-muted-foreground" data-testid="text-no-recommended">
+            No recommended strategy found. Run backtests to generate one.
+          </p>
+        )}
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+          {Object.entries(activeParams).slice(0, 16).map(([key, value]) => {
+            const diff = paramDiffs.find(d => d.key === key);
+            return (
+              <div key={key} className={`rounded-md p-1.5 text-xs ${diff ? "bg-amber-500/10 border border-amber-500/30" : "bg-muted/30"}`} data-testid={`param-${key}`}>
+                <div className="text-[10px] text-muted-foreground truncate">{paramLabel(key)}</div>
+                <div className="font-semibold">{formatParamValue(value)}</div>
+                {diff && (
+                  <div className="text-[10px] text-amber-400 mt-0.5">rec: {formatParamValue(diff.recommended)}</div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {paramDiffs.length > 0 && (
+          <div className="text-xs text-amber-400/80 flex items-center gap-1" data-testid="text-param-warning">
+            <AlertTriangle className="w-3 h-3" />
+            Live trader params differ from recommended strategy. Update LOCKED_PARAMS to match.
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function StrategyMindPage() {
   const { data: analysis, isLoading, error } = useQuery<StrategyAnalysis>({
     queryKey: ["/api/live-trading/analysis"],
@@ -277,38 +405,7 @@ export default function StrategyMindPage() {
         </div>
       </div>
 
-      <Card className="border-amber-500/30 bg-gradient-to-r from-amber-500/5 to-transparent" data-testid="card-active-strategy">
-        <CardHeader className="pb-2">
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-sm flex items-center gap-2">
-              <Shield className="w-4 h-4 text-amber-500" />
-              Active Strategy
-            </CardTitle>
-            <div className="flex items-center gap-2">
-              <Badge variant="outline" className="text-xs border-amber-500/50 text-amber-400" data-testid="badge-strategy-version">
-                {analysis.strategy.version}
-              </Badge>
-              <Badge variant="outline" className="text-xs" data-testid="badge-strategy-mode">
-                {analysis.strategy.mode.toUpperCase()}
-              </Badge>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div>
-            <p className="text-base font-semibold" data-testid="text-strategy-name">{analysis.strategy.name}</p>
-            <p className="text-xs text-muted-foreground mt-1" data-testid="text-strategy-description">{analysis.strategy.description}</p>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
-            {analysis.strategy.keyRules.map((rule, i) => (
-              <div key={i} className="flex items-start gap-1.5 text-xs text-muted-foreground" data-testid={`text-strategy-rule-${i}`}>
-                <Zap className="w-3 h-3 mt-0.5 text-amber-500 shrink-0" />
-                <span>{rule}</span>
-              </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+      <ActiveStrategyCard analysis={analysis} />
 
       <Card className="border-primary/20 bg-gradient-to-r from-primary/5 to-transparent" data-testid="card-plan-of-action">
         <CardHeader className="pb-2">

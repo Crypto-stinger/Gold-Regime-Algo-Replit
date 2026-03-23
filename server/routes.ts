@@ -1023,6 +1023,29 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  app.get("/api/strategies/recommended", async (_req, res) => {
+    try {
+      const backtests = await storage.listBacktestResults();
+      if (!backtests.length) return res.status(404).json({ error: "No backtests found" });
+      const qualifying = backtests.filter((b: any) => {
+        const s = b.stats;
+        return s && s.returnPct >= 100 && s.maxDrawdownPct <= 25 && s.totalTrades >= 10;
+      });
+      if (!qualifying.length) return res.status(404).json({ error: "No qualifying strategies" });
+      const sorted = [...qualifying].sort((a: any, b: any) => a.stats.maxDrawdownPct - b.stats.maxDrawdownPct);
+      const best = sorted[0] as any;
+      res.json({
+        id: best.id,
+        name: `GoldRegime ${best.stats.returnPct}% ret / ${best.stats.maxDrawdownPct}% DD`,
+        config: best.config,
+        stats: best.stats,
+        createdAt: best.createdAt,
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   app.get("/api/strategies/export/recommended.algo", async (_req, res) => {
     try {
       const backtests = await storage.listBacktestResults();
