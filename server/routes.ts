@@ -974,7 +974,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         sessionMode: "London+NewYork", newsAfterMin: 30, retestBuffer: 12, newsBeforeMin: 30,
         maxDrawdownPct: 25, rangeWidthBars: 8, gapCooldownBars: 2, gapThresholdAtr: 0.5,
         maxDailyLossPct: 2, maxTradesPerDay: 5, midpointBandPct: 0.1, riskPerTradePct: 1,
-        startingBalance: 1500, gapFilterEnabled: true, atrStopMultiplier: 2,
+        startingBalance: 3000, gapFilterEnabled: true, atrStopMultiplier: 2,
         sessionORBEnabled: true, atrRiskScaleFactor: 0.65, expansionThreshold: 1.05,
         atrRiskScaleEnabled: true, reduceSizeAfterLoss: true, trailingStopEnabled: false,
         compressionThreshold: 0.022, maxConsecutiveLosses: 2, postLossCooldownBars: 2,

@@ -117,7 +117,7 @@ export default function BacktestPage() {
     resolver: zodResolver(backtestConfigSchema),
     defaultValues: {
       strategyMode: "regime",
-      startingBalance: 1500,
+      startingBalance: 3000,
       lotSize: 1,
       atrPeriod: 14,
       atrStopMultiplier: 2.0,
