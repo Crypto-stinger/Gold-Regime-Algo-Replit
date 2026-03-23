@@ -660,6 +660,8 @@ export class CTraderAPI extends EventEmitter {
         this.pendingCallbacks.delete(msgId);
         if (resPayloadType === ProtoOAPayloadType.OA_ERROR_RES || resPayloadType === ProtoOAPayloadType.ERROR_RES) {
           reject(new Error(`cTrader error: ${decoded?.errorCode} - ${decoded?.description}`));
+        } else if (resPayloadType === ProtoOAPayloadType.ORDER_ERROR_EVENT) {
+          reject(new Error(`Order rejected: ${decoded?.errorCode} - ${decoded?.description}`));
         } else {
           resolve(decoded);
         }
@@ -752,7 +754,7 @@ export class CTraderAPI extends EventEmitter {
 
   private handleExecutionEvent(payload: any) {
     if (!payload) return;
-    console.log("[cTrader] Execution event type:", payload.executionType);
+    console.log("[cTrader] Execution event type:", payload.executionType, payload.errorCode ? `error: ${payload.errorCode}` : "");
 
     if (payload.position) {
       const pos = payload.position;
@@ -928,9 +930,44 @@ export class CTraderAPI extends EventEmitter {
     if (signal.takeProfit > 0) fields.takeProfit = signal.takeProfit;
 
     console.log(`[cTrader] Placing ${signal.side} order: vol=${signal.volume} SL=${signal.stopLoss} TP=${signal.takeProfit}`);
-    const res = await this.sendAndWait(ProtoOAPayloadType.NEW_ORDER_REQ, fields, 15000);
-    console.log("[cTrader] Order result received");
-    return res;
+
+    return new Promise((resolve, reject) => {
+      let settled = false;
+
+      const onOrderError = (payload: any) => {
+        if (settled) return;
+        settled = true;
+        this.removeListener("orderError", onOrderError);
+        clearTimeout(fallbackTimer);
+        const msg = `Order rejected: ${payload?.errorCode} - ${payload?.description}`;
+        console.error("[cTrader]", msg);
+        reject(new Error(msg));
+      };
+
+      this.on("orderError", onOrderError);
+
+      const fallbackTimer = setTimeout(() => {
+        this.removeListener("orderError", onOrderError);
+      }, 16000);
+
+      this.sendAndWait(ProtoOAPayloadType.NEW_ORDER_REQ, fields, 15000)
+        .then((res) => {
+          if (settled) return;
+          settled = true;
+          this.removeListener("orderError", onOrderError);
+          clearTimeout(fallbackTimer);
+          console.log("[cTrader] Order result received:", JSON.stringify(res).substring(0, 500));
+          resolve(res);
+        })
+        .catch((err) => {
+          if (settled) return;
+          settled = true;
+          this.removeListener("orderError", onOrderError);
+          clearTimeout(fallbackTimer);
+          console.error("[cTrader] Order REJECTED:", err.message || JSON.stringify(err));
+          reject(err);
+        });
+    });
   }
 
   async closePosition(positionId: number, volume: number): Promise<any> {

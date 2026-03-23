@@ -25,7 +25,7 @@ const LOCKED_PARAMS = {
   maxTradesPerDay: 5,
   trailingStopEnabled: false,
   trailingStopTriggerR: 1,
-  startingBalance: 1500,
+  startingBalance: 3000,
   retestBuffer: 12,
   reduceSizeAfterLoss: true,
   reducedRiskPerTradePct: 0.5,
@@ -697,7 +697,9 @@ export class LiveTrader extends EventEmitter {
       riskPct = LOCKED_PARAMS.reducedRiskPerTradePct;
     }
     const riskAmount = balance * riskPct / 100;
-    const volume = Math.max(1, Math.round(riskAmount / slDistance * 100));
+    const ouncesToTrade = riskAmount / slDistance;
+    const volume = Math.max(100, Math.round(ouncesToTrade * 100));
+    this.log("info", `Risk: $${riskAmount.toFixed(2)} | SL dist: $${slDistance.toFixed(2)} | Oz: ${ouncesToTrade.toFixed(3)} | Vol: ${volume}`);
 
     let side: "buy" | "sell" | null = null;
 
