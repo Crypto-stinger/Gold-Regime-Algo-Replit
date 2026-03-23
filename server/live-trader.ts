@@ -140,13 +140,18 @@ export class LiveTrader extends EventEmitter {
   private tradesToday = 0;
   private consecutiveLosses = 0;
   private lastTradeDay = "";
-  private peak = LOCKED_PARAMS.startingBalance;
+  private accountBalance = 0;
+  private peak = 0;
   private logs: TradeLog[] = [];
   private barCheckInterval: NodeJS.Timeout | null = null;
 
   constructor(api: CTraderAPI) {
     super();
     this.api = api;
+    const ctBalance = api.getStatus().balance;
+    this.accountBalance = ctBalance && ctBalance > 0 ? ctBalance : LOCKED_PARAMS.startingBalance;
+    this.peak = this.accountBalance;
+    this.log("info", `Account balance from cTrader: $${this.accountBalance.toFixed(2)}`);
   }
 
   get isRunning() { return this.running; }
@@ -171,7 +176,7 @@ export class LiveTrader extends EventEmitter {
   getAnalysis(): StrategyAnalysis {
     const now = new Date();
     const utcHour = now.getUTCHours();
-    const balance = LOCKED_PARAMS.startingBalance + this.totalPnl;
+    const balance = this.accountBalance + this.totalPnl;
     const drawdown = this.peak > 0 ? (this.peak - balance) / this.peak * 100 : 0;
     const dailyLossPct = balance > 0 ? Math.abs(this.dailyPnl) / balance * 100 : 0;
 
@@ -349,7 +354,7 @@ export class LiveTrader extends EventEmitter {
     });
 
     return {
-      activeParams: { ...LOCKED_PARAMS },
+      activeParams: { ...LOCKED_PARAMS, startingBalance: this.accountBalance },
       timestamp: now.toISOString(),
       running: this.running,
       regime: this.regime,
@@ -624,7 +629,7 @@ export class LiveTrader extends EventEmitter {
       return;
     }
 
-    const balance = LOCKED_PARAMS.startingBalance + this.totalPnl;
+    const balance = this.accountBalance + this.totalPnl;
     const drawdown = (this.peak - balance) / this.peak * 100;
     if (drawdown >= LOCKED_PARAMS.maxDrawdownPct) {
       this.log("warning", `No trade: max drawdown breached (${drawdown.toFixed(1)}%/${LOCKED_PARAMS.maxDrawdownPct}%)`);
@@ -691,15 +696,17 @@ export class LiveTrader extends EventEmitter {
     const upperWick = lastBar.high - Math.max(lastBar.close, lastBar.open);
     const lowerWick = Math.min(lastBar.close, lastBar.open) - lastBar.low;
 
-    const balance = LOCKED_PARAMS.startingBalance + this.totalPnl;
+    const balance = this.accountBalance + this.totalPnl;
     let riskPct = LOCKED_PARAMS.riskPerTradePct;
     if (LOCKED_PARAMS.reduceSizeAfterLoss && this.consecutiveLosses > 0) {
       riskPct = LOCKED_PARAMS.reducedRiskPerTradePct;
     }
     const riskAmount = balance * riskPct / 100;
     const ouncesToTrade = riskAmount / slDistance;
-    const volume = Math.max(100, Math.round(ouncesToTrade * 100));
-    this.log("info", `Risk: $${riskAmount.toFixed(2)} | SL dist: $${slDistance.toFixed(2)} | Oz: ${ouncesToTrade.toFixed(3)} | Vol: ${volume}`);
+    const rawVolume = Math.floor(ouncesToTrade * 100);
+    const volume = Math.max(100, Math.floor(rawVolume / 100) * 100 || 100);
+    const lots = (volume / 10000).toFixed(2);
+    this.log("info", `Risk: $${riskAmount.toFixed(2)} | SL dist: $${slDistance.toFixed(2)} | Oz: ${ouncesToTrade.toFixed(3)} | Vol: ${volume} (${lots} lots)`);
 
     let side: "buy" | "sell" | null = null;
 
@@ -758,7 +765,7 @@ export class LiveTrader extends EventEmitter {
         this.log("warning", `Order sent but no open position found after reconcile — order may have been rejected`);
       }
 
-      const balance = LOCKED_PARAMS.startingBalance + this.totalPnl;
+      const balance = this.accountBalance + this.totalPnl;
       if (balance > this.peak) this.peak = balance;
 
     } catch (err: any) {
