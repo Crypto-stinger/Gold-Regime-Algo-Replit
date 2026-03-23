@@ -19,7 +19,16 @@ interface ConditionCheck {
   detail: string;
 }
 
+interface StrategyIdentity {
+  name: string;
+  mode: string;
+  description: string;
+  version: string;
+  keyRules: string[];
+}
+
 interface StrategyAnalysis {
+  strategy: StrategyIdentity;
   timestamp: string;
   running: boolean;
   regime: string;
@@ -267,6 +276,39 @@ export default function StrategyMindPage() {
           </Badge>
         </div>
       </div>
+
+      <Card className="border-amber-500/30 bg-gradient-to-r from-amber-500/5 to-transparent" data-testid="card-active-strategy">
+        <CardHeader className="pb-2">
+          <div className="flex items-center justify-between">
+            <CardTitle className="text-sm flex items-center gap-2">
+              <Shield className="w-4 h-4 text-amber-500" />
+              Active Strategy
+            </CardTitle>
+            <div className="flex items-center gap-2">
+              <Badge variant="outline" className="text-xs border-amber-500/50 text-amber-400" data-testid="badge-strategy-version">
+                {analysis.strategy.version}
+              </Badge>
+              <Badge variant="outline" className="text-xs" data-testid="badge-strategy-mode">
+                {analysis.strategy.mode.toUpperCase()}
+              </Badge>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div>
+            <p className="text-base font-semibold" data-testid="text-strategy-name">{analysis.strategy.name}</p>
+            <p className="text-xs text-muted-foreground mt-1" data-testid="text-strategy-description">{analysis.strategy.description}</p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
+            {analysis.strategy.keyRules.map((rule, i) => (
+              <div key={i} className="flex items-start gap-1.5 text-xs text-muted-foreground" data-testid={`text-strategy-rule-${i}`}>
+                <Zap className="w-3 h-3 mt-0.5 text-amber-500 shrink-0" />
+                <span>{rule}</span>
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
 
       <Card className="border-primary/20 bg-gradient-to-r from-primary/5 to-transparent" data-testid="card-plan-of-action">
         <CardHeader className="pb-2">

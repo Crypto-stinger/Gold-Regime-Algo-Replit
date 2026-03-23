@@ -36,7 +36,16 @@ export interface ConditionCheck {
   detail: string;
 }
 
+export interface StrategyIdentity {
+  name: string;
+  mode: string;
+  description: string;
+  version: string;
+  keyRules: string[];
+}
+
 export interface StrategyAnalysis {
+  strategy: StrategyIdentity;
   timestamp: string;
   running: boolean;
   regime: RegimeState;
@@ -307,6 +316,21 @@ export class LiveTrader extends EventEmitter {
     }));
 
     return {
+      strategy: {
+        name: "XAUUSD Regime Adaptive",
+        mode: "regime",
+        description: "H4 ATR + Bollinger Band regime classification with H1 price action entries. Range mode trades support/resistance rejections with wick confirmation. Trend mode trades breakouts above/below the H4 range.",
+        version: "1.0-LOCKED",
+        keyRules: [
+          `Regime: ATR expansion > ${LOCKED_PARAMS.expansionThreshold}x avg → Trend | BB width < ${LOCKED_PARAMS.compressionThreshold} → Compressed Range`,
+          `Risk: ${LOCKED_PARAMS.riskPerTradePct}% per trade, ${LOCKED_PARAMS.leverage}x leverage`,
+          `Stops: ${LOCKED_PARAMS.atrStopMultiplier}x ATR SL, ${LOCKED_PARAMS.rewardRatio}:1 RR target`,
+          `Session: ${LOCKED_PARAMS.sessionMode}, entry window ${LOCKED_PARAMS.entryWindowBars} bars after London open`,
+          `Range Entry: Wick rejection ratio > ${(LOCKED_PARAMS.wickRatio * 100).toFixed(0)}% at S/R within $${LOCKED_PARAMS.retestBuffer} buffer`,
+          `Guards: Max ${LOCKED_PARAMS.maxTradesPerDay} trades/day, ${LOCKED_PARAMS.maxConsecutiveLosses} consecutive losses, ${LOCKED_PARAMS.maxDrawdownPct}% max drawdown, ${LOCKED_PARAMS.maxDailyLossPct}% daily loss limit`,
+          `Trailing stop activates at ${LOCKED_PARAMS.trailingStopTriggerR}R profit${LOCKED_PARAMS.reduceSizeAfterLoss ? `, size reduced to ${LOCKED_PARAMS.reducedRiskPerTradePct}% after a loss` : ""}`,
+        ],
+      },
       timestamp: now.toISOString(),
       running: this.running,
       regime: this.regime,
