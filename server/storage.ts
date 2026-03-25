@@ -91,6 +91,20 @@ const priceTableReady = (async () => {
       learnings TEXT
     )
   `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS backtest_results (
+      id VARCHAR(64) PRIMARY KEY,
+      config JSONB NOT NULL,
+      trades JSONB NOT NULL DEFAULT '[]',
+      stats JSONB NOT NULL,
+      equity_curve JSONB NOT NULL DEFAULT '[]',
+      regime_counts JSONB,
+      monthly_returns JSONB,
+      diagnostics JSONB,
+      data_source TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
 })().catch((err) => console.error("Failed to create tables:", err));
 
 export class DatabaseStorage implements IStorage {
