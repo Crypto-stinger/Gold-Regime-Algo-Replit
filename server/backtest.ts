@@ -68,14 +68,10 @@ export function runBacktest(
     throw new Error("No market data available. Fetch live data or upload CSV files before running a backtest.");
   }
 
-  if (config.startDate) {
-    const startMs = new Date(config.startDate).getTime();
-    h1 = h1.filter(c => new Date(c.timestamp).getTime() >= startMs);
-    h4 = h4.filter(c => new Date(c.timestamp).getTime() >= startMs);
-    daily = daily.filter(c => new Date(c.timestamp).getTime() >= startMs);
-    m15 = m15.filter(c => new Date(c.timestamp).getTime() >= startMs);
-    m1 = m1.filter(c => new Date(c.timestamp).getTime() >= startMs);
-  }
+  const fullH1 = h1;
+  const fullH4 = h4;
+  const fullDaily = daily;
+
   if (config.endDate) {
     const endMs = new Date(config.endDate + "T23:59:59Z").getTime();
     h1 = h1.filter(c => new Date(c.timestamp).getTime() <= endMs);
@@ -85,9 +81,15 @@ export function runBacktest(
     m1 = m1.filter(c => new Date(c.timestamp).getTime() <= endMs);
   }
 
+  if (config.startDate) {
+    const startMs = new Date(config.startDate).getTime();
+    m15 = m15.filter(c => new Date(c.timestamp).getTime() >= startMs);
+    m1 = m1.filter(c => new Date(c.timestamp).getTime() >= startMs);
+  }
+
   const execTF = config.executionTimeframe ?? "1h";
 
-  const h1Enriched = addFeatures(h1, h4, daily, config.atrPeriod, 50);
+  const h1Enriched = addFeatures(h1, fullH4, fullDaily, config.atrPeriod, 50);
 
   let data: import("../shared/schema").EnrichedCandle[];
   if (execTF === "15min" && m15.length > 0) {
@@ -157,13 +159,24 @@ export function runBacktest(
   let gapCooldownRemaining = 0;
   let currentORB: SessionORB | null = null;
 
-  const h4Times = h4.map(c => new Date(c.timestamp).getTime());
-  const h4TRs: number[] = h4.map((c, j) =>
+  const h4Times = fullH4.map(c => new Date(c.timestamp).getTime());
+  const h4TRs: number[] = fullH4.map((c, j) =>
     j === 0 ? c.high - c.low
-    : Math.max(c.high - c.low, Math.abs(c.high - h4[j-1].close), Math.abs(c.low - h4[j-1].close))
+    : Math.max(c.high - c.low, Math.abs(c.high - fullH4[j-1].close), Math.abs(c.low - fullH4[j-1].close))
   );
 
-  const startIdx = Math.max(100, config.rangeWidthBars);
+  let startIdx = Math.max(100, config.rangeWidthBars);
+
+  if (config.startDate) {
+    const startMs = new Date(config.startDate).getTime();
+    for (let j = startIdx; j < data.length; j++) {
+      if (new Date(data[j].timestamp).getTime() >= startMs) {
+        startIdx = j;
+        break;
+      }
+    }
+  }
+
   let h4Ptr = 0;
 
   for (let i = startIdx; i < data.length; i++) {
@@ -330,8 +343,8 @@ export function runBacktest(
 
     let rangeHigh = -Infinity, rangeLow = Infinity;
     for (let j = rangeStart; j < rangeEnd; j++) {
-      if (h4[j].high > rangeHigh) rangeHigh = h4[j].high;
-      if (h4[j].low < rangeLow) rangeLow = h4[j].low;
+      if (fullH4[j].high > rangeHigh) rangeHigh = fullH4[j].high;
+      if (fullH4[j].low < rangeLow) rangeLow = fullH4[j].low;
     }
     const rangeMid = (rangeHigh + rangeLow) / 2;
 

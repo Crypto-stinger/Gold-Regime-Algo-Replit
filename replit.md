@@ -30,7 +30,7 @@ The application is built with a clear separation between frontend and backend, e
 **Backend**:
 - **Technology Stack**: Express.js, TypeScript, and PostgreSQL for persistent data storage.
 - **Core Logic**:
-    - `backtest.ts`: Houses the main regime backtest engine.
+    - `backtest.ts`: Houses the main regime backtest engine. Uses full (unfiltered) H4 and Daily data for ATR/BB/EMA warmup calculations, while only filtering execution-timeframe data (H1/M15/M1) by the backtest date range. The startIdx is advanced to the first bar within startDate so trades are only counted within the selected range.
     - `rsi-backtest.ts`: Implements the RSI cTrader bot backtest logic.
     - `regime-engine.ts`: Contains core financial calculations (ATR, EMA, BB Width, RSI) and the 3-state regime classifier.
     - `filters.ts`: Manages session filters, event blackouts, and trade entry validators.
