@@ -1497,5 +1497,126 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  // ─── Admin Data Sync Endpoints ──────────────────────────────────
+  app.get("/api/admin/export", async (req, res) => {
+    try {
+      const backtests = await storage.listBacktestResults();
+      const strategies = await storage.listStrategies();
+      const journal = await storage.listJournalEntries(100000);
+
+      const bundle: any = {
+        exportedAt: new Date().toISOString(),
+        backtests,
+        strategies,
+        journal,
+      };
+
+      if (req.query.includeCandles === "true") {
+        const timeframes = ["1min", "15min", "1h", "4h", "1day"];
+        const candleData: Record<string, any> = {};
+        for (const tf of timeframes) {
+          const count = await storage.getCandleCount(tf);
+          const range = await storage.getCandleDateRange(tf);
+          candleData[tf] = { count, range };
+        }
+        bundle.candleSummary = candleData;
+      }
+
+      res.setHeader("Content-Type", "application/json");
+      res.setHeader("Content-Disposition", `attachment; filename="gold-regime-lab-export-${new Date().toISOString().slice(0, 10)}.json"`);
+      res.json(bundle);
+    } catch (err: any) {
+      console.error("Admin export error:", err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/admin/counts", async (req, res) => {
+    try {
+      const backtests = await storage.listBacktestResults();
+      const strategies = await storage.listStrategies();
+      const journal = await storage.listJournalEntries(100000);
+
+      const timeframes = ["1min", "15min", "1h", "4h", "1day"];
+      const candles: Record<string, number> = {};
+      for (const tf of timeframes) {
+        candles[tf] = await storage.getCandleCount(tf);
+      }
+
+      res.json({
+        backtests: backtests.length,
+        strategies: strategies.length,
+        journal: journal.length,
+        candles,
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post("/api/admin/import", async (req, res) => {
+    try {
+      const { backtests, strategies, journal } = req.body;
+
+      if (!backtests && !strategies && !journal) {
+        return res.status(400).json({ error: "No data to import. Expected backtests, strategies, or journal arrays." });
+      }
+
+      if (backtests && !Array.isArray(backtests)) return res.status(400).json({ error: "backtests must be an array" });
+      if (strategies && !Array.isArray(strategies)) return res.status(400).json({ error: "strategies must be an array" });
+      if (journal && !Array.isArray(journal)) return res.status(400).json({ error: "journal must be an array" });
+
+      const summary = { backtests: 0, strategies: 0, journal: 0, skipped: { backtests: 0, journal: 0 }, errors: [] as string[] };
+
+      if (Array.isArray(strategies)) {
+        for (const s of strategies) {
+          try {
+            if (!s.id || !s.name || !s.config || !s.stats) throw new Error("Missing required strategy fields");
+            await storage.saveStrategy(s);
+            summary.strategies++;
+          } catch (e: any) {
+            summary.errors.push(`Strategy ${s.id || "unknown"}: ${e.message}`);
+          }
+        }
+      }
+
+      if (Array.isArray(backtests)) {
+        for (const b of backtests) {
+          try {
+            if (!b.id || !b.config || !b.stats || !b.trades) throw new Error("Missing required backtest fields");
+            const inserted = await storage.insertBacktestIfNotExists(b);
+            if (inserted) summary.backtests++;
+            else summary.skipped.backtests++;
+          } catch (e: any) {
+            summary.errors.push(`Backtest ${b.id || "unknown"}: ${e.message}`);
+          }
+        }
+      }
+
+      if (Array.isArray(journal)) {
+        for (const j of journal) {
+          try {
+            if (!j.id || !j.source) throw new Error("Missing required journal fields");
+            const inserted = await storage.insertJournalIfNotExists(j);
+            if (inserted) summary.journal++;
+            else summary.skipped.journal++;
+          } catch (e: any) {
+            summary.errors.push(`Journal ${j.id || "unknown"}: ${e.message}`);
+          }
+        }
+      }
+
+      res.json({
+        success: summary.errors.length === 0,
+        imported: { backtests: summary.backtests, strategies: summary.strategies, journal: summary.journal },
+        skipped: summary.skipped,
+        errors: summary.errors.length > 0 ? summary.errors : undefined,
+      });
+    } catch (err: any) {
+      console.error("Admin import error:", err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   return httpServer;
 }

@@ -21,6 +21,7 @@ export type JournalEntry = {
 
 export interface IStorage {
   saveBacktestResult(result: BacktestResult): Promise<BacktestResult>;
+  insertBacktestIfNotExists(result: BacktestResult): Promise<boolean>;
   getBacktestResult(id: string): Promise<BacktestResult | undefined>;
   listBacktestResults(): Promise<BacktestResult[]>;
   deleteBacktestResult(id: string): Promise<void>;
@@ -34,6 +35,7 @@ export interface IStorage {
   listStrategies(): Promise<SavedStrategy[]>;
   deleteStrategy(id: string): Promise<void>;
   saveJournalEntry(entry: JournalEntry): Promise<JournalEntry>;
+  insertJournalIfNotExists(entry: JournalEntry): Promise<boolean>;
   updateJournalEntry(id: string, updates: Partial<JournalEntry>): Promise<void>;
   listJournalEntries(limit?: number): Promise<JournalEntry[]>;
   getLatestPendingJournal(): Promise<JournalEntry | undefined>;
@@ -182,6 +184,27 @@ export class DatabaseStorage implements IStorage {
       ]
     );
     return result;
+  }
+
+  async insertBacktestIfNotExists(result: BacktestResult): Promise<boolean> {
+    const res = await pool.query(
+      `INSERT INTO backtest_results (id, config, trades, stats, equity_curve, regime_counts, monthly_returns, diagnostics, data_source, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       ON CONFLICT (id) DO NOTHING`,
+      [
+        result.id,
+        JSON.stringify(result.config),
+        JSON.stringify(result.trades),
+        JSON.stringify(result.stats),
+        JSON.stringify(result.equityCurve),
+        JSON.stringify(result.regimeCounts),
+        JSON.stringify(result.monthlyReturns),
+        JSON.stringify(result.diagnostics),
+        result.dataSource,
+        result.createdAt,
+      ]
+    );
+    return (res.rowCount ?? 0) > 0;
   }
 
   async getBacktestResult(id: string): Promise<BacktestResult | undefined> {
@@ -333,6 +356,28 @@ export class DatabaseStorage implements IStorage {
       ]
     );
     return entry;
+  }
+
+  async insertJournalIfNotExists(entry: JournalEntry): Promise<boolean> {
+    await priceTableReady;
+    const res = await pool.query(
+      `INSERT INTO optimization_journal (id, created_at, source, suggestions, before_backtest_id, before_stats, after_backtest_id, after_stats, outcome, learnings)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       ON CONFLICT (id) DO NOTHING`,
+      [
+        entry.id,
+        entry.createdAt,
+        entry.source,
+        JSON.stringify(entry.suggestions),
+        entry.beforeBacktestId || null,
+        entry.beforeStats ? JSON.stringify(entry.beforeStats) : null,
+        entry.afterBacktestId || null,
+        entry.afterStats ? JSON.stringify(entry.afterStats) : null,
+        entry.outcome || 'pending',
+        entry.learnings || null,
+      ]
+    );
+    return (res.rowCount ?? 0) > 0;
   }
 
   async updateJournalEntry(id: string, updates: Partial<JournalEntry>): Promise<void> {
