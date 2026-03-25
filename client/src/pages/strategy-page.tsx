@@ -355,14 +355,14 @@ export default function StrategyPage() {
                   <ArrowUpRight className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
                   <div>
                     <div className="font-medium text-xs">Buy at Support</div>
-                    <div className="text-xs text-muted-foreground">Price near H4 range low + bullish rejection candle (wick ratio &ge; {c?.wickRatio || 0.6}) + daily bias not bearish</div>
+                    <div className="text-xs text-muted-foreground">Price near H4 range low + bullish rejection candle (wick ratio &ge; {c?.wickRatio || 0.5}) + daily bias not bearish</div>
                   </div>
                 </div>
                 <div className="flex items-start gap-2">
                   <ArrowDownRight className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
                   <div>
                     <div className="font-medium text-xs">Sell at Resistance</div>
-                    <div className="text-xs text-muted-foreground">Price near H4 range high + bearish rejection candle (wick ratio &ge; {c?.wickRatio || 0.6}) + daily bias not bullish</div>
+                    <div className="text-xs text-muted-foreground">Price near H4 range high + bearish rejection candle (wick ratio &ge; {c?.wickRatio || 0.5}) + daily bias not bullish</div>
                   </div>
                 </div>
               </div>
@@ -431,7 +431,7 @@ export default function StrategyPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="bg-muted/40 rounded-md p-3 space-y-1">
                 <div className="font-medium text-xs">Stop Loss (ATR-based)</div>
-                <div className="font-mono text-base text-primary">SL = {c?.atrStopMultiplier || 2} x H1 ATR(14)</div>
+                <div className="font-mono text-base text-primary">SL = {c?.atrStopMultiplier || 2.75} x H1 ATR(14)</div>
                 <div className="text-xs text-muted-foreground">Dynamic, scales with volatility.</div>
               </div>
               <div className="bg-muted/40 rounded-md p-3 space-y-1">
@@ -487,7 +487,7 @@ export default function StrategyPage() {
             <ul className="space-y-2 text-sm">
               {[
                 "Max 1 open position. Wait for full close before re-entering.",
-                `Max ${c?.maxTradesPerDay || 5} trades per day (configurable).`,
+                `Max ${c?.maxTradesPerDay || 8} trades per day (configurable).`,
                 `Session filter: ${c?.sessionMode || "London+NewYork"} hours only.`,
                 `Event blackout: No entries within ${c?.newsBeforeMin || 30}/${c?.newsAfterMin || 30} min before/after news.`,
                 `No midpoint trades. Dead zone = ${c ? (c.midpointBandPct * 100).toFixed(0) : 10}% band around range center.`,
