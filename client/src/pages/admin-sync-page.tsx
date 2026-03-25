@@ -4,7 +4,7 @@ import { queryClient, apiRequest } from "@/lib/queryClient";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
-import { Download, Upload, Database, RefreshCw, CheckCircle2, AlertCircle } from "lucide-react";
+import { Download, Upload, Database, RefreshCw, CheckCircle2, AlertCircle, Trash2 } from "lucide-react";
 
 type DataCounts = {
   backtests: number;
@@ -82,6 +82,22 @@ export default function AdminSyncPage() {
     }
   };
 
+  const clearBacktestsMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("DELETE", "/api/admin/backtests");
+      return await res.json() as { success: boolean; deleted: number };
+    },
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/counts"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/backtests"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/backtests/leaderboard"] });
+      toast({ title: "Backtests cleared", description: `Deleted ${result.deleted} backtest records.` });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Clear failed", description: err.message, variant: "destructive" });
+    },
+  });
+
   const counts = countsQuery.data;
   const totalCandles = counts ? Object.values(counts.candles).reduce((a, b) => a + b, 0) : 0;
 
@@ -140,6 +156,33 @@ export default function AdminSyncPage() {
               Refresh
             </Button>
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Trash2 className="w-5 h-5 text-destructive" />
+            Clear Old Backtests
+          </CardTitle>
+          <CardDescription>
+            Delete all backtest results from this database. Use this to clear old runs with outdated parameters, then run a fresh backtest.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button
+            variant="destructive"
+            onClick={() => {
+              if (window.confirm(`Are you sure you want to delete all ${counts?.backtests ?? 0} backtests? This cannot be undone.`)) {
+                clearBacktestsMutation.mutate();
+              }
+            }}
+            disabled={clearBacktestsMutation.isPending || !counts?.backtests}
+            data-testid="button-clear-backtests"
+          >
+            <Trash2 className="w-4 h-4 mr-2" />
+            {clearBacktestsMutation.isPending ? "Clearing..." : `Clear All Backtests (${counts?.backtests ?? 0})`}
+          </Button>
         </CardContent>
       </Card>
 

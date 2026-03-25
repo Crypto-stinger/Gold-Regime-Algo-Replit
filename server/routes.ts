@@ -1618,5 +1618,17 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  app.delete("/api/admin/backtests", async (_req, res) => {
+    try {
+      const pool = (await import("pg")).default;
+      const p = new pool.Pool({ connectionString: process.env.DATABASE_URL });
+      const result = await p.query("DELETE FROM backtest_results");
+      await p.end();
+      res.json({ success: true, deleted: result.rowCount });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   return httpServer;
 }
