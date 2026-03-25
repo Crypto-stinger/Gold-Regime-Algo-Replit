@@ -165,6 +165,31 @@ export default function BacktestPage() {
   const [aiSettingsApplied, setAiSettingsApplied] = useState(false);
 
   useEffect(() => {
+    fetch("/api/locked-params")
+      .then(r => r.ok ? r.json() : null)
+      .then(params => {
+        if (params) {
+          const mapped: Partial<BacktestConfig> = {};
+          const keys = [
+            'startingBalance', 'lotSize', 'atrPeriod', 'atrStopMultiplier', 'rewardRatio',
+            'compressionThreshold', 'expansionThreshold', 'rangeWidthBars', 'midpointBandPct',
+            'retestBuffer', 'wickRatio', 'sessionMode', 'entryWindowBars', 'maxTradesPerDay',
+            'newsBeforeMin', 'newsAfterMin', 'gapFilterEnabled', 'gapThresholdAtr', 'gapCooldownBars',
+            'sessionORBEnabled', 'trailingStopEnabled', 'trailingStopTriggerR', 'riskPerTradePct',
+            'leverage', 'maxDrawdownPct', 'maxDailyLossPct', 'maxConsecutiveLosses', 'postLossCooldownBars',
+            'reduceSizeAfterLoss', 'reducedRiskPerTradePct', 'atrRiskScaleEnabled', 'atrRiskScaleThreshold',
+            'atrRiskScaleFactor', 'secondTradeRiskFactor',
+          ];
+          for (const k of keys) {
+            if (params[k] !== undefined) (mapped as any)[k] = params[k];
+          }
+          form.reset({ ...form.getValues(), ...mapped });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
     const stored = localStorage.getItem("advisorSuggestedConfig");
     if (stored) {
       try {

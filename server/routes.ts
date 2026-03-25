@@ -13,6 +13,7 @@ import { validateStrategy, getRiskRating } from "./risk-validator";
 import { compileCTraderBot, isCompilerAvailable } from "./ctrader-compiler";
 import { CTraderAPI, type CTraderConfig } from "./ctrader-api";
 import { LiveTrader } from "./live-trader";
+import { getLockedParams, updateLockedParams, invalidateLockedParamsCache } from "./locked-params";
 
 let activeCTraderAPI: CTraderAPI | null = null;
 let activeLiveTrader: LiveTrader | null = null;
@@ -220,6 +221,92 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.get("/api/market/events", async (req, res) => {
     const cached = getCachedData();
     res.json(cached.events);
+  });
+
+  // ─── Locked Params Endpoints ─────────────────────────────────────
+  app.get("/api/locked-params", async (_req, res) => {
+    try {
+      const params = await getLockedParams();
+      res.json(params);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.put("/api/locked-params", async (req, res) => {
+    try {
+      const allowedKeys = new Set([
+        'lotSize', 'atrPeriod', 'atrStopMultiplier', 'rewardRatio', 'compressionThreshold',
+        'expansionThreshold', 'rangeWidthBars', 'midpointBandPct', 'entryWindowBars', 'wickRatio',
+        'sessionMode', 'sessionORBEnabled', 'riskPerTradePct', 'leverage', 'maxDrawdownPct',
+        'maxDailyLossPct', 'maxConsecutiveLosses', 'maxTradesPerDay', 'trailingStopEnabled',
+        'trailingStopTriggerR', 'startingBalance', 'retestBuffer', 'reduceSizeAfterLoss',
+        'reducedRiskPerTradePct', 'gapFilterEnabled', 'gapThresholdAtr', 'gapCooldownBars',
+        'postLossCooldownBars', 'atrRiskScaleEnabled', 'atrRiskScaleFactor', 'atrRiskScaleThreshold',
+        'secondTradeRiskFactor', 'newsBeforeMin', 'newsAfterMin',
+      ]);
+      const filtered: Record<string, any> = {};
+      for (const [k, v] of Object.entries(req.body)) {
+        if (allowedKeys.has(k)) filtered[k] = v;
+      }
+      if (Object.keys(filtered).length === 0) return res.status(400).json({ error: "No valid params provided" });
+      const updated = await updateLockedParams(filtered);
+      if (activeLiveTrader) {
+        await activeLiveTrader.reloadLockedParams();
+      }
+      res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/locked-params/proposals", async (_req, res) => {
+    try {
+      const proposals = await storage.listLockedParamsProposals();
+      res.json(proposals);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/locked-params/proposals/:id", async (req, res) => {
+    try {
+      const proposal = await storage.getLockedParamsProposal(req.params.id);
+      if (!proposal) return res.status(404).json({ error: "Proposal not found" });
+      res.json(proposal);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post("/api/locked-params/proposals/:id/approve", async (req, res) => {
+    try {
+      const proposal = await storage.getLockedParamsProposal(req.params.id);
+      if (!proposal) return res.status(404).json({ error: "Proposal not found" });
+      if (proposal.status !== "pending") return res.status(400).json({ error: `Proposal already ${proposal.status}` });
+
+      const updated = await updateLockedParams(proposal.proposedParams);
+      await storage.updateLockedParamsProposalStatus(req.params.id, "approved");
+      if (activeLiveTrader) {
+        await activeLiveTrader.reloadLockedParams();
+      }
+      res.json({ success: true, params: updated });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post("/api/locked-params/proposals/:id/reject", async (req, res) => {
+    try {
+      const proposal = await storage.getLockedParamsProposal(req.params.id);
+      if (!proposal) return res.status(404).json({ error: "Proposal not found" });
+      if (proposal.status !== "pending") return res.status(400).json({ error: `Proposal already ${proposal.status}` });
+
+      await storage.updateLockedParamsProposalStatus(req.params.id, "rejected");
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
   });
 
   // ─── Backtest Endpoints ───────────────────────────────────────────

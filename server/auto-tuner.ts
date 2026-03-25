@@ -1,8 +1,10 @@
+import crypto from "crypto";
 import { openai } from "./replit_integrations/audio/client";
 import { runBacktest } from "./backtest";
 import { storage } from "./storage";
 import type { BacktestConfig, BacktestResult, Candle } from "../shared/schema";
 import { backtestConfigSchema } from "../shared/schema";
+import type { JournalEntry } from "./storage";
 
 export type AutoTuneIteration = {
   iteration: number;
@@ -77,6 +79,13 @@ Strategy rules:
 - If drawdown exceeds the target max DD, prioritize reducing it
 - Track which direction of parameter changes helped vs hurt
 
+OPTIMIZATION JOURNAL:
+You may receive a persistent optimization journal showing past experiments and their outcomes.
+- NEVER repeat parameter changes that WORSENED results in the journal
+- BUILD on changes that IMPROVED results — push further in the same direction
+- If the journal shows that lowering a parameter helped, try lowering it more
+- Reference specific journal entries when making decisions
+
 Respond with valid JSON:
 {
   "changes": ["description of each change and why"],
@@ -87,13 +96,68 @@ Respond with valid JSON:
 
 Set "stop": true if you believe no further meaningful improvements are possible.`;
 
-function buildIterationPrompt(
+async function buildHistoricalContext(): Promise<string> {
+  const parts: string[] = [];
+
+  try {
+    const allResults = await storage.listBacktestResults();
+    const withTrades = allResults.filter(r => r.stats.totalTrades >= 3);
+    if (withTrades.length > 0) {
+      const byReturn = [...withTrades].sort((a, b) => b.stats.returnPct - a.stats.returnPct);
+      const top5 = byReturn.slice(0, 5);
+      parts.push("## HISTORICAL BEST RUNS (learn from these — build on what worked):");
+      for (const r of top5) {
+        const rdr = r.stats.maxDrawdownPct > 0 ? (r.stats.returnPct / r.stats.maxDrawdownPct).toFixed(2) : "N/A";
+        parts.push(`  ${r.stats.totalTrades}t, ${r.stats.winRate}%WR, ${r.stats.returnPct}%ret, ${r.stats.maxDrawdownPct}%DD, R/DD=${rdr} | RR=${r.config.rewardRatio}, risk=${r.config.riskPerTradePct}%, lev=${r.config.leverage}x, expansion=${r.config.expansionThreshold}, session=${r.config.sessionMode}`);
+      }
+      const worst3 = byReturn.slice(-3).reverse();
+      parts.push("\n## WORST RUNS (avoid these parameter combinations):");
+      for (const r of worst3) {
+        parts.push(`  ${r.stats.totalTrades}t, ${r.stats.returnPct}%ret, ${r.stats.maxDrawdownPct}%DD | RR=${r.config.rewardRatio}, risk=${r.config.riskPerTradePct}%, expansion=${r.config.expansionThreshold}`);
+      }
+    }
+  } catch (e) {
+    console.log("[AutoTuner] Could not load historical results:", e);
+  }
+
+  try {
+    const journal = await storage.listJournalEntries(20);
+    if (journal.length > 0) {
+      parts.push("\n## OPTIMIZATION JOURNAL (persistent memory of past experiments):");
+      parts.push("CRITICAL: NEVER repeat changes that WORSENED results. BUILD on changes that IMPROVED results.");
+      for (const e of journal.reverse()) {
+        const paramStr = e.suggestions.map(s => `${s.parameter}: ${s.fromValue}→${s.toValue}`).join(', ');
+        let line = `  [${e.outcome?.toUpperCase() ?? 'UNKNOWN'}] ${paramStr}`;
+        if (e.beforeStats && e.afterStats) {
+          line += ` | ret: ${e.beforeStats.returnPct}%→${e.afterStats.returnPct}%, DD: ${e.beforeStats.maxDrawdownPct}%→${e.afterStats.maxDrawdownPct}%`;
+        }
+        if (e.learnings) {
+          const truncated = e.learnings.length > 150 ? e.learnings.substring(0, 150) + '...' : e.learnings;
+          line += ` | ${truncated}`;
+        }
+        parts.push(line);
+      }
+    }
+  } catch (e) {
+    console.log("[AutoTuner] Could not load journal:", e);
+  }
+
+  return parts.length > 0 ? parts.join("\n") : "";
+}
+
+async function buildIterationPrompt(
   iterations: AutoTuneIteration[],
   currentConfig: BacktestConfig,
   targetReturnPct: number,
   maxAllowedDD: number
-): string {
+): Promise<string> {
   const parts: string[] = [];
+
+  const historical = await buildHistoricalContext();
+  if (historical) {
+    parts.push(historical);
+    parts.push("");
+  }
 
   parts.push(`Target: ${targetReturnPct}% return with max ${maxAllowedDD}% drawdown.`);
   parts.push(`Current iteration: ${iterations.length + 1}`);
@@ -103,7 +167,7 @@ function buildIterationPrompt(
     parts.push("This is the first iteration. The baseline config is:");
     parts.push(JSON.stringify(currentConfig, null, 2));
     parts.push("");
-    parts.push("Analyze this baseline and suggest your first optimization. Start with the most impactful parameters.");
+    parts.push("Analyze the historical context above (best/worst runs, journal entries) and this baseline. Suggest your first optimization based on what previously worked. Start with the most impactful parameters.");
   } else {
     parts.push("## Iteration History (oldest first):");
     for (const iter of iterations) {
@@ -183,7 +247,7 @@ export async function runAutoTune(
       activeProgress.status = `Iteration ${i}/${maxIterations}: AI analyzing...`;
       activeProgress.currentIteration = i;
 
-      const userPrompt = buildIterationPrompt(iterations, currentConfig, targetReturnPct, maxAllowedDD);
+      const userPrompt = await buildIterationPrompt(iterations, currentConfig, targetReturnPct, maxAllowedDD);
 
       const response = await openai.chat.completions.create({
         model: "gpt-4o-mini",
@@ -266,6 +330,46 @@ export async function runAutoTune(
       };
       iterations.push(iter);
       activeProgress.iterations = [...iterations];
+
+      if (iterations.length >= 2) {
+        const prev = iterations[iterations.length - 2];
+        const curr = iter;
+        const changedParams: JournalEntry["suggestions"] = [];
+        for (const [key, value] of Object.entries(configPatch)) {
+          changedParams.push({
+            parameter: key,
+            fromValue: (prev.config as any)[key] ?? "unknown",
+            toValue: value as any,
+            rationale: `Auto-tuner iteration ${i}`,
+          });
+        }
+        if (changedParams.length > 0) {
+          try {
+            const jid = crypto.randomBytes(4).toString("hex");
+            const beforeStats = { returnPct: prev.stats.returnPct, maxDrawdownPct: prev.stats.maxDrawdownPct, winRate: prev.stats.winRate, totalTrades: prev.stats.totalTrades, profitFactor: prev.stats.profitFactor };
+            const afterStats = { returnPct: curr.stats.returnPct, maxDrawdownPct: curr.stats.maxDrawdownPct, winRate: curr.stats.winRate, totalTrades: curr.stats.totalTrades, profitFactor: curr.stats.profitFactor };
+            const retBetter = afterStats.returnPct > beforeStats.returnPct;
+            const ddBetter = afterStats.maxDrawdownPct <= beforeStats.maxDrawdownPct;
+            const outcome: "improved" | "worsened" | "mixed" = retBetter && ddBetter ? "improved" : !retBetter && !ddBetter ? "worsened" : "mixed";
+            const paramChanges = changedParams.map(s => `${s.parameter}: ${s.fromValue}→${s.toValue}`).join(', ');
+            const learnings = `[AutoTuner] Changed: ${paramChanges} | Return: ${beforeStats.returnPct}%→${afterStats.returnPct}% | DD: ${beforeStats.maxDrawdownPct}%→${afterStats.maxDrawdownPct}% | ${outcome.toUpperCase()}`;
+            await storage.saveJournalEntry({
+              id: jid,
+              createdAt: new Date().toISOString(),
+              source: "chat",
+              suggestions: changedParams,
+              beforeBacktestId: prev.backtestId,
+              beforeStats,
+              afterBacktestId: curr.backtestId,
+              afterStats,
+              outcome,
+              learnings,
+            });
+          } catch (journalErr) {
+            console.error("[AutoTuner] Failed to record journal:", journalErr);
+          }
+        }
+      }
 
       if (rdr > bestReturnDDRatio) {
         bestReturnDDRatio = rdr;

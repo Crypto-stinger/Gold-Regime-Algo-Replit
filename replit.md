@@ -52,6 +52,28 @@ The application is built with a clear separation between frontend and backend, e
 -   **Finnhub**: Optionally used for enriching the economic event calendar with earnings data.
 -   **PostgreSQL**: The primary database for persistent storage of market data, backtest results, and saved strategies.
 -   **OpenAI API**: Utilized by the AI Advisor for natural language processing, strategy analysis, parameter suggestions, and tool-calling capabilities (specifically `gpt-4o`).
+## Dynamic Locked Params with AI Proposal Flow
+
+**Problem Solved**: LOCKED_PARAMS were hardcoded across multiple files. AI couldn't propose improvements, and changes required code edits.
+
+**Solution**: Locked params are now stored in the PostgreSQL `locked_params` table and loaded dynamically. AI can propose changes via `propose_locked_params` tool, which creates a pending proposal. The user reviews proposals with a before/after comparison in the Admin page and approves or rejects them. On approval, the live trader reloads params automatically.
+
+### Key Files:
+- `server/locked-params.ts`: Central module — `getLockedParams()`, `updateLockedParams()`, default values
+- `server/storage.ts`: DB tables `locked_params` (current values) and `locked_params_proposals` (proposal history)
+- `server/routes.ts`: API endpoints `GET/PUT /api/locked-params`, `GET/POST /api/locked-params/proposals/:id/(approve|reject)`
+- `server/ai-advisor.ts`: `propose_locked_params` tool definition + handler, locked params injected into chat context
+- `server/live-trader.ts`: Uses `getLockedParams()` on startup, has `reloadLockedParams()` method
+- `client/src/pages/admin-sync-page.tsx`: Approval UI with performance comparison, parameter diff table
+- `client/src/pages/backtest-page.tsx`: Form defaults loaded from `/api/locked-params` API
+
+### Flow:
+1. AI runs backtests and finds better params → calls `propose_locked_params`
+2. Proposal saved to DB with status "pending"
+3. Admin page shows pending proposals with before/after stats comparison
+4. User clicks Approve → params applied to DB, live trader reloaded
+5. User clicks Reject → proposal marked rejected, no changes
+
 ## Bulletproof Locked Bot (v3.1)
 
 **Problem Solved**: Users were accidentally changing critical regime parameters, destroying bot performance.

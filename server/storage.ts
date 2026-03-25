@@ -19,6 +19,20 @@ export type JournalEntry = {
   learnings?: string;
 };
 
+export type LockedParamsProposal = {
+  id: string;
+  createdAt: string;
+  source: string;
+  currentParams: Record<string, any>;
+  proposedParams: Record<string, any>;
+  changedKeys: string[];
+  currentStats: { returnPct: number; maxDrawdownPct: number; winRate: number; totalTrades: number; profitFactor: number };
+  proposedStats: { returnPct: number; maxDrawdownPct: number; winRate: number; totalTrades: number; profitFactor: number };
+  rationale: string;
+  status: "pending" | "approved" | "rejected";
+  backtestId?: string;
+};
+
 export interface IStorage {
   saveBacktestResult(result: BacktestResult): Promise<BacktestResult>;
   insertBacktestIfNotExists(result: BacktestResult): Promise<boolean>;
@@ -39,6 +53,12 @@ export interface IStorage {
   updateJournalEntry(id: string, updates: Partial<JournalEntry>): Promise<void>;
   listJournalEntries(limit?: number): Promise<JournalEntry[]>;
   getLatestPendingJournal(): Promise<JournalEntry | undefined>;
+  getLockedParams(): Promise<Record<string, any> | null>;
+  setLockedParams(params: Record<string, any>): Promise<void>;
+  saveLockedParamsProposal(proposal: LockedParamsProposal): Promise<void>;
+  getLockedParamsProposal(id: string): Promise<LockedParamsProposal | undefined>;
+  listLockedParamsProposals(): Promise<LockedParamsProposal[]>;
+  updateLockedParamsProposalStatus(id: string, status: "approved" | "rejected"): Promise<void>;
 }
 
 const pool = new pg.Pool({
@@ -103,6 +123,28 @@ const priceTableReady = (async () => {
       diagnostics JSONB,
       data_source TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS locked_params (
+      key VARCHAR(64) PRIMARY KEY,
+      value JSONB NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS locked_params_proposals (
+      id VARCHAR(64) PRIMARY KEY,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      source TEXT NOT NULL DEFAULT 'ai',
+      current_params JSONB NOT NULL,
+      proposed_params JSONB NOT NULL,
+      changed_keys JSONB NOT NULL DEFAULT '[]',
+      current_stats JSONB NOT NULL,
+      proposed_stats JSONB NOT NULL,
+      rationale TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending',
+      backtest_id VARCHAR(64)
     )
   `);
 })().catch((err) => console.error("Failed to create tables:", err));
@@ -446,6 +488,74 @@ export class DatabaseStorage implements IStorage {
       outcome: row.outcome || 'pending',
       learnings: row.learnings || undefined,
     };
+  }
+
+  async getLockedParams(): Promise<Record<string, any> | null> {
+    await priceTableReady;
+    const { rows } = await pool.query(`SELECT value FROM locked_params WHERE key = 'current' LIMIT 1`);
+    return rows.length > 0 ? rows[0].value : null;
+  }
+
+  async setLockedParams(params: Record<string, any>): Promise<void> {
+    await priceTableReady;
+    await pool.query(
+      `INSERT INTO locked_params (key, value, updated_at) VALUES ('current', $1, NOW())
+       ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = NOW()`,
+      [JSON.stringify(params)]
+    );
+  }
+
+  async saveLockedParamsProposal(proposal: LockedParamsProposal): Promise<void> {
+    await priceTableReady;
+    await pool.query(
+      `INSERT INTO locked_params_proposals (id, created_at, source, current_params, proposed_params, changed_keys, current_stats, proposed_stats, rationale, status, backtest_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+       ON CONFLICT (id) DO NOTHING`,
+      [proposal.id, proposal.createdAt, proposal.source, JSON.stringify(proposal.currentParams), JSON.stringify(proposal.proposedParams), JSON.stringify(proposal.changedKeys), JSON.stringify(proposal.currentStats), JSON.stringify(proposal.proposedStats), proposal.rationale, proposal.status, proposal.backtestId || null]
+    );
+  }
+
+  async getLockedParamsProposal(id: string): Promise<LockedParamsProposal | undefined> {
+    await priceTableReady;
+    const { rows } = await pool.query(`SELECT * FROM locked_params_proposals WHERE id = $1`, [id]);
+    if (rows.length === 0) return undefined;
+    const r = rows[0];
+    return {
+      id: r.id,
+      createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at,
+      source: r.source,
+      currentParams: r.current_params,
+      proposedParams: r.proposed_params,
+      changedKeys: r.changed_keys || [],
+      currentStats: r.current_stats,
+      proposedStats: r.proposed_stats,
+      rationale: r.rationale,
+      status: r.status,
+      backtestId: r.backtest_id || undefined,
+    };
+  }
+
+  async listLockedParamsProposals(): Promise<LockedParamsProposal[]> {
+    await priceTableReady;
+    const { rows } = await pool.query(`SELECT * FROM locked_params_proposals ORDER BY created_at DESC LIMIT 50`);
+    return rows.map((r: any) => ({
+      id: r.id,
+      createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at,
+      source: r.source,
+      currentParams: r.current_params,
+      proposedParams: r.proposed_params,
+      changedKeys: r.changed_keys || [],
+      currentStats: r.current_stats,
+      proposedStats: r.proposed_stats,
+      rationale: r.rationale,
+      status: r.status,
+      backtestId: r.backtest_id || undefined,
+    }));
+  }
+
+  async updateLockedParamsProposalStatus(id: string, status: "approved" | "rejected"): Promise<void> {
+    await priceTableReady;
+    await pool.query(`UPDATE locked_params_proposals SET status = $1 WHERE id = $2`, [status, id]);
   }
 }
 

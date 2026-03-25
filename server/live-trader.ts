@@ -3,43 +3,9 @@ import { CTraderAPI, ProtoOATrendbarPeriod, type SpotPrice, type TradeSignal, ty
 import { calcATR, calcEMA, calcBBWidth, classifyRegime, type EnrichedCandle } from "./regime-engine";
 import type { Candle, RegimeState } from "../shared/schema";
 import { getCachedData } from "./data-fetcher";
+import { getLockedParams, getDefaultLockedParams } from "./locked-params";
 
-const LOCKED_PARAMS = {
-  lotSize: 1,
-  atrPeriod: 14,
-  atrStopMultiplier: 2.75,
-  rewardRatio: 4,
-  compressionThreshold: 0.022,
-  expansionThreshold: 1.15,
-  rangeWidthBars: 7,
-  midpointBandPct: 0.1,
-  entryWindowBars: 0,
-  wickRatio: 0.5,
-  sessionMode: "London+NewYork",
-  sessionORBEnabled: true,
-  riskPerTradePct: 1.5,
-  leverage: 10,
-  maxDrawdownPct: 25,
-  maxDailyLossPct: 2,
-  maxConsecutiveLosses: 2,
-  maxTradesPerDay: 5,
-  trailingStopEnabled: false,
-  trailingStopTriggerR: 1,
-  startingBalance: 3000,
-  retestBuffer: 12,
-  reduceSizeAfterLoss: true,
-  reducedRiskPerTradePct: 0.5,
-  gapFilterEnabled: true,
-  gapThresholdAtr: 0.5,
-  gapCooldownBars: 2,
-  postLossCooldownBars: 2,
-  atrRiskScaleEnabled: true,
-  atrRiskScaleFactor: 0.5,
-  atrRiskScaleThreshold: 1.25,
-  secondTradeRiskFactor: 0.75,
-  newsBeforeMin: 30,
-  newsAfterMin: 30,
-};
+let LOCKED_PARAMS = getDefaultLockedParams();
 
 export interface ConditionCheck {
   name: string;
@@ -413,6 +379,11 @@ export class LiveTrader extends EventEmitter {
     this.emit("log", entry);
   }
 
+  async reloadLockedParams() {
+    LOCKED_PARAMS = await getLockedParams();
+    this.log("info", "Locked params reloaded from DB");
+  }
+
   async start() {
     if (this.running) return;
     this.running = true;
@@ -420,6 +391,8 @@ export class LiveTrader extends EventEmitter {
     this.log("info", "Live trader starting...");
 
     try {
+      LOCKED_PARAMS = await getLockedParams();
+      this.log("info", "Loaded locked params from DB");
       await this.loadHistoricalData();
       this.log("info", `Loaded ${this.h1Bars.length} H1, ${this.h4Bars.length} H4, ${this.dailyBars.length} Daily bars`);
 

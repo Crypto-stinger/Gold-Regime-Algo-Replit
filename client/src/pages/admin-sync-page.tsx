@@ -3,8 +3,9 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
-import { Download, Upload, Database, RefreshCw, CheckCircle2, AlertCircle, Trash2 } from "lucide-react";
+import { Download, Upload, Database, RefreshCw, CheckCircle2, AlertCircle, Trash2, Settings, ThumbsUp, ThumbsDown, ArrowRight, Clock, Check, X } from "lucide-react";
 
 type DataCounts = {
   backtests: number;
@@ -16,6 +17,20 @@ type DataCounts = {
 type ImportResult = {
   success: boolean;
   imported: { backtests: number; strategies: number; journal: number };
+};
+
+type LockedParamsProposal = {
+  id: string;
+  createdAt: string;
+  source: string;
+  currentParams: Record<string, any>;
+  proposedParams: Record<string, any>;
+  changedKeys: string[];
+  currentStats: { returnPct: number; maxDrawdownPct: number; winRate: number; totalTrades: number; profitFactor: number };
+  proposedStats: { returnPct: number; maxDrawdownPct: number; winRate: number; totalTrades: number; profitFactor: number };
+  rationale: string;
+  status: "pending" | "approved" | "rejected";
+  backtestId?: string;
 };
 
 export default function AdminSyncPage() {
@@ -98,8 +113,44 @@ export default function AdminSyncPage() {
     },
   });
 
+  const proposalsQuery = useQuery<LockedParamsProposal[]>({
+    queryKey: ["/api/locked-params/proposals"],
+    refetchInterval: 15000,
+  });
+
+  const approveMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await apiRequest("POST", `/api/locked-params/proposals/${id}/approve`);
+      return await res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/locked-params/proposals"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/locked-params"] });
+      toast({ title: "Proposal approved", description: "Locked params updated. Live trader reloaded." });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Approval failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const rejectMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await apiRequest("POST", `/api/locked-params/proposals/${id}/reject`);
+      return await res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/locked-params/proposals"] });
+      toast({ title: "Proposal rejected" });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Rejection failed", description: err.message, variant: "destructive" });
+    },
+  });
+
   const counts = countsQuery.data;
   const totalCandles = counts ? Object.values(counts.candles).reduce((a, b) => a + b, 0) : 0;
+  const proposals = proposalsQuery.data || [];
+  const pendingProposals = proposals.filter(p => p.status === "pending");
 
   return (
     <div className="h-full overflow-y-auto p-6 space-y-6">
@@ -109,6 +160,59 @@ export default function AdminSyncPage() {
           Export data from this environment and import into another (e.g., dev to production).
         </p>
       </div>
+
+      {pendingProposals.length > 0 && (
+        <Card className="border-amber-500/50 bg-amber-500/5">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Settings className="w-5 h-5 text-amber-500" />
+              Pending Param Proposals
+              <Badge variant="secondary" className="ml-2 bg-amber-500/20 text-amber-700 dark:text-amber-300" data-testid="badge-pending-count">
+                {pendingProposals.length} pending
+              </Badge>
+            </CardTitle>
+            <CardDescription>AI has proposed changes to locked trading parameters. Review and approve or reject.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {pendingProposals.map(p => (
+              <ProposalCard
+                key={p.id}
+                proposal={p}
+                onApprove={() => approveMutation.mutate(p.id)}
+                onReject={() => rejectMutation.mutate(p.id)}
+                isApproving={approveMutation.isPending}
+                isRejecting={rejectMutation.isPending}
+              />
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {proposals.length > 0 && pendingProposals.length === 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Settings className="w-5 h-5" />
+              Param Proposals History
+            </CardTitle>
+            <CardDescription>No pending proposals. Past proposals shown below.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {proposals.slice(0, 10).map(p => (
+              <div key={p.id} className="flex items-center gap-3 text-sm border rounded-md p-3" data-testid={`proposal-history-${p.id}`}>
+                {p.status === "approved" ? (
+                  <Badge className="bg-green-500/20 text-green-700 dark:text-green-300" data-testid={`badge-status-${p.id}`}>Approved</Badge>
+                ) : (
+                  <Badge variant="destructive" className="bg-red-500/20 text-red-700 dark:text-red-300" data-testid={`badge-status-${p.id}`}>Rejected</Badge>
+                )}
+                <span className="text-muted-foreground">{new Date(p.createdAt).toLocaleDateString()}</span>
+                <span className="truncate flex-1">{p.changedKeys.join(", ")}</span>
+                <span className="text-xs text-muted-foreground">{p.proposedStats.returnPct.toFixed(1)}% ret / {p.proposedStats.profitFactor.toFixed(2)} PF</span>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>
@@ -270,6 +374,127 @@ function CountCard({ label, value, testId }: { label: string; value: number; tes
     <div className="rounded-lg border p-3 text-center">
       <div className="text-2xl font-bold" data-testid={testId}>{value.toLocaleString()}</div>
       <div className="text-xs text-muted-foreground mt-0.5">{label}</div>
+    </div>
+  );
+}
+
+function StatDelta({ label, current, proposed, suffix, higherIsBetter = true }: { label: string; current: number; proposed: number; suffix?: string; higherIsBetter?: boolean }) {
+  const diff = proposed - current;
+  const improved = higherIsBetter ? diff > 0 : diff < 0;
+  const same = Math.abs(diff) < 0.01;
+  return (
+    <div className="flex items-center justify-between text-sm">
+      <span className="text-muted-foreground">{label}</span>
+      <div className="flex items-center gap-2">
+        <span>{current.toFixed(1)}{suffix}</span>
+        <ArrowRight className="w-3 h-3 text-muted-foreground" />
+        <span className={same ? "text-muted-foreground" : improved ? "text-green-600 dark:text-green-400 font-medium" : "text-red-600 dark:text-red-400 font-medium"}>
+          {proposed.toFixed(1)}{suffix}
+          {!same && <span className="ml-1 text-xs">({diff > 0 ? "+" : ""}{diff.toFixed(1)})</span>}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function ProposalCard({ proposal, onApprove, onReject, isApproving, isRejecting }: {
+  proposal: LockedParamsProposal;
+  onApprove: () => void;
+  onReject: () => void;
+  isApproving: boolean;
+  isRejecting: boolean;
+}) {
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <div className="border rounded-lg p-4 space-y-3" data-testid={`proposal-${proposal.id}`}>
+      <div className="flex items-start justify-between">
+        <div>
+          <div className="flex items-center gap-2">
+            <Clock className="w-4 h-4 text-amber-500" />
+            <span className="text-sm font-medium">Proposed {new Date(proposal.createdAt).toLocaleString()}</span>
+            <Badge variant="outline" className="text-xs" data-testid={`badge-source-${proposal.id}`}>{proposal.source}</Badge>
+          </div>
+          <div className="text-sm text-muted-foreground mt-1">
+            Changed: <span className="font-mono text-xs">{proposal.changedKeys.join(", ")}</span>
+          </div>
+        </div>
+        <div className="flex gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            className="border-green-500/50 text-green-700 dark:text-green-400 hover:bg-green-500/10"
+            onClick={onApprove}
+            disabled={isApproving || isRejecting}
+            data-testid={`button-approve-${proposal.id}`}
+          >
+            <Check className="w-4 h-4 mr-1" />
+            {isApproving ? "Applying..." : "Approve"}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="border-red-500/50 text-red-700 dark:text-red-400 hover:bg-red-500/10"
+            onClick={onReject}
+            disabled={isApproving || isRejecting}
+            data-testid={`button-reject-${proposal.id}`}
+          >
+            <X className="w-4 h-4 mr-1" />
+            Reject
+          </Button>
+        </div>
+      </div>
+
+      <div className="bg-muted/50 rounded-md p-3 space-y-1">
+        <div className="text-xs font-medium text-muted-foreground mb-2">Performance Comparison</div>
+        <StatDelta label="Return" current={proposal.currentStats.returnPct} proposed={proposal.proposedStats.returnPct} suffix="%" />
+        <StatDelta label="Win Rate" current={proposal.currentStats.winRate} proposed={proposal.proposedStats.winRate} suffix="%" />
+        <StatDelta label="Profit Factor" current={proposal.currentStats.profitFactor} proposed={proposal.proposedStats.profitFactor} />
+        <StatDelta label="Max Drawdown" current={proposal.currentStats.maxDrawdownPct} proposed={proposal.proposedStats.maxDrawdownPct} suffix="%" higherIsBetter={false} />
+        <StatDelta label="Trades" current={proposal.currentStats.totalTrades} proposed={proposal.proposedStats.totalTrades} />
+      </div>
+
+      {proposal.rationale && (
+        <div className="text-sm bg-blue-500/5 border border-blue-500/20 rounded-md p-3">
+          <span className="font-medium text-blue-700 dark:text-blue-300">Rationale:</span>{" "}
+          <span className="text-muted-foreground">{proposal.rationale}</span>
+        </div>
+      )}
+
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => setExpanded(!expanded)}
+        className="text-xs"
+        data-testid={`button-expand-${proposal.id}`}
+      >
+        {expanded ? "Hide" : "Show"} parameter changes
+      </Button>
+
+      {expanded && (
+        <div className="border rounded-md overflow-hidden">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="bg-muted/50">
+                <th className="text-left p-2 font-medium">Parameter</th>
+                <th className="text-right p-2 font-medium">Current</th>
+                <th className="text-center p-2 w-8"></th>
+                <th className="text-right p-2 font-medium">Proposed</th>
+              </tr>
+            </thead>
+            <tbody>
+              {proposal.changedKeys.map(key => (
+                <tr key={key} className="border-t bg-amber-500/5">
+                  <td className="p-2 font-mono">{key}</td>
+                  <td className="p-2 text-right text-muted-foreground">{String(proposal.currentParams[key])}</td>
+                  <td className="p-2 text-center"><ArrowRight className="w-3 h-3 text-muted-foreground inline" /></td>
+                  <td className="p-2 text-right font-medium">{String(proposal.proposedParams[key])}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

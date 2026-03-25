@@ -339,6 +339,56 @@ const GET_MARKET_SNAPSHOT_TOOL_DEFINITION = {
   },
 };
 
+const PROPOSE_LOCKED_PARAMS_TOOL_DEFINITION = {
+  type: "function" as const,
+  function: {
+    name: "propose_locked_params",
+    description: "Propose changes to the LOCKED trading parameters (the live production params). Only use this when you have strong backtest evidence that new params clearly outperform current ones. The proposal will be sent for user approval — it will NOT be applied automatically. Include the backtest stats that prove the improvement. The user will see a side-by-side comparison of current vs proposed params with before/after performance stats.",
+    parameters: {
+      type: "object",
+      properties: {
+        proposedParams: {
+          type: "object",
+          description: "Full set of proposed locked params (include ALL params, not just changed ones)",
+        },
+        currentStats: {
+          type: "object",
+          description: "Performance stats of current locked params (returnPct, maxDrawdownPct, winRate, totalTrades, profitFactor)",
+          properties: {
+            returnPct: { type: "number" },
+            maxDrawdownPct: { type: "number" },
+            winRate: { type: "number" },
+            totalTrades: { type: "number" },
+            profitFactor: { type: "number" },
+          },
+          required: ["returnPct", "maxDrawdownPct", "winRate", "totalTrades", "profitFactor"],
+        },
+        proposedStats: {
+          type: "object",
+          description: "Performance stats of proposed params from backtest (returnPct, maxDrawdownPct, winRate, totalTrades, profitFactor)",
+          properties: {
+            returnPct: { type: "number" },
+            maxDrawdownPct: { type: "number" },
+            winRate: { type: "number" },
+            totalTrades: { type: "number" },
+            profitFactor: { type: "number" },
+          },
+          required: ["returnPct", "maxDrawdownPct", "winRate", "totalTrades", "profitFactor"],
+        },
+        rationale: {
+          type: "string",
+          description: "Detailed explanation of why these params are better and what changed",
+        },
+        backtestId: {
+          type: "string",
+          description: "ID of the backtest run that demonstrated the improvement (optional)",
+        },
+      },
+      required: ["proposedParams", "currentStats", "proposedStats", "rationale"],
+    },
+  },
+};
+
 export async function getMarketSnapshot(): Promise<string> {
   const cached = getCachedData();
   if (cached.h1.length === 0) {
@@ -825,6 +875,14 @@ LIVE MARKET ANALYSIS:
   5. Risk assessment given upcoming economic events and volatility state
 - If the user asks "would this strategy work now" or "what's your plan", call get_market_snapshot first
 
+LOCKED PARAMS PROPOSALS:
+- The system has LOCKED PARAMS — the live production trading parameters used by the live trader.
+- You can PROPOSE changes to locked params using the propose_locked_params tool. This does NOT apply changes automatically — it creates a proposal the user must approve in the Admin panel.
+- Only propose changes when you have STRONG evidence from backtests showing clear improvement (higher Return/DD, better PF, lower DD).
+- When proposing, include the FULL param set (not just changed keys), current backtest stats, proposed backtest stats, and a detailed rationale.
+- First run a backtest with the current locked params to get baseline stats, then run with your proposed params, then propose if the proposed clearly wins.
+- The current locked params are injected into your context below — use them as your baseline.
+
 RULES:
 1. ALWAYS quote exact numbers from backtest results
 2. When the user asks you to optimize/tune/find settings, DO IT — run backtests, don't just suggest
@@ -870,12 +928,18 @@ export async function getChatResponse(
       }).join('\n')}`
     : '';
   const journalContext = await formatJournalForPrompt();
+  let lockedParamsContext = '';
+  try {
+    const { getLockedParams: getLP } = await import("./locked-params");
+    const lp = await getLP();
+    lockedParamsContext = `\n\nCURRENT LOCKED PARAMS (live production):\n${JSON.stringify(lp, null, 2)}`;
+  } catch { }
   const messages: Array<any> = [
     { role: "system", content: buildChatSystemPrompt() },
   ];
 
-  if (contextData || savedStrategiesSummary || journalContext) {
-    messages.push({ role: "user", content: `[CONTEXT — current backtest data and history]\n${contextData}${savedStrategiesSummary}${journalContext}` });
+  if (contextData || savedStrategiesSummary || journalContext || lockedParamsContext) {
+    messages.push({ role: "user", content: `[CONTEXT — current backtest data and history]\n${contextData}${savedStrategiesSummary}${journalContext}${lockedParamsContext}` });
     messages.push({ role: "assistant", content: "I have the backtest context and optimization journal loaded. I can see what changes previously worked or didn't. I can run backtests, analyze results, and optimize parameters. What would you like me to do?" });
   }
 
@@ -897,7 +961,7 @@ export async function getChatResponse(
       messages,
       temperature: 0.15,
       max_tokens: 4096,
-      tools: [BACKTEST_TOOL_DEFINITION, SAVE_STRATEGY_TOOL_DEFINITION, LIST_STRATEGIES_TOOL_DEFINITION, GET_MARKET_SNAPSHOT_TOOL_DEFINITION],
+      tools: [BACKTEST_TOOL_DEFINITION, SAVE_STRATEGY_TOOL_DEFINITION, LIST_STRATEGIES_TOOL_DEFINITION, GET_MARKET_SNAPSHOT_TOOL_DEFINITION, PROPOSE_LOCKED_PARAMS_TOOL_DEFINITION],
       tool_choice: iteration >= MAX_TOOL_ITERATIONS ? "none" : "auto",
     });
 
@@ -1025,6 +1089,41 @@ export async function getChatResponse(
           const snapshot = await getMarketSnapshot();
           actions.push({ type: "get_market_snapshot", params: {}, result: snapshot });
           messages.push({ role: "tool", tool_call_id: toolCall.id, content: snapshot });
+        } else if (toolCall.function.name === "propose_locked_params") {
+          console.log(`[AI Chat] Proposing locked params change`);
+          onProgress?.({ type: "tool_call", message: "Creating locked params proposal for your approval..." });
+          try {
+            const { getLockedParams: getLP } = await import("./locked-params");
+            const currentParams = await getLP();
+            const changedKeys: string[] = [];
+            const proposed = params.proposedParams || {};
+            for (const key of Object.keys(proposed)) {
+              if (JSON.stringify(proposed[key]) !== JSON.stringify(currentParams[key])) {
+                changedKeys.push(key);
+              }
+            }
+            const proposalId = `prop-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+            const proposal = {
+              id: proposalId,
+              createdAt: new Date().toISOString(),
+              source: "ai-chat",
+              currentParams,
+              proposedParams: { ...currentParams, ...proposed },
+              changedKeys,
+              currentStats: params.currentStats,
+              proposedStats: params.proposedStats,
+              rationale: params.rationale || "",
+              status: "pending" as const,
+              backtestId: params.backtestId,
+            };
+            await storage.saveLockedParamsProposal(proposal);
+            const changesSummary = changedKeys.map(k => `${k}: ${currentParams[k]} → ${proposed[k]}`).join(', ');
+            const resultText = `Proposal created (id: ${proposalId}). Changed params: ${changesSummary}. Status: PENDING — awaiting user approval in the Admin panel. Current stats: ${params.currentStats.returnPct}% return, ${params.currentStats.profitFactor} PF | Proposed stats: ${params.proposedStats.returnPct}% return, ${params.proposedStats.profitFactor} PF.`;
+            actions.push({ type: "propose_locked_params", params: { proposalId, changedKeys }, result: resultText });
+            messages.push({ role: "tool", tool_call_id: toolCall.id, content: resultText });
+          } catch (err: any) {
+            messages.push({ role: "tool", tool_call_id: toolCall.id, content: `ERROR proposing params: ${err.message}` });
+          }
         }
       }
       continue;
