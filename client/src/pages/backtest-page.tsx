@@ -159,6 +159,9 @@ export default function BacktestPage() {
       atrRiskScaleThreshold: 1.25,
       atrRiskScaleFactor: 0.65,
       secondTradeRiskFactor: 0.75,
+      spreadPoints: 0.30,
+      slippagePoints: 0.10,
+      commissionPerLot: 0,
     },
   });
 
@@ -178,7 +181,7 @@ export default function BacktestPage() {
             'sessionORBEnabled', 'trailingStopEnabled', 'trailingStopTriggerR', 'riskPerTradePct',
             'leverage', 'maxDrawdownPct', 'maxDailyLossPct', 'maxConsecutiveLosses', 'postLossCooldownBars',
             'reduceSizeAfterLoss', 'reducedRiskPerTradePct', 'atrRiskScaleEnabled', 'atrRiskScaleThreshold',
-            'atrRiskScaleFactor', 'secondTradeRiskFactor',
+            'atrRiskScaleFactor', 'secondTradeRiskFactor', 'spreadPoints', 'slippagePoints', 'commissionPerLot',
           ];
           for (const k of keys) {
             if (params[k] !== undefined) (mapped as any)[k] = params[k];
@@ -1331,6 +1334,57 @@ export default function BacktestPage() {
                 </CardContent>
               </Card>
 
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <Target className="w-4 h-4" />
+                    Trading Costs (cTrader Realism)
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="grid grid-cols-3 gap-3">
+                    <FormField control={form.control} name="spreadPoints" render={({ field }) => (
+                      <FormItem>
+                        <div className="flex items-center justify-between">
+                          <FormLabel className="text-sm">Spread</FormLabel>
+                          <span className="text-sm font-semibold text-primary">${values.spreadPoints?.toFixed(2) ?? '0.30'}</span>
+                        </div>
+                        <FormControl>
+                          <Slider min={0} max={5} step={0.05} value={[field.value ?? 0.3]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-spread" />
+                        </FormControl>
+                        <FormDescription className="text-xs">Bid/Ask spread in points</FormDescription>
+                      </FormItem>
+                    )} />
+
+                    <FormField control={form.control} name="slippagePoints" render={({ field }) => (
+                      <FormItem>
+                        <div className="flex items-center justify-between">
+                          <FormLabel className="text-sm">Slippage</FormLabel>
+                          <span className="text-sm font-semibold text-primary">${values.slippagePoints?.toFixed(2) ?? '0.10'}</span>
+                        </div>
+                        <FormControl>
+                          <Slider min={0} max={5} step={0.05} value={[field.value ?? 0.1]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-slippage" />
+                        </FormControl>
+                        <FormDescription className="text-xs">Execution slippage in points</FormDescription>
+                      </FormItem>
+                    )} />
+
+                    <FormField control={form.control} name="commissionPerLot" render={({ field }) => (
+                      <FormItem>
+                        <div className="flex items-center justify-between">
+                          <FormLabel className="text-sm">Commission</FormLabel>
+                          <span className="text-sm font-semibold text-primary">${values.commissionPerLot?.toFixed(0) ?? '0'}</span>
+                        </div>
+                        <FormControl>
+                          <Slider min={0} max={50} step={1} value={[field.value ?? 0]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-commission" />
+                        </FormControl>
+                        <FormDescription className="text-xs">Per-lot commission ($)</FormDescription>
+                      </FormItem>
+                    )} />
+                  </div>
+                </CardContent>
+              </Card>
+
               <Button
                 type="submit"
                 className="w-full"
@@ -1563,6 +1617,9 @@ export default function BacktestPage() {
                   ["Daily loss cap", `${values.maxDailyLossPct}%`],
                   ["Consec loss limit", `${values.maxConsecutiveLosses}`],
                   ["2nd trade factor", `${values.secondTradeRiskFactor}x`],
+                  ["Spread", `$${values.spreadPoints?.toFixed(2) ?? '0.30'}`],
+                  ["Slippage", `$${values.slippagePoints?.toFixed(2) ?? '0.10'}`],
+                  ["Commission/lot", `$${values.commissionPerLot ?? 0}`],
                   ["Data source", dataMode === "auto" ? "Live API" : "CSV Upload"],
                 ].map(([label, val]) => (
                   <div key={label} className="flex items-center justify-between gap-2">

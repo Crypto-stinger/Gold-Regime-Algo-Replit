@@ -288,6 +288,9 @@ const BACKTEST_TOOL_DEFINITION = {
         atrRiskScaleFactor: { type: "number", description: "Multiply risk by this when ATR elevated (0.1-1)" },
         secondTradeRiskFactor: { type: "number", description: "Multiply risk on 2nd+ trade of day (0.1-1)" },
         atrPeriod: { type: "number", description: "ATR calculation period (5-50)" },
+        spreadPoints: { type: "number", description: "Bid/Ask spread in price points for XAUUSD (0-5, default 0.30). Set this to match your broker's typical spread for realistic results." },
+        slippagePoints: { type: "number", description: "Execution slippage in price points (0-5, default 0.10)" },
+        commissionPerLot: { type: "number", description: "Per-lot commission in dollars (0-50, default 0)" },
       },
       required: [],
     },
@@ -830,6 +833,14 @@ STRATEGY OVERVIEW:
 KEY PARAMETERS (with ranges):
 Entry/Structure: rewardRatio(1-20), atrStopMultiplier(0.5-5), compressionThreshold(0.001-0.1), expansionThreshold(1.01-3), rangeWidthBars(5-50), midpointBandPct(0.01-0.5), retestBuffer(0.5-50), wickRatio(0.3-5), executionTimeframe(1h|15min|1min — execution candle size; H4 always used for regime), sessionMode(London+NewYork|London|NewYork|Asian|Asian+London|Asian+London+NewYork|All), entryWindowBars(0-12, 0=disabled — limits entries to first N hours after session open), maxTradesPerDay(1-10)
 Risk: riskPerTradePct(0.1-10), leverage(1-200), maxDrawdownPct(5-100), maxDailyLossPct(0.5-20), maxConsecutiveLosses(1-20), postLossCooldownBars(0-20), reduceSizeAfterLoss(bool), reducedRiskPerTradePct(0.1-10), atrRiskScaleEnabled(bool), atrRiskScaleThreshold(1.01-5), atrRiskScaleFactor(0.1-1), secondTradeRiskFactor(0.1-1)
+Trading Costs (for cTrader realism): spreadPoints(0-5, default 0.30 — XAUUSD typical spread), slippagePoints(0-5, default 0.10), commissionPerLot(0-50, default 0)
+
+IMPORTANT — REALISTIC BACKTESTING:
+- ALWAYS include spreadPoints and slippagePoints in your backtests. The default spread of $0.30 and slippage of $0.10 models real cTrader execution.
+- Without spread/slippage, backtest results will be OVEROPTIMISTIC and won't match cTrader's actual performance.
+- If the user says results differ from cTrader, suggest increasing spread (typical XAUUSD spread is $0.20-$0.50 depending on broker/session).
+- Entry cost: buys fill at close + halfSpread + slippage, sells fill at close - halfSpread - slippage.
+- Exit cost: exits also incur halfSpread against the position.
 
 CRITICAL LEARNING RULES:
 - You are given the TOP 5 BEST and WORST 5 historical runs with their FULL configs. STUDY THEM before running any backtest.

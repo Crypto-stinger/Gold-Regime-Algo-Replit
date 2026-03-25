@@ -203,21 +203,22 @@ export function runBacktest(
 
       let exitPrice: number | null = null;
       let reason: "stop" | "target" | null = null;
+      const exitSpreadCost = (config.spreadPoints ?? 0) / 2;
 
       if (openTrade.side === "buy") {
         if (row.low <= openTrade.stop) {
-          exitPrice = openTrade.stop;
+          exitPrice = openTrade.stop - exitSpreadCost;
           reason = "stop";
         } else if (row.high >= openTrade.target) {
-          exitPrice = openTrade.target;
+          exitPrice = openTrade.target - exitSpreadCost;
           reason = "target";
         }
       } else {
         if (row.high >= openTrade.stop) {
-          exitPrice = openTrade.stop;
+          exitPrice = openTrade.stop + exitSpreadCost;
           reason = "stop";
         } else if (row.low <= openTrade.target) {
-          exitPrice = openTrade.target;
+          exitPrice = openTrade.target + exitSpreadCost;
           reason = "target";
         }
       }
@@ -225,6 +226,8 @@ export function runBacktest(
       if (exitPrice !== null && reason !== null) {
         let pnl = (exitPrice - openTrade.entry) * openTrade.lotSize;
         if (openTrade.side === "sell") pnl *= -1;
+        const commissionCost = (config.commissionPerLot ?? 0) * openTrade.lotSize;
+        pnl -= commissionCost;
         balance += pnl;
         if (balance > peak) peak = balance;
 
@@ -444,6 +447,11 @@ export function runBacktest(
     const upperWick = curr.high - Math.max(curr.open, curr.close);
     const lowerWick = Math.min(curr.open, curr.close) - curr.low;
 
+    const halfSpread = (config.spreadPoints ?? 0) / 2;
+    const slippage = config.slippagePoints ?? 0;
+    const entryCostBuy = halfSpread + slippage;
+    const entryCostSell = halfSpread + slippage;
+
     if (regime === "range") {
       const nearResistance = curr.high >= rangeHigh - config.retestBuffer;
       const nearSupport = curr.low <= rangeLow + config.retestBuffer;
@@ -454,7 +462,7 @@ export function runBacktest(
           diagnostics.blockedByWickRatio++;
         } else if (config.sessionORBEnabled && !orbAligns(currentORB, "sell")) {
         } else {
-          const entry = curr.close;
+          const entry = curr.close - entryCostSell;
           const stop = entry + stopDistance;
           const target = entry - stopDistance * config.rewardRatio;
           openTrade = {
@@ -493,7 +501,7 @@ export function runBacktest(
           diagnostics.blockedByWickRatio++;
         } else if (config.sessionORBEnabled && !orbAligns(currentORB, "buy")) {
         } else {
-          const entry = curr.close;
+          const entry = curr.close + entryCostBuy;
           const stop = entry - stopDistance;
           const target = entry + stopDistance * config.rewardRatio;
           openTrade = {
@@ -542,7 +550,7 @@ export function runBacktest(
           diagnostics.blockedByRetestDistance++;
         } else if (config.sessionORBEnabled && !orbAligns(currentORB, "buy")) {
         } else {
-          const entry = curr.close;
+          const entry = curr.close + entryCostBuy;
           const stop = entry - stopDistance;
           const target = entry + stopDistance * config.rewardRatio;
           openTrade = {
@@ -579,7 +587,7 @@ export function runBacktest(
           diagnostics.blockedByRetestDistance++;
         } else if (config.sessionORBEnabled && !orbAligns(currentORB, "sell")) {
         } else {
-          const entry = curr.close;
+          const entry = curr.close - entryCostSell;
           const stop = entry + stopDistance;
           const target = entry - stopDistance * config.rewardRatio;
           openTrade = {

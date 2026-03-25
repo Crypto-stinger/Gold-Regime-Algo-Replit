@@ -74,6 +74,19 @@ The application is built with a clear separation between frontend and backend, e
 4. User clicks Approve → params applied to DB, live trader reloaded
 5. User clicks Reject → proposal marked rejected, no changes
 
+## Trading Costs (cTrader Realism)
+
+The backtest engine models real-world trading costs to match cTrader execution:
+- **spreadPoints**: Bid/Ask spread in price points (default $0.30 for XAUUSD)
+- **slippagePoints**: Execution slippage in price points (default $0.10)
+- **commissionPerLot**: Per-lot commission in dollars (default $0)
+
+Entry fills: BUY at close + halfSpread + slippage, SELL at close - halfSpread - slippage.
+Exit fills: exits also incur halfSpread against the position.
+Commission deducted from PnL after trade close.
+
+These params are in locked_params defaults, the backtest form UI (Trading Costs card), AI advisor tool definitions, and the AI system prompt. The AI is instructed to always include spread/slippage in backtests for realistic results.
+
 ## Bulletproof Locked Bot (v3.1)
 
 **Problem Solved**: Users were accidentally changing critical regime parameters, destroying bot performance.

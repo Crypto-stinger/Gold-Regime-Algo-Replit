@@ -35,6 +35,9 @@ const DEFAULT_LOCKED_PARAMS: Record<string, any> = {
   secondTradeRiskFactor: 0.75,
   newsBeforeMin: 30,
   newsAfterMin: 30,
+  spreadPoints: 0.30,
+  slippagePoints: 0.10,
+  commissionPerLot: 0,
 };
 
 let cachedParams: Record<string, any> | null = null;

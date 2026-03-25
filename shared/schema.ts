@@ -48,6 +48,9 @@ export const backtestConfigSchema = z.object({
   atrRiskScaleThreshold: z.number().min(1.01).max(5).default(1.25),
   atrRiskScaleFactor: z.number().min(0.1).max(1).default(0.65),
   secondTradeRiskFactor: z.number().min(0.1).max(1).default(0.75),
+  spreadPoints: z.number().min(0).max(5).default(0.30),
+  slippagePoints: z.number().min(0).max(5).default(0.10),
+  commissionPerLot: z.number().min(0).max(50).default(0),
 });
 
 export type BacktestConfig = z.infer<typeof backtestConfigSchema>;

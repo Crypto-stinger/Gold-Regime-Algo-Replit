@@ -244,6 +244,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         'reducedRiskPerTradePct', 'gapFilterEnabled', 'gapThresholdAtr', 'gapCooldownBars',
         'postLossCooldownBars', 'atrRiskScaleEnabled', 'atrRiskScaleFactor', 'atrRiskScaleThreshold',
         'secondTradeRiskFactor', 'newsBeforeMin', 'newsAfterMin',
+        'spreadPoints', 'slippagePoints', 'commissionPerLot',
       ]);
       const filtered: Record<string, any> = {};
       for (const [k, v] of Object.entries(req.body)) {
