@@ -87,6 +87,15 @@ Commission deducted from PnL after trade close.
 
 These params are in locked_params defaults, the backtest form UI (Trading Costs card), AI advisor tool definitions, and the AI system prompt. The AI is instructed to always include spread/slippage in backtests for realistic results.
 
+## AI Price Structure Analysis (Goldviewfx Method)
+
+The AI advisor's system prompt includes structural price reading methodology inspired by the Goldviewfx analyst approach:
+- **Higher lows in bearish trends** = early signal that selling momentum is fading and buyers are stepping in earlier
+- **Structural shift checklist**: bearish trend → fails to make new low → consecutive higher lows → compression/tightening → breakout (and reverse for bullish-to-bearish)
+- **Regime integration**: when regime shows "range" after a trend, the AI checks whether higher lows or lower highs are forming to predict breakout direction
+- **Directional bias**: price position relative to range midpoint + swing low/high pattern determines bullish/bearish lean
+- **Philosophy**: "Trends don't reverse randomly — they transition." The AI waits for structural confirmation before committing to a directional view.
+
 ## Bulletproof Locked Bot (v3.1)
 
 **Problem Solved**: Users were accidentally changing critical regime parameters, destroying bot performance.

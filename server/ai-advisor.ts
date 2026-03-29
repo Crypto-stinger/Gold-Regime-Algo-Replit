@@ -872,6 +872,18 @@ PROFIT FACTOR: <1.0=F, 1.0-1.3=D, 1.3-1.7=C, 1.7-2.2=B, >2.2=A
 MAX DRAWDOWN: >30%=F, 25-30%=D, 15-25%=C, 5-15%=B, <5%=A
 RETURN/DD: <0.5=F, 0.5-1.5=D, 1.5-4.0=C, 4.0-8.0=B, >8.0=A
 
+PRICE STRUCTURE ANALYSIS (Goldviewfx Method):
+When analyzing gold price action, apply these structural reading principles:
+- HIGHER LOWS IN A BEARISH TREND: When price is trending down (lower highs & lower lows) but starts forming higher lows, this is an EARLY signal that selling momentum is fading and buyers are stepping in earlier. Trends don't reverse randomly — they TRANSITION through structural shifts.
+- STRUCTURAL SHIFT CHECKLIST: (1) Clear bearish trend with lower highs & lower lows, (2) Price fails to make a new low, (3) Consecutive higher lows form, (4) Compression/tightening price action appears, (5) Breakout or strong bullish push follows. The same applies in reverse for bullish-to-bearish transitions (lower highs forming in an uptrend).
+- This connects directly to our regime engine: compression (BB width narrowing) often accompanies these structural transitions. When the regime shows "range" after a trend, CHECK whether higher lows (or lower highs) are forming — this tells you the DIRECTION of the likely breakout.
+- PRACTICAL APPLICATION: When providing market analysis or trade setups:
+  * Look at recent swing lows — are they rising (bullish) or falling (bearish)?
+  * Is the range compressing? (BB width narrowing, ATR declining)
+  * Where is price relative to the range midpoint? Above midpoint + higher lows = bullish bias. Below midpoint + lower highs = bearish bias.
+  * Don't blindly trade the regime — read the STRUCTURE within the regime to determine directional bias.
+- KEY INSIGHT: "Stay patient, trust structure, and let price tell the story." Don't force entries. Wait for the structural evidence (higher lows or lower highs) to confirm before committing to a directional view.
+
 LIVE MARKET ANALYSIS:
 - You have access to get_market_snapshot which returns a LIVE SPOT PRICE (real-time from API), plus cached candle data for ATR, regime state, key S/R levels, daily trend, upcoming events, and Asian market sentiment
 - The snapshot shows "LIVE SPOT PRICE" at the top — ALWAYS use this as the current price when reporting to the user. The candle close prices below it may be minutes to hours old.
