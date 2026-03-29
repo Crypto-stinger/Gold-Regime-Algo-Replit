@@ -1396,12 +1396,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       return res.status(400).json({ error: "CTRADER_CLIENT_ID not configured" });
     }
     const host = process.env.REPLIT_DEV_DOMAIN || req.get("host") || "localhost:5000";
-    const redirectUri = `https://${host}/api/ctrader/callback`;
+    const redirectUri = `https://${host}/oauth/callback`;
     const authUrl = `https://openapi.ctrader.com/apps/auth?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=trading`;
     res.json({ authUrl, redirectUri });
   });
 
-  app.get("/api/ctrader/callback", async (req, res) => {
+  app.get("/oauth/callback", async (req, res) => {
     const code = req.query.code as string;
     if (!code) {
       return res.status(400).send("Missing authorization code from cTrader. Please try again.");
@@ -1414,7 +1414,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
 
     const host = process.env.REPLIT_DEV_DOMAIN || req.get("host") || "localhost:5000";
-    const redirectUri = `https://${host}/api/ctrader/callback`;
+    const redirectUri = `https://${host}/oauth/callback`;
 
     try {
       const tokenUrl = `https://openapi.ctrader.com/apps/token?grant_type=authorization_code&code=${encodeURIComponent(code)}&redirect_uri=${encodeURIComponent(redirectUri)}&client_id=${encodeURIComponent(clientId)}&client_secret=${encodeURIComponent(clientSecret)}`;
