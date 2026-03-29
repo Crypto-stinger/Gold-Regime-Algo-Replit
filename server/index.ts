@@ -5,6 +5,7 @@ import { createServer } from "http";
 import https from "https";
 import { loadCachedDataFromDB, autoRefreshIfStale } from "./data-fetcher";
 import { autoConnectAndTrade } from "./routes";
+import { startGoldviewfxScheduler } from "./goldviewfx-fetcher";
 
 const app = express();
 const httpServer = createServer(app);
@@ -156,6 +157,7 @@ app.get("/healthz", (_req, res) => {
           } catch (err: any) {
             log(`Auto-connect failed: ${err.message}`, "startup");
           }
+          startGoldviewfxScheduler();
         });
 
       if (process.env.NODE_ENV === "production") {

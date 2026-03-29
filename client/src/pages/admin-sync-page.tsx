@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
-import { Download, Upload, Database, RefreshCw, CheckCircle2, AlertCircle, Trash2, Settings, ThumbsUp, ThumbsDown, ArrowRight, Clock, Check, X } from "lucide-react";
+import { Download, Upload, Database, RefreshCw, CheckCircle2, AlertCircle, Trash2, Settings, ThumbsUp, ThumbsDown, ArrowRight, Clock, Check, X, Newspaper, ExternalLink } from "lucide-react";
 
 type DataCounts = {
   backtests: number;
@@ -214,6 +214,8 @@ export default function AdminSyncPage() {
         </Card>
       )}
 
+      <AnalystIdeasSection />
+
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -394,6 +396,86 @@ function StatDelta({ label, current, proposed, suffix, higherIsBetter = true }: 
         </span>
       </div>
     </div>
+  );
+}
+
+function AnalystIdeasSection() {
+  const { toast } = useToast();
+  const ideasQuery = useQuery<Array<{ id: number; source: string; title: string; url: string; content: string; fetched_at: string }>>({
+    queryKey: ["/api/analyst-ideas"],
+  });
+
+  const refreshMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/analyst-ideas/refresh");
+      return await res.json();
+    },
+    onSuccess: (data: any) => {
+      toast({ title: "Analyst ideas refreshed", description: `${data.refreshed} ideas updated` });
+      queryClient.invalidateQueries({ queryKey: ["/api/analyst-ideas"] });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Refresh failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const ideas = ideasQuery.data || [];
+
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex items-center justify-between">
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              <Newspaper className="w-5 h-5" />
+              Goldviewfx Analyst Feed
+            </CardTitle>
+            <CardDescription>Latest gold analysis from Goldviewfx on TradingView — auto-fetched every 6h and injected into AI context</CardDescription>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => refreshMutation.mutate()}
+            disabled={refreshMutation.isPending}
+            data-testid="button-refresh-analyst"
+          >
+            <RefreshCw className={`w-4 h-4 mr-1 ${refreshMutation.isPending ? 'animate-spin' : ''}`} />
+            Refresh Now
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {ideasQuery.isLoading ? (
+          <div className="text-sm text-muted-foreground">Loading analyst ideas...</div>
+        ) : ideas.length === 0 ? (
+          <div className="text-sm text-muted-foreground">No analyst ideas stored yet. Click Refresh to fetch the latest.</div>
+        ) : (
+          <div className="space-y-3">
+            {ideas.map((idea) => {
+              const age = Math.round((Date.now() - new Date(idea.fetched_at).getTime()) / (1000 * 60 * 60));
+              const ageStr = age < 1 ? "just now" : age < 24 ? `${age}h ago` : `${Math.round(age / 24)}d ago`;
+              return (
+                <div key={idea.id} className="border rounded-md p-3 space-y-2" data-testid={`analyst-idea-${idea.id}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Badge variant="outline" className="text-xs">{idea.source}</Badge>
+                      <span className="font-medium text-sm truncate">{idea.title}</span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-xs text-muted-foreground">{ageStr}</span>
+                      <a href={idea.url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    </div>
+                  </div>
+                  <p className="text-xs text-muted-foreground line-clamp-3">{idea.content}</p>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 

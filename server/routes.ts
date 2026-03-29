@@ -261,6 +261,28 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  app.get("/api/analyst-ideas", async (_req, res) => {
+    try {
+      const { pool } = await import("./storage");
+      const result = await pool.query(
+        `SELECT id, source, title, url, content, fetched_at FROM analyst_ideas ORDER BY fetched_at DESC LIMIT 10`
+      );
+      res.json(result.rows);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post("/api/analyst-ideas/refresh", async (_req, res) => {
+    try {
+      const { fetchGoldviewfxIdeas } = await import("./goldviewfx-fetcher");
+      const count = await fetchGoldviewfxIdeas();
+      res.json({ refreshed: count });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   app.get("/api/locked-params/proposals", async (_req, res) => {
     try {
       const proposals = await storage.listLockedParamsProposals();

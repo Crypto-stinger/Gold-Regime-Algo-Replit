@@ -957,12 +957,17 @@ export async function getChatResponse(
     const lp = await getLP();
     lockedParamsContext = `\n\nCURRENT LOCKED PARAMS (live production):\n${JSON.stringify(lp, null, 2)}`;
   } catch { }
+  let analystContext = '';
+  try {
+    const { getLatestAnalystIdeas } = await import("./goldviewfx-fetcher");
+    analystContext = await getLatestAnalystIdeas();
+  } catch { }
   const messages: Array<any> = [
     { role: "system", content: buildChatSystemPrompt() },
   ];
 
-  if (contextData || savedStrategiesSummary || journalContext || lockedParamsContext) {
-    messages.push({ role: "user", content: `[CONTEXT — current backtest data and history]\n${contextData}${savedStrategiesSummary}${journalContext}${lockedParamsContext}` });
+  if (contextData || savedStrategiesSummary || journalContext || lockedParamsContext || analystContext) {
+    messages.push({ role: "user", content: `[CONTEXT — current backtest data and history]\n${contextData}${savedStrategiesSummary}${journalContext}${lockedParamsContext}${analystContext}` });
     messages.push({ role: "assistant", content: "I have the backtest context and optimization journal loaded. I can see what changes previously worked or didn't. I can run backtests, analyze results, and optimize parameters. What would you like me to do?" });
   }
 

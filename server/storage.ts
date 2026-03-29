@@ -61,7 +61,7 @@ export interface IStorage {
   updateLockedParamsProposalStatus(id: string, status: "approved" | "rejected"): Promise<void>;
 }
 
-const pool = new pg.Pool({
+export const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000,
@@ -145,6 +145,17 @@ const priceTableReady = (async () => {
       rationale TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL DEFAULT 'pending',
       backtest_id VARCHAR(64)
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS analyst_ideas (
+      id SERIAL PRIMARY KEY,
+      source TEXT NOT NULL DEFAULT 'goldviewfx',
+      title TEXT NOT NULL,
+      url TEXT NOT NULL UNIQUE,
+      content TEXT NOT NULL,
+      published_at TEXT,
+      fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
 })().catch((err) => console.error("Failed to create tables:", err));
