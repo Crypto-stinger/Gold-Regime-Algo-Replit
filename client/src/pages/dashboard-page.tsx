@@ -240,9 +240,23 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Market Hours Status */}
+      {/* Market Hours Status + cTrader Price Widget */}
       <div className="px-6 pt-4">
-        <MarketHoursIndicator />
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-4">
+          <div className="flex flex-col gap-4">
+            <MarketHoursIndicator />
+          </div>
+          <Card data-testid="card-ctrader-widget" className="overflow-hidden">
+            <CardContent className="p-0 h-[250px]">
+              <iframe
+                src="https://ct.spotware.com/widget-single?frame=525252&frametext=ffffff&background=292929&grid=ffffff1f&symbolname=ffffff&spread=ffffff&pricerising=009345&pricefalling=f05824&priceneutral=808080&staleprice=ffffff&feedlev=ffffff&feedam=ffffff&hl=ffffff&scroll=808080&btbidask=ffffff&button=009345&buttontext=ffffff&themetype=palette&palettename=dark&s="
+                style={{ border: 0, height: "100%", width: "100%" }}
+                title="XAUUSD cTrader Price Widget"
+                data-testid="iframe-ctrader-widget"
+              />
+            </CardContent>
+          </Card>
+        </div>
       </div>
 
       {/* Asian Markets Banner */}
