@@ -188,7 +188,7 @@ export class LiveTrader extends EventEmitter {
     const belowDailyLoss = !(this.dailyPnl < 0 && dailyLossPct >= LOCKED_PARAMS.maxDailyLossPct);
     const noOpenPosition = this.api.currentPositions.length === 0;
 
-    const hasRangeData = rangeHigh > 0 && rangeLow > 0 && rangeWidth > 0;
+    const hasRangeData = rangeHigh > 0 && rangeLow > 0 && rangeWidth > 0 && price > 0;
     const distToSupport = hasRangeData ? price - rangeLow : 0;
     const distToResistance = hasRangeData ? rangeHigh - price : 0;
     const nearSupport = hasRangeData && distToSupport >= 0 && distToSupport <= LOCKED_PARAMS.retestBuffer;

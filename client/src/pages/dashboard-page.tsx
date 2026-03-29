@@ -8,11 +8,11 @@ import {
   Area, AreaChart, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend, BarChart, Bar,
 } from "recharts";
-import { TrendingUp, TrendingDown, Target, Activity, BarChart3, FlaskConical, ArrowRight, Trophy, Ban, Globe, Search, Trash2, Clock, Eye } from "lucide-react";
+import { TrendingUp, TrendingDown, Target, Activity, BarChart3, FlaskConical, ArrowRight, Trophy, Ban, Globe, Search, Trash2, Clock, Eye, Circle } from "lucide-react";
+import { useState, useEffect } from "react";
 import { ExportMenu } from "@/components/export-menu";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { useState } from "react";
 import type { BacktestResult } from "@shared/schema";
 
 type BacktestSummary = Omit<BacktestResult, "trades" | "equityCurve"> & { tradeCount: number };
@@ -49,6 +49,120 @@ function StatCard({ label, value, sub, positive, icon: Icon, loading }: {
             </div>
           </div>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+type SessionInfo = {
+  name: string;
+  startUtc: number;
+  endUtc: number;
+  color: string;
+};
+
+const SESSIONS: SessionInfo[] = [
+  { name: "Sydney", startUtc: 21, endUtc: 6, color: "text-purple-400" },
+  { name: "Tokyo", startUtc: 0, endUtc: 9, color: "text-pink-400" },
+  { name: "London", startUtc: 7, endUtc: 16, color: "text-blue-400" },
+  { name: "New York", startUtc: 13, endUtc: 22, color: "text-amber-400" },
+];
+
+function isSessionOpen(session: SessionInfo, utcHour: number): boolean {
+  if (session.startUtc < session.endUtc) {
+    return utcHour >= session.startUtc && utcHour < session.endUtc;
+  }
+  return utcHour >= session.startUtc || utcHour < session.endUtc;
+}
+
+function isForexMarketOpen(now: Date): boolean {
+  const utcDay = now.getUTCDay();
+  const utcHour = now.getUTCHours();
+  if (utcDay === 6) return false;
+  if (utcDay === 0 && utcHour < 21) return false;
+  if (utcDay === 5 && utcHour >= 21) return false;
+  return true;
+}
+
+function formatSessionTime(utcHour: number): string {
+  const d = new Date();
+  d.setUTCHours(utcHour, 0, 0, 0);
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
+}
+
+function getNextOpenTime(): string {
+  const now = new Date();
+  const target = new Date(now);
+  const utcDay = now.getUTCDay();
+  if (utcDay === 6) {
+    target.setUTCDate(target.getUTCDate() + (7 - utcDay));
+  } else if (utcDay === 0 && now.getUTCHours() < 21) {
+    // same day at 21:00 UTC
+  } else {
+    target.setUTCDate(target.getUTCDate() + 1);
+  }
+  target.setUTCHours(21, 0, 0, 0);
+  if (target <= now) target.setUTCDate(target.getUTCDate() + 1);
+  return target.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true }) + " " +
+    target.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+function MarketHoursIndicator() {
+  const [now, setNow] = useState(new Date());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const utcHour = now.getUTCHours();
+  const marketOpen = isForexMarketOpen(now);
+
+  return (
+    <Card data-testid="card-market-hours">
+      <CardContent className="py-3 px-5">
+        <div className="flex items-center gap-4 flex-wrap">
+          <div className="flex items-center gap-2 shrink-0">
+            <Clock className="w-3.5 h-3.5 text-primary" />
+            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">XAUUSD Market</span>
+            {marketOpen ? (
+              <Badge className="bg-emerald-500/20 text-emerald-400 border-emerald-500/30 text-xs" data-testid="badge-market-open">
+                <Circle className="w-2 h-2 mr-1 fill-emerald-400" />OPEN
+              </Badge>
+            ) : (
+              <Badge className="bg-red-500/20 text-red-400 border-red-500/30 text-xs" data-testid="badge-market-closed">
+                <Circle className="w-2 h-2 mr-1 fill-red-400" />CLOSED
+              </Badge>
+            )}
+          </div>
+
+          {!marketOpen && (
+            <span className="text-xs text-muted-foreground" data-testid="text-next-open">
+              Opens {getNextOpenTime()}
+            </span>
+          )}
+
+          <div className="flex items-center gap-3 ml-auto flex-wrap">
+            {SESSIONS.map((session) => {
+              const open = marketOpen && isSessionOpen(session, utcHour);
+              return (
+                <div
+                  key={session.name}
+                  className="flex items-center gap-1.5"
+                  data-testid={`session-${session.name.toLowerCase().replace(/\s/g, "-")}`}
+                >
+                  <Circle className={`w-2 h-2 ${open ? "fill-emerald-400 text-emerald-400" : "fill-red-400 text-red-400"}`} />
+                  <span className={`text-xs font-medium ${open ? session.color : "text-muted-foreground"}`}>
+                    {session.name}
+                  </span>
+                  <span className="text-xs text-muted-foreground hidden sm:inline">
+                    {formatSessionTime(session.startUtc)}–{formatSessionTime(session.endUtc)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       </CardContent>
     </Card>
   );
@@ -124,6 +238,11 @@ export default function DashboardPage() {
             </Button>
           </div>
         </div>
+      </div>
+
+      {/* Market Hours Status */}
+      <div className="px-6 pt-4">
+        <MarketHoursIndicator />
       </div>
 
       {/* Asian Markets Banner */}
