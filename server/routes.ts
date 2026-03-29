@@ -68,6 +68,10 @@ export async function autoConnectAndTrade(): Promise<void> {
     activeLiveTrader = new LiveTrader(activeCTraderAPI);
     await activeLiveTrader.start();
     console.log("[auto-connect] Live trader started successfully — trading is now active");
+
+    const { startAIMonitor } = await import("./ai-monitor");
+    startAIMonitor(activeLiveTrader);
+    console.log("[auto-connect] AI monitor started — continuous learning active");
   } catch (err: any) {
     console.error(`[auto-connect] Failed to auto-connect/start: ${err.message}`);
     if (activeLiveTrader) {
@@ -1737,6 +1741,46 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         leverage: status.leverage,
         lastSpot: status.lastSpot,
       });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/ai-monitor/status", async (req, res) => {
+    try {
+      const { getAIMonitorStatus } = await import("./ai-monitor");
+      const status = await getAIMonitorStatus();
+      res.json(status);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/ai-monitor/decisions", async (req, res) => {
+    try {
+      const limit = parseInt(req.query.limit as string) || 50;
+      const decisions = await storage.getRecentTradeDecisions(limit);
+      res.json(decisions);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/ai-monitor/observations", async (req, res) => {
+    try {
+      const limit = parseInt(req.query.limit as string) || 50;
+      const observations = await storage.getRecentObservations(limit);
+      res.json(observations);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/ai-monitor/learnings", async (req, res) => {
+    try {
+      const category = req.query.category as string | undefined;
+      const learnings = await storage.getLearnings(category, 0);
+      res.json(learnings);
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }

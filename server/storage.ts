@@ -158,6 +158,52 @@ const priceTableReady = (async () => {
       fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS market_observations (
+      id SERIAL PRIMARY KEY,
+      timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      price NUMERIC NOT NULL,
+      bid NUMERIC,
+      ask NUMERIC,
+      spread NUMERIC,
+      atr_h1 NUMERIC,
+      atr_h4 NUMERIC,
+      regime TEXT,
+      range_high NUMERIC,
+      range_low NUMERIC,
+      session TEXT,
+      conditions JSONB NOT NULL DEFAULT '{}',
+      notes TEXT
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS trade_decisions (
+      id SERIAL PRIMARY KEY,
+      timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      decision TEXT NOT NULL,
+      side TEXT,
+      price NUMERIC NOT NULL,
+      regime TEXT,
+      conditions JSONB NOT NULL DEFAULT '{}',
+      block_reason TEXT,
+      signal_details JSONB,
+      market_context JSONB NOT NULL DEFAULT '{}',
+      outcome TEXT,
+      pnl NUMERIC,
+      notes TEXT
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS ai_learnings (
+      id SERIAL PRIMARY KEY,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      category TEXT NOT NULL,
+      insight TEXT NOT NULL,
+      confidence NUMERIC DEFAULT 0.5,
+      source_data JSONB,
+      times_reinforced INTEGER DEFAULT 1
+    )
+  `);
 })().catch((err) => console.error("Failed to create tables:", err));
 
 export class DatabaseStorage implements IStorage {
@@ -567,6 +613,108 @@ export class DatabaseStorage implements IStorage {
   async updateLockedParamsProposalStatus(id: string, status: "approved" | "rejected"): Promise<void> {
     await priceTableReady;
     await pool.query(`UPDATE locked_params_proposals SET status = $1 WHERE id = $2`, [status, id]);
+  }
+
+  async saveMarketObservation(obs: {
+    price: number; bid?: number; ask?: number; spread?: number;
+    atrH1?: number; atrH4?: number; regime?: string;
+    rangeHigh?: number; rangeLow?: number; session?: string;
+    conditions?: Record<string, any>; notes?: string;
+  }): Promise<void> {
+    await priceTableReady;
+    await pool.query(
+      `INSERT INTO market_observations (price, bid, ask, spread, atr_h1, atr_h4, regime, range_high, range_low, session, conditions, notes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      [obs.price, obs.bid, obs.ask, obs.spread, obs.atrH1, obs.atrH4, obs.regime,
+       obs.rangeHigh, obs.rangeLow, obs.session, JSON.stringify(obs.conditions || {}), obs.notes]
+    );
+  }
+
+  async getRecentObservations(limit = 50): Promise<any[]> {
+    await priceTableReady;
+    const { rows } = await pool.query(`SELECT * FROM market_observations ORDER BY timestamp DESC LIMIT $1`, [limit]);
+    return rows;
+  }
+
+  async saveTradeDecision(dec: {
+    decision: string; side?: string; price: number; regime?: string;
+    conditions?: Record<string, any>; blockReason?: string;
+    signalDetails?: Record<string, any>; marketContext?: Record<string, any>;
+    outcome?: string; pnl?: number; notes?: string;
+  }): Promise<number> {
+    await priceTableReady;
+    const { rows } = await pool.query(
+      `INSERT INTO trade_decisions (decision, side, price, regime, conditions, block_reason, signal_details, market_context, outcome, pnl, notes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+      [dec.decision, dec.side, dec.price, dec.regime, JSON.stringify(dec.conditions || {}),
+       dec.blockReason, dec.signalDetails ? JSON.stringify(dec.signalDetails) : null,
+       JSON.stringify(dec.marketContext || {}), dec.outcome, dec.pnl, dec.notes]
+    );
+    return rows[0].id;
+  }
+
+  async updateTradeDecisionOutcome(id: number, outcome: string, pnl?: number): Promise<void> {
+    await priceTableReady;
+    await pool.query(`UPDATE trade_decisions SET outcome = $1, pnl = $2 WHERE id = $3`, [outcome, pnl, id]);
+  }
+
+  async getRecentTradeDecisions(limit = 100): Promise<any[]> {
+    await priceTableReady;
+    const { rows } = await pool.query(`SELECT * FROM trade_decisions ORDER BY timestamp DESC LIMIT $1`, [limit]);
+    return rows;
+  }
+
+  async getTradeDecisionStats(): Promise<{ total: number; entries: number; skips: number; wins: number; losses: number; totalPnl: number }> {
+    await priceTableReady;
+    const { rows } = await pool.query(`
+      SELECT
+        COUNT(*)::int as total,
+        COUNT(*) FILTER (WHERE decision = 'entry')::int as entries,
+        COUNT(*) FILTER (WHERE decision = 'skip')::int as skips,
+        COUNT(*) FILTER (WHERE outcome = 'win')::int as wins,
+        COUNT(*) FILTER (WHERE outcome = 'loss')::int as losses,
+        COALESCE(SUM(pnl) FILTER (WHERE pnl IS NOT NULL), 0)::float as total_pnl
+      FROM trade_decisions
+    `);
+    return rows[0];
+  }
+
+  async saveLearning(category: string, insight: string, confidence = 0.5, sourceData?: Record<string, any>): Promise<void> {
+    await priceTableReady;
+    const { rows } = await pool.query(
+      `SELECT id, times_reinforced FROM ai_learnings WHERE category = $1 AND insight = $2 LIMIT 1`,
+      [category, insight]
+    );
+    if (rows.length > 0) {
+      await pool.query(
+        `UPDATE ai_learnings SET times_reinforced = times_reinforced + 1, confidence = LEAST(confidence + 0.1, 1.0) WHERE id = $1`,
+        [rows[0].id]
+      );
+    } else {
+      await pool.query(
+        `INSERT INTO ai_learnings (category, insight, confidence, source_data) VALUES ($1,$2,$3,$4)`,
+        [category, insight, confidence, sourceData ? JSON.stringify(sourceData) : null]
+      );
+    }
+  }
+
+  async getLearnings(category?: string, minConfidence = 0): Promise<any[]> {
+    await priceTableReady;
+    let query = `SELECT * FROM ai_learnings WHERE confidence >= $1`;
+    const params: any[] = [minConfidence];
+    if (category) {
+      query += ` AND category = $2`;
+      params.push(category);
+    }
+    query += ` ORDER BY confidence DESC, times_reinforced DESC LIMIT 100`;
+    const { rows } = await pool.query(query, params);
+    return rows;
+  }
+
+  async getObservationCount(): Promise<number> {
+    await priceTableReady;
+    const { rows } = await pool.query(`SELECT COUNT(*)::int as count FROM market_observations`);
+    return rows[0].count;
   }
 }
 

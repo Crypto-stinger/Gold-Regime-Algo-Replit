@@ -28,6 +28,10 @@ The application employs a decoupled frontend-backend architecture.
 -   **Dynamic Locked Parameters**: Critical strategy parameters are stored in the PostgreSQL `locked_params` table, allowing AI to propose changes via a user-reviewable approval flow in the Admin UI.
 -   **Trading Costs**: The backtest engine accurately models real-world trading costs (spread, slippage, commission) to match cTrader execution.
 -   **AI Price Structure Analysis**: The AI advisor's system prompt incorporates structural price reading methodologies (e.g., Goldviewfx) to provide informed directional bias and strategy recommendations. An automated fetcher updates the AI with daily analyst ideas.
+-   **AI Continuous Learning System (`ai-monitor.ts`)**: Runs autonomously during market hours. Records hourly market observations to `market_observations` table. Logs every trade decision (entry or skip with reason) to `trade_decisions` table. Performs hourly AI reviews that generate learnings stored in `ai_learnings` table. Learnings are fed back into the AI advisor's prompts, creating incremental intelligence. Categories: regime_behavior, entry_timing, risk_management, market_structure, spread_patterns, news_impact, session_patterns, price_action.
+-   **13 Trading Safeguards**: Market open check (weekends), rollover gap (21-22 UTC), session filter (shared with backtest), entry window, news blackout (±30 min), spread anomaly (3x normal), max trades/day, consecutive loss limit, max drawdown (25%), daily loss limit (2%), no duplicate positions, regime filter, gap filter. All visible on dashboard conditions panel.
+-   **New DB Tables**: `market_observations` (hourly snapshots), `trade_decisions` (every entry/skip with context), `ai_learnings` (accumulated AI insights with confidence scores and reinforcement counts).
+-   **API Endpoints**: `/api/ai-monitor/status`, `/api/ai-monitor/decisions`, `/api/ai-monitor/observations`, `/api/ai-monitor/learnings`.
 
 ## External Dependencies
 -   **Twelve Data**: For real-time and historical XAUUSD prices and Asian market indices.

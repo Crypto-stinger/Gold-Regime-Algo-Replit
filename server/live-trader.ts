@@ -5,6 +5,7 @@ import type { Candle, RegimeState } from "../shared/schema";
 import { getCachedData } from "./data-fetcher";
 import { getLockedParams, getDefaultLockedParams } from "./locked-params";
 import { inSession as sharedInSession } from "./filters";
+import { storage } from "./storage";
 
 let LOCKED_PARAMS = getDefaultLockedParams();
 
@@ -527,6 +528,13 @@ export class LiveTrader extends EventEmitter {
       if (currentEquity > this.peak) {
         this.peak = currentEquity;
       }
+
+      const outcome = pnl >= 0 ? "win" : "loss";
+      if (this.lastTradeDecisionId) {
+        storage.updateTradeDecisionOutcome(this.lastTradeDecisionId, outcome, pnl)
+          .catch(err => console.error("[Decision] outcome update error:", err.message));
+        this.lastTradeDecisionId = null;
+      }
     }
   }
 
@@ -691,8 +699,72 @@ export class LiveTrader extends EventEmitter {
     return spreadPoints > maxSpread;
   }
 
+  private lastObservationHour = -1;
+  private lastTradeDecisionId: number | null = null;
+
+  private recordObservation() {
+    const spot = this.api.currentSpot;
+    const spread = spot && spot.bid > 0 && spot.ask > 0 ? spot.ask - spot.bid : 0;
+    const analysis = this.getAnalysis();
+    const condMap: Record<string, boolean> = {};
+    for (const c of analysis.conditions) condMap[c.name] = c.met;
+
+    storage.saveMarketObservation({
+      price: this.currentPrice,
+      bid: spot?.bid,
+      ask: spot?.ask,
+      spread,
+      atrH1: analysis.atrH1,
+      atrH4: analysis.atrH4,
+      regime: this.regime,
+      rangeHigh: analysis.rangeHigh,
+      rangeLow: analysis.rangeLow,
+      session: LOCKED_PARAMS.sessionMode,
+      conditions: condMap,
+    }).catch(err => console.error("[Observation] save error:", err.message));
+  }
+
+  private recordDecision(decision: string, blockReason?: string, signalDetails?: Record<string, any>) {
+    const spot = this.api.currentSpot;
+    const spread = spot && spot.bid > 0 && spot.ask > 0 ? spot.ask - spot.bid : 0;
+    const balance = this.accountBalance + this.totalPnl;
+    const drawdown = this.peak > 0 ? (this.peak - balance) / this.peak * 100 : 0;
+
+    storage.saveTradeDecision({
+      decision,
+      side: signalDetails?.side,
+      price: this.currentPrice,
+      regime: this.regime,
+      conditions: {
+        utcHour: new Date().getUTCHours(),
+        spread,
+        drawdown: +drawdown.toFixed(2),
+        dailyPnl: +this.dailyPnl.toFixed(2),
+        tradesToday: this.tradesToday,
+        consecutiveLosses: this.consecutiveLosses,
+        balance: +balance.toFixed(2),
+      },
+      blockReason,
+      signalDetails,
+      marketContext: {
+        regime: this.regime,
+        atrH1: this.h1Bars.length >= 15 ? calcATR(this.h1Bars, 14).slice(-1)[0] || 0 : 0,
+        h1Bars: this.h1Bars.length,
+        h4Bars: this.h4Bars.length,
+        sessionMode: LOCKED_PARAMS.sessionMode,
+      },
+    }).then(id => {
+      if (decision === "entry") this.lastTradeDecisionId = id;
+    }).catch(err => console.error("[Decision] save error:", err.message));
+  }
+
   private evaluateEntry(utcHour: number) {
     if (!this.running) return;
+
+    if (!this.isMarketClosed() && utcHour !== this.lastObservationHour) {
+      this.lastObservationHour = utcHour;
+      this.recordObservation();
+    }
 
     if (this.isMarketClosed()) {
       return;
@@ -700,31 +772,37 @@ export class LiveTrader extends EventEmitter {
 
     if (this.isRolloverPeriod(utcHour)) {
       this.log("info", `No trade: rollover period (${utcHour}:00 UTC) — spreads widen, avoid entries`);
+      this.recordDecision("skip", "rollover_period");
       return;
     }
 
     if (this.regime === "no_trade") {
       this.log("info", `No trade: regime is no_trade`);
+      this.recordDecision("skip", "regime_no_trade");
       return;
     }
 
     if (!this.isInSession(utcHour)) {
       this.log("info", `No trade: outside session (hour=${utcHour} UTC)`);
+      this.recordDecision("skip", "outside_session");
       return;
     }
 
     if (!this.isInEntryWindow(utcHour)) {
       this.log("info", `No trade: outside entry window (hour=${utcHour})`);
+      this.recordDecision("skip", "outside_entry_window");
       return;
     }
 
     if (this.tradesToday >= LOCKED_PARAMS.maxTradesPerDay) {
       this.log("warning", `No trade: max daily trades (${this.tradesToday}/${LOCKED_PARAMS.maxTradesPerDay})`);
+      this.recordDecision("skip", "max_daily_trades");
       return;
     }
 
     if (this.consecutiveLosses >= LOCKED_PARAMS.maxConsecutiveLosses) {
       this.log("warning", `No trade: consecutive losses (${this.consecutiveLosses}/${LOCKED_PARAMS.maxConsecutiveLosses})`);
+      this.recordDecision("skip", "consecutive_losses");
       return;
     }
 
@@ -732,33 +810,47 @@ export class LiveTrader extends EventEmitter {
     const drawdown = (this.peak - balance) / this.peak * 100;
     if (drawdown >= LOCKED_PARAMS.maxDrawdownPct) {
       this.log("warning", `No trade: max drawdown breached (${drawdown.toFixed(1)}%/${LOCKED_PARAMS.maxDrawdownPct}%)`);
+      this.recordDecision("skip", "max_drawdown");
       return;
     }
 
     const dailyLossPct = Math.abs(this.dailyPnl) / balance * 100;
     if (this.dailyPnl < 0 && dailyLossPct >= LOCKED_PARAMS.maxDailyLossPct) {
       this.log("warning", `No trade: daily loss limit (${dailyLossPct.toFixed(1)}%/${LOCKED_PARAMS.maxDailyLossPct}%)`);
+      this.recordDecision("skip", "daily_loss_limit");
       return;
     }
 
     if (this.api.currentPositions.length > 0) {
       this.log("info", "No trade: position already open");
+      this.recordDecision("skip", "position_open");
       return;
     }
 
     if (this.isSpreadTooWide()) {
       this.log("warning", `No trade: spread too wide (>${(LOCKED_PARAMS.spreadPoints * 3).toFixed(2)} points) — abnormal market conditions`);
+      this.recordDecision("skip", "spread_too_wide");
       return;
     }
 
     if (this.isNearNewsEvent()) {
       this.log("warning", `No trade: within news blackout (±${LOCKED_PARAMS.newsBeforeMin}/${LOCKED_PARAMS.newsAfterMin} min)`);
+      this.recordDecision("skip", "news_blackout");
       return;
     }
 
     const signal = this.generateSignal();
     if (signal) {
+      this.recordDecision("entry", undefined, {
+        side: signal.side,
+        volume: signal.volume,
+        sl: signal.sl,
+        tp: signal.tp,
+        atrStop: signal.sl ? Math.abs(this.currentPrice - signal.sl) : 0,
+      });
       this.executeSignal(signal);
+    } else {
+      this.recordDecision("skip", "no_signal");
     }
   }
 

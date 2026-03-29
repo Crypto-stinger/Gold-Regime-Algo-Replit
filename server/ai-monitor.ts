@@ -1,0 +1,218 @@
+import { openai as replit_openai } from "./replit_integrations/audio/client";
+import { storage } from "./storage";
+import { getCachedData, getDataFreshness } from "./data-fetcher";
+import { getLockedParams } from "./locked-params";
+import { calcATR, calcBBWidth } from "./regime-engine";
+import type { LiveTrader } from "./live-trader";
+
+const openai = replit_openai;
+const AI_MODEL = process.env.OPENAI_MODEL || "gpt-4o";
+
+let monitorInterval: NodeJS.Timeout | null = null;
+let activeLiveTrader: LiveTrader | null = null;
+let lastReviewHour = -1;
+
+export function setMonitorTrader(trader: LiveTrader) {
+  activeLiveTrader = trader;
+}
+
+export function startAIMonitor(trader: LiveTrader) {
+  activeLiveTrader = trader;
+  if (monitorInterval) clearInterval(monitorInterval);
+
+  monitorInterval = setInterval(() => {
+    runMonitorCycle().catch(err => console.error("[AI Monitor] cycle error:", err.message));
+  }, 5 * 60 * 1000);
+
+  console.log("[AI Monitor] Started — reviewing market every 5 minutes, deep analysis every hour");
+}
+
+export function stopAIMonitor() {
+  if (monitorInterval) {
+    clearInterval(monitorInterval);
+    monitorInterval = null;
+  }
+  console.log("[AI Monitor] Stopped");
+}
+
+async function runMonitorCycle() {
+  if (!activeLiveTrader || !activeLiveTrader.isRunning) return;
+
+  const now = new Date();
+  const utcDay = now.getUTCDay();
+  const utcHour = now.getUTCHours();
+
+  if (utcDay === 0 || utcDay === 6) return;
+  if (utcHour < 6 || utcHour > 22) return;
+
+  if (utcHour !== lastReviewHour) {
+    lastReviewHour = utcHour;
+    await runHourlyReview();
+  }
+}
+
+async function runHourlyReview() {
+  try {
+    const state = activeLiveTrader!.getState();
+    const analysis = activeLiveTrader!.getAnalysis();
+    const decisions = await storage.getRecentTradeDecisions(20);
+    const observations = await storage.getRecentObservations(12);
+    const learnings = await storage.getLearnings(undefined, 0.3);
+    const decisionStats = await storage.getTradeDecisionStats();
+    const cached = getCachedData();
+    const params = await getLockedParams();
+
+    const events = (cached as any)?.events || [];
+    const upcomingEvents = events
+      .filter((e: any) => new Date(e.timestamp || e.date).getTime() > Date.now())
+      .slice(0, 5);
+
+    const recentDecisionSummary = decisions.slice(0, 10).map((d: any) => {
+      return `${new Date(d.timestamp).toISOString().substring(11, 16)} UTC | ${d.decision.toUpperCase()} | ${d.block_reason || d.side || '-'} | price=$${Number(d.price).toFixed(2)} | regime=${d.regime}`;
+    }).join('\n');
+
+    const observationSummary = observations.slice(0, 6).map((o: any) => {
+      return `${new Date(o.timestamp).toISOString().substring(11, 16)} UTC | $${Number(o.price).toFixed(2)} | spread=$${Number(o.spread || 0).toFixed(2)} | ATR_H1=$${Number(o.atr_h1 || 0).toFixed(2)} | regime=${o.regime}`;
+    }).join('\n');
+
+    const learningSummary = learnings.slice(0, 20).map((l: any) => {
+      return `[${l.category}] (conf=${Number(l.confidence).toFixed(1)}, seen=${l.times_reinforced}x): ${l.insight}`;
+    }).join('\n');
+
+    const prompt = `You are the AI brain of a XAUUSD algorithmic trading system running on a live demo account (treated as real money). Your role is to continuously learn from real market behavior and improve over time.
+
+## CURRENT STATE
+- Price: $${state.currentPrice.toFixed(2)}
+- Regime: ${state.regime}
+- Positions: ${state.positions.length} open
+- Today's P&L: $${state.dailyPnl.toFixed(2)}
+- Total P&L: $${state.totalPnl.toFixed(2)}
+- Trades today: ${state.tradestoday}/${params.maxTradesPerDay}
+- Consecutive losses: ${state.consecutiveLosses}/${params.maxConsecutiveLosses}
+- Balance: $${(state.params.startingBalance + state.totalPnl).toFixed(2)}
+
+## RECENT DECISIONS (last 10)
+${recentDecisionSummary || 'No decisions recorded yet'}
+
+## RECENT MARKET OBSERVATIONS (hourly snapshots)
+${observationSummary || 'No observations yet'}
+
+## LIFETIME STATS
+- Total decisions: ${decisionStats.total} (${decisionStats.entries} entries, ${decisionStats.skips} skips)
+- Outcomes: ${decisionStats.wins} wins, ${decisionStats.losses} losses
+- Total realized P&L: $${decisionStats.totalPnl.toFixed(2)}
+
+## YOUR ACCUMULATED LEARNINGS
+${learningSummary || 'No learnings yet — this is a fresh start. Begin building knowledge.'}
+
+## UPCOMING EVENTS
+${upcomingEvents.map((e: any) => `${e.timestamp || e.date} | ${e.title || e.event}`).join('\n') || 'None upcoming'}
+
+## LOCKED PARAMETERS
+ATR Stop: ${params.atrStopMultiplier}x | RR: ${params.rewardRatio}:1 | Risk: ${params.riskPerTradePct}%
+Session: ${params.sessionMode} | Compression: ${params.compressionThreshold} | Expansion: ${params.expansionThreshold}
+
+## YOUR TASK
+Analyze the current market state and your recent performance. Generate NEW learnings or reinforce existing ones.
+
+Respond with a JSON object:
+{
+  "marketAssessment": "Brief current market read (2-3 sentences)",
+  "learnings": [
+    {
+      "category": "one of: regime_behavior, entry_timing, risk_management, market_structure, spread_patterns, news_impact, session_patterns, price_action",
+      "insight": "A specific, actionable observation (one sentence). Must be concrete, not generic.",
+      "confidence": 0.3-0.9
+    }
+  ],
+  "concerns": ["Any immediate risk concerns"],
+  "suggestion": "One concrete suggestion for the next review cycle, or null"
+}
+
+RULES:
+- Only generate learnings from REAL observations, never theoretical.
+- Each learning must be specific to what you actually see in the data.
+- If you see a pattern repeating, increase confidence. If contradicted, note it.
+- Max 3 learnings per cycle. Quality over quantity.
+- If market is quiet and nothing notable happened, return empty learnings array — don't force insights.`;
+
+    const response = await openai.chat.completions.create({
+      model: AI_MODEL,
+      messages: [{ role: "user", content: prompt }],
+      response_format: { type: "json_object" },
+      temperature: 0.3,
+      max_tokens: 1000,
+    });
+
+    const content = response.choices[0]?.message?.content;
+    if (!content) return;
+
+    const result = JSON.parse(content);
+
+    if (result.learnings && Array.isArray(result.learnings)) {
+      for (const learning of result.learnings) {
+        if (learning.insight && learning.category) {
+          await storage.saveLearning(
+            learning.category,
+            learning.insight,
+            learning.confidence || 0.5,
+            { source: "hourly_review", timestamp: new Date().toISOString() }
+          );
+        }
+      }
+      if (result.learnings.length > 0) {
+        console.log(`[AI Monitor] Recorded ${result.learnings.length} learning(s): ${result.learnings.map((l: any) => l.category).join(', ')}`);
+      }
+    }
+
+    if (result.marketAssessment) {
+      console.log(`[AI Monitor] Assessment: ${result.marketAssessment}`);
+    }
+
+    if (result.concerns && result.concerns.length > 0) {
+      console.log(`[AI Monitor] Concerns: ${result.concerns.join('; ')}`);
+    }
+
+  } catch (err: any) {
+    console.error("[AI Monitor] Review error:", err.message);
+  }
+}
+
+export async function getAIMonitorStatus() {
+  const learnings = await storage.getLearnings(undefined, 0);
+  const decisionStats = await storage.getTradeDecisionStats();
+  const obsCount = await storage.getObservationCount();
+
+  const byCategory: Record<string, number> = {};
+  for (const l of learnings) {
+    byCategory[l.category] = (byCategory[l.category] || 0) + 1;
+  }
+
+  return {
+    active: monitorInterval !== null,
+    totalLearnings: learnings.length,
+    learningsByCategory: byCategory,
+    totalObservations: obsCount,
+    decisionStats,
+    topLearnings: learnings
+      .sort((a: any, b: any) => (b.confidence * b.times_reinforced) - (a.confidence * a.times_reinforced))
+      .slice(0, 10)
+      .map((l: any) => ({
+        category: l.category,
+        insight: l.insight,
+        confidence: Number(l.confidence),
+        timesReinforced: l.times_reinforced,
+      })),
+  };
+}
+
+export async function getAILearningsSummary(): Promise<string> {
+  const learnings = await storage.getLearnings(undefined, 0.3);
+  if (learnings.length === 0) return "";
+
+  const lines = learnings.map((l: any) => {
+    return `[${l.category}] (confidence=${Number(l.confidence).toFixed(1)}, reinforced=${l.times_reinforced}x): ${l.insight}`;
+  });
+
+  return `\n## AI ACCUMULATED LEARNINGS (${learnings.length} insights from live observation)\n${lines.join('\n')}`;
+}

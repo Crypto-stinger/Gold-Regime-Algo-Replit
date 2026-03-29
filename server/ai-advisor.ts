@@ -962,12 +962,30 @@ export async function getChatResponse(
     const { getLatestAnalystIdeas } = await import("./goldviewfx-fetcher");
     analystContext = await getLatestAnalystIdeas();
   } catch { }
+  let liveLearningsContext = '';
+  try {
+    const { getAILearningsSummary } = await import("./ai-monitor");
+    liveLearningsContext = await getAILearningsSummary();
+  } catch { }
+  let liveDecisionContext = '';
+  try {
+    const stats = await storage.getTradeDecisionStats();
+    const recent = await storage.getRecentTradeDecisions(10);
+    if (stats.total > 0) {
+      liveDecisionContext = `\n\n## LIVE TRADING RECORD\nTotal decisions: ${stats.total} (${stats.entries} entries, ${stats.skips} skips) | Wins: ${stats.wins} | Losses: ${stats.losses} | P&L: $${stats.totalPnl.toFixed(2)}`;
+      if (recent.length > 0) {
+        liveDecisionContext += `\nRecent:\n` + recent.slice(0, 5).map((d: any) =>
+          `  ${new Date(d.timestamp).toISOString().substring(0, 16)} | ${d.decision} ${d.block_reason || d.side || ''} | $${Number(d.price).toFixed(2)} | ${d.regime}`
+        ).join('\n');
+      }
+    }
+  } catch { }
   const messages: Array<any> = [
     { role: "system", content: buildChatSystemPrompt() },
   ];
 
-  if (contextData || savedStrategiesSummary || journalContext || lockedParamsContext || analystContext) {
-    messages.push({ role: "user", content: `[CONTEXT — current backtest data and history]\n${contextData}${savedStrategiesSummary}${journalContext}${lockedParamsContext}${analystContext}` });
+  if (contextData || savedStrategiesSummary || journalContext || lockedParamsContext || analystContext || liveLearningsContext || liveDecisionContext) {
+    messages.push({ role: "user", content: `[CONTEXT — current backtest data and history]\n${contextData}${savedStrategiesSummary}${journalContext}${lockedParamsContext}${analystContext}${liveLearningsContext}${liveDecisionContext}` });
     messages.push({ role: "assistant", content: "I have the backtest context and optimization journal loaded. I can see what changes previously worked or didn't. I can run backtests, analyze results, and optimize parameters. What would you like me to do?" });
   }
 
