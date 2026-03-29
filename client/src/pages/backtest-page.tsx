@@ -132,6 +132,8 @@ export default function BacktestPage() {
       rangeWidthBars: 7,
       midpointBandPct: 0.10,
       retestBuffer: 12.0,
+      minRangeATR: 1.5,
+      maxTrendATRRatio: 5.0,
       wickRatio: 0.5,
       executionTimeframe: "1h" as const,
       sessionMode: "London+NewYork",
@@ -176,7 +178,7 @@ export default function BacktestPage() {
           const keys = [
             'startingBalance', 'lotSize', 'atrPeriod', 'atrStopMultiplier', 'rewardRatio',
             'compressionThreshold', 'expansionThreshold', 'rangeWidthBars', 'midpointBandPct',
-            'retestBuffer', 'wickRatio', 'sessionMode', 'entryWindowBars', 'maxTradesPerDay',
+            'retestBuffer', 'minRangeATR', 'maxTrendATRRatio', 'wickRatio', 'sessionMode', 'entryWindowBars', 'maxTradesPerDay',
             'newsBeforeMin', 'newsAfterMin', 'gapFilterEnabled', 'gapThresholdAtr', 'gapCooldownBars',
             'sessionORBEnabled', 'trailingStopEnabled', 'trailingStopTriggerR', 'riskPerTradePct',
             'leverage', 'maxDrawdownPct', 'maxDailyLossPct', 'maxConsecutiveLosses', 'postLossCooldownBars',
@@ -995,6 +997,34 @@ export default function BacktestPage() {
                         <Slider min={0.5} max={50} step={0.5} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-retest-buffer" />
                       </FormControl>
                       <FormDescription className="text-xs">Buffer for near-level detection and acceptance</FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )} />
+
+                  <FormField control={form.control} name="minRangeATR" render={({ field }) => (
+                    <FormItem>
+                      <div className="flex items-center justify-between">
+                        <FormLabel>Min Range Width (x ATR)</FormLabel>
+                        <span className="text-sm font-semibold text-primary">{values.minRangeATR}x</span>
+                      </div>
+                      <FormControl>
+                        <Slider min={0} max={10} step={0.5} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-min-range-atr" />
+                      </FormControl>
+                      <FormDescription className="text-xs">Skip ranges narrower than this multiple of H1 ATR</FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )} />
+
+                  <FormField control={form.control} name="maxTrendATRRatio" render={({ field }) => (
+                    <FormItem>
+                      <div className="flex items-center justify-between">
+                        <FormLabel>Max Trend ATR Ratio</FormLabel>
+                        <span className="text-sm font-semibold text-primary">{values.maxTrendATRRatio}x</span>
+                      </div>
+                      <FormControl>
+                        <Slider min={1} max={20} step={0.5} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-max-trend-atr" />
+                      </FormControl>
+                      <FormDescription className="text-xs">Block trend entries when H4 ATR exceeds this multiple of average</FormDescription>
                       <FormMessage />
                     </FormItem>
                   )} />

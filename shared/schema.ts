@@ -21,6 +21,8 @@ export const backtestConfigSchema = z.object({
   rangeWidthBars: z.number().min(5).max(50).default(8),
   midpointBandPct: z.number().min(0.01).max(0.5).default(0.10),
   retestBuffer: z.number().min(0.5).max(50).default(12.0),
+  minRangeATR: z.number().min(0).max(10).default(1.5),
+  maxTrendATRRatio: z.number().min(1).max(20).default(5.0),
   wickRatio: z.number().min(0.3).max(5).default(0.6),
   executionTimeframe: z.enum(["1h", "15min", "1min"]).default("1h"),
   sessionMode: z.enum(["London+NewYork", "London", "NewYork", "Asian", "Asian+London", "Asian+London+NewYork", "All"]).default("London+NewYork"),
@@ -111,6 +113,8 @@ export type BacktestDiagnostics = {
   blockedByGap: number;
   blockedByMidpointBand: number;
   blockedByRetestDistance: number;
+  blockedByNarrowRange: number;
+  blockedByExtremeATR: number;
   blockedByWickRatio: number;
   blockedByCompression: number;
   blockedByExpansion: number;

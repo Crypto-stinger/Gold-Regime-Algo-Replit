@@ -241,7 +241,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       const allowedKeys = new Set([
         'lotSize', 'atrPeriod', 'atrStopMultiplier', 'rewardRatio', 'compressionThreshold',
-        'expansionThreshold', 'rangeWidthBars', 'midpointBandPct', 'entryWindowBars', 'wickRatio',
+        'expansionThreshold', 'rangeWidthBars', 'midpointBandPct', 'entryWindowBars', 'wickRatio', 'minRangeATR', 'maxTrendATRRatio',
         'sessionMode', 'sessionORBEnabled', 'riskPerTradePct', 'leverage', 'maxDrawdownPct',
         'maxDailyLossPct', 'maxConsecutiveLosses', 'maxTradesPerDay', 'trailingStopEnabled',
         'trailingStopTriggerR', 'startingBalance', 'retestBuffer', 'reduceSizeAfterLoss',

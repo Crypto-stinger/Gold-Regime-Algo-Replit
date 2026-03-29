@@ -678,6 +678,8 @@ export default function DashboardPage() {
                     { label: "Gap Block", value: fullResult.diagnostics.blockedByGap, color: "text-muted-foreground" },
                     { label: "Midpoint Block", value: fullResult.diagnostics.blockedByMidpointBand, color: "text-amber-600 dark:text-amber-400" },
                     { label: "Retest Dist Block", value: fullResult.diagnostics.blockedByRetestDistance, color: "text-amber-600 dark:text-amber-400" },
+                    { label: "Narrow Range Block", value: fullResult.diagnostics.blockedByNarrowRange, color: "text-amber-600 dark:text-amber-400" },
+                    { label: "Extreme ATR Block", value: fullResult.diagnostics.blockedByExtremeATR, color: "text-amber-600 dark:text-amber-400" },
                     { label: "Wick Ratio Block", value: fullResult.diagnostics.blockedByWickRatio, color: "text-amber-600 dark:text-amber-400" },
                     { label: "Compression Block", value: fullResult.diagnostics.blockedByCompression, color: "text-amber-600 dark:text-amber-400" },
                     { label: "Expansion Block", value: fullResult.diagnostics.blockedByExpansion, color: "text-amber-600 dark:text-amber-400" },

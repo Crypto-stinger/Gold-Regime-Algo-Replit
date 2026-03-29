@@ -32,6 +32,8 @@ const PARAM_DEFINITIONS: ParamDef[] = [
   { key: "maxTradesPerDay", label: "Max Trades Per Day", safeDefault: 5, safeMin: 1, safeMax: 5, higherIsDangerous: true, unit: "", group: "Session" },
   { key: "wickRatio", label: "Wick Ratio Filter", safeDefault: 0.6, safeMin: 0.4, safeMax: 1.5, higherIsDangerous: false, unit: "", group: "Entry" },
   { key: "retestBuffer", label: "Retest Buffer", safeDefault: 12.0, safeMin: 5.0, safeMax: 20.0, higherIsDangerous: true, unit: "pts", group: "Entry" },
+  { key: "minRangeATR", label: "Min Range Width (ATR)", safeDefault: 1.5, safeMin: 0.5, safeMax: 5.0, unit: "x ATR", group: "Regime" },
+  { key: "maxTrendATRRatio", label: "Max Trend ATR Ratio", safeDefault: 5.0, safeMin: 2.0, safeMax: 10.0, higherIsDangerous: true, unit: "x avg", group: "Regime" },
   { key: "midpointBandPct", label: "Midpoint Band", safeDefault: 0.10, safeMin: 0.05, safeMax: 0.20, higherIsDangerous: false, unit: "%", group: "Regime" },
   { key: "compressionThreshold", label: "Compression Threshold", safeDefault: 0.022, safeMin: 0.01, safeMax: 0.04, unit: "", group: "Regime" },
   { key: "expansionThreshold", label: "Expansion Threshold", safeDefault: 1.05, safeMin: 1.02, safeMax: 1.15, unit: "x", group: "Regime" },

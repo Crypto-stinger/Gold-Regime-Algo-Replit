@@ -23,6 +23,8 @@ const DEFAULT_LOCKED_PARAMS: Record<string, any> = {
   trailingStopTriggerR: 1,
   startingBalance: 3000,
   retestBuffer: 12,
+  minRangeATR: 1.5,
+  maxTrendATRRatio: 5.0,
   reduceSizeAfterLoss: true,
   reducedRiskPerTradePct: 0.5,
   gapFilterEnabled: true,

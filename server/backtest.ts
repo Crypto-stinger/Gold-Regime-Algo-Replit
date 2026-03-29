@@ -4,7 +4,7 @@ import type {
   Candle, EquityPoint, Trade, UploadedData,
   HourlyPerformance, DayOfWeekPerformance,
 } from "../shared/schema";
-import { addFeatures, classifyRegime } from "./regime-engine";
+import { addFeatures, classifyRegime, calcATR } from "./regime-engine";
 import { inSession, inEntryWindow, eventBlackout, midpointBlock, isBearishRejection, isBullishRejection, isGapBar, isSessionOpenCandle, buildORB, orbAligns, type SessionORB } from "./filters";
 
 function getParentH1Timestamp(ts: string): string {
@@ -139,6 +139,8 @@ export function runBacktest(
     blockedByGap: 0,
     blockedByMidpointBand: 0,
     blockedByRetestDistance: 0,
+    blockedByNarrowRange: 0,
+    blockedByExtremeATR: 0,
     blockedByWickRatio: 0,
     blockedByCompression: 0,
     blockedByExpansion: 0,
@@ -164,6 +166,7 @@ export function runBacktest(
     j === 0 ? c.high - c.low
     : Math.max(c.high - c.low, Math.abs(c.high - fullH4[j-1].close), Math.abs(c.low - fullH4[j-1].close))
   );
+  const h4AtrSmoothed = calcATR(fullH4, config.atrPeriod);
 
   let startIdx = Math.max(100, config.rangeWidthBars);
 
@@ -356,8 +359,10 @@ export function runBacktest(
     let avgAtrH4 = 0;
     let atrCount = 0;
     for (let j = atrStart; j < h4End; j++) {
-      avgAtrH4 += h4TRs[j];
-      atrCount++;
+      if (!isNaN(h4AtrSmoothed[j])) {
+        avgAtrH4 += h4AtrSmoothed[j];
+        atrCount++;
+      }
     }
     avgAtrH4 = atrCount > 0 ? avgAtrH4 / atrCount : 0;
 
@@ -453,6 +458,12 @@ export function runBacktest(
     const entryCostSell = halfSpread + slippage;
 
     if (regime === "range") {
+      const rangeWidth = rangeHigh - rangeLow;
+      if (config.minRangeATR > 0 && row.atr_h1 > 0 && rangeWidth < row.atr_h1 * config.minRangeATR) {
+        diagnostics.blockedByNarrowRange++;
+        continue;
+      }
+
       const nearResistance = curr.high >= rangeHigh - config.retestBuffer;
       const nearSupport = curr.low <= rangeLow + config.retestBuffer;
 
@@ -535,6 +546,11 @@ export function runBacktest(
     }
 
     if (regime === "trend") {
+      if (config.maxTrendATRRatio > 0 && avgAtrH4 > 0 && row.atr_h4 / avgAtrH4 > config.maxTrendATRRatio) {
+        diagnostics.blockedByExtremeATR++;
+        continue;
+      }
+
       const priceAboveRange = curr.close > rangeHigh;
       const priceBelowRange = curr.close < rangeLow;
       const rangeWidth = rangeHigh - rangeLow;

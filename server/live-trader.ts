@@ -914,6 +914,13 @@ export class LiveTrader extends EventEmitter {
     let side: "buy" | "sell" | null = null;
 
     if (this.regime === "range") {
+      const rangeWidth = rangeHigh - rangeLow;
+      const minRangeATR = (LOCKED_PARAMS as any).minRangeATR ?? 1.5;
+      if (minRangeATR > 0 && currentATR > 0 && rangeWidth < currentATR * minRangeATR) {
+        this.log("info", `No signal: range too narrow ($${rangeWidth.toFixed(2)} < ${minRangeATR}x ATR $${(currentATR * minRangeATR).toFixed(2)})`);
+        return null;
+      }
+
       const nearSupport = price <= rangeLow + LOCKED_PARAMS.retestBuffer;
       const nearResistance = price >= rangeHigh - LOCKED_PARAMS.retestBuffer;
 
@@ -927,6 +934,15 @@ export class LiveTrader extends EventEmitter {
     }
 
     if (this.regime === "trend") {
+      const h4Atrs = calcATR(this.h4Bars, LOCKED_PARAMS.atrPeriod);
+      const currentAtrH4 = h4Atrs[h4Atrs.length - 1] || 0;
+      const recentH4Atrs = h4Atrs.slice(-50).filter(v => !isNaN(v));
+      const avgAtrH4 = recentH4Atrs.length > 0 ? recentH4Atrs.reduce((a, b) => a + b, 0) / recentH4Atrs.length : 0;
+      const maxTrendATRRatio = (LOCKED_PARAMS as any).maxTrendATRRatio ?? 5.0;
+      if (maxTrendATRRatio > 0 && avgAtrH4 > 0 && currentAtrH4 / avgAtrH4 > maxTrendATRRatio) {
+        this.log("warning", `No signal: ATR too extreme (${(currentAtrH4 / avgAtrH4).toFixed(1)}x avg, limit ${maxTrendATRRatio}x)`);
+        return null;
+      }
       if (prevBar && prevBar.close < rangeHigh && lastBar.close > rangeHigh) {
         side = "buy";
         this.log("signal", `TREND BUY: Breakout above range high (${rangeHigh.toFixed(2)})`);
