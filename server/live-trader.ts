@@ -934,13 +934,17 @@ export class LiveTrader extends EventEmitter {
     }
 
     if (this.regime === "trend") {
-      const h4Atrs = calcATR(this.h4Bars, LOCKED_PARAMS.atrPeriod);
-      const currentAtrH4 = h4Atrs[h4Atrs.length - 1] || 0;
-      const recentH4Atrs = h4Atrs.slice(-50).filter(v => !isNaN(v));
-      const avgAtrH4 = recentH4Atrs.length > 0 ? recentH4Atrs.reduce((a, b) => a + b, 0) / recentH4Atrs.length : 0;
+      const h4Bars = this.h4Bars;
+      const h4TRs = h4Bars.map((c, j) =>
+        j === 0 ? c.high - c.low
+        : Math.max(c.high - c.low, Math.abs(c.high - h4Bars[j-1].close), Math.abs(c.low - h4Bars[j-1].close))
+      );
+      const recentTRs = h4TRs.slice(-50);
+      const avgTrH4 = recentTRs.length > 0 ? recentTRs.reduce((a, b) => a + b, 0) / recentTRs.length : 0;
+      const currentAtrH4 = calcATR(h4Bars, LOCKED_PARAMS.atrPeriod).slice(-1)[0] || 0;
       const maxTrendATRRatio = (LOCKED_PARAMS as any).maxTrendATRRatio ?? 5.0;
-      if (maxTrendATRRatio > 0 && avgAtrH4 > 0 && currentAtrH4 / avgAtrH4 > maxTrendATRRatio) {
-        this.log("warning", `No signal: ATR too extreme (${(currentAtrH4 / avgAtrH4).toFixed(1)}x avg, limit ${maxTrendATRRatio}x)`);
+      if (maxTrendATRRatio > 0 && avgTrH4 > 0 && currentAtrH4 / avgTrH4 > maxTrendATRRatio) {
+        this.log("warning", `No signal: ATR too extreme (${(currentAtrH4 / avgTrH4).toFixed(1)}x avg, limit ${maxTrendATRRatio}x)`);
         return null;
       }
       if (prevBar && prevBar.close < rangeHigh && lastBar.close > rangeHigh) {
