@@ -4,6 +4,7 @@ import { calcATR, calcEMA, calcBBWidth, classifyRegime, type EnrichedCandle } fr
 import type { Candle, RegimeState } from "../shared/schema";
 import { getCachedData } from "./data-fetcher";
 import { getLockedParams, getDefaultLockedParams } from "./locked-params";
+import { inSession as sharedInSession } from "./filters";
 
 let LOCKED_PARAMS = getDefaultLockedParams();
 
@@ -275,9 +276,20 @@ export class LiveTrader extends EventEmitter {
       planOfAction = "No actionable setup. The bot is monitoring for a regime change. It needs either ATR expansion for trend entries or price at range boundaries for range entries.";
     }
 
+    const marketOpen = !this.isMarketClosed();
+    const notRollover = !this.isRolloverPeriod(utcHour);
+    const notNewsBlackout = !this.isNearNewsEvent();
+    const spreadOk = !this.isSpreadTooWide();
+    const spot = this.api.currentSpot;
+    const currentSpread = spot && spot.bid > 0 && spot.ask > 0 ? spot.ask - spot.bid : 0;
+
     const conditions: ConditionCheck[] = [
+      { name: "Market Open", met: marketOpen, detail: marketOpen ? "XAUUSD market is open" : "Market is closed (weekend/holiday)" },
+      { name: "Not Rollover", met: notRollover, detail: notRollover ? "Outside daily rollover window" : "In rollover period (21:00-22:00 UTC) — spreads widen" },
       { name: "Active Session", met: inSession, detail: inSession ? `In ${LOCKED_PARAMS.sessionMode} session (hour ${utcHour} UTC)` : `Outside ${LOCKED_PARAMS.sessionMode} session (hour ${utcHour} UTC, need 07-21)` },
       { name: "Entry Window", met: inEntryWindow, detail: inEntryWindow ? `Within entry window (London open bars)` : `Outside entry window (hour ${utcHour}, need 07-${7 + LOCKED_PARAMS.entryWindowBars})` },
+      { name: "News Blackout", met: notNewsBlackout, detail: notNewsBlackout ? "No high-impact news nearby" : `Within news blackout (±${LOCKED_PARAMS.newsBeforeMin}/${LOCKED_PARAMS.newsAfterMin} min)` },
+      { name: "Spread Check", met: spreadOk, detail: spreadOk ? `Spread: $${currentSpread.toFixed(2)} (max $${(LOCKED_PARAMS.spreadPoints * 3).toFixed(2)})` : `Spread too wide: $${currentSpread.toFixed(2)} (max $${(LOCKED_PARAMS.spreadPoints * 3).toFixed(2)})` },
       { name: "Trades Today", met: belowMaxTrades, detail: `${this.tradesToday}/${LOCKED_PARAMS.maxTradesPerDay} trades used` },
       { name: "Consecutive Losses", met: belowMaxLosses, detail: `${this.consecutiveLosses}/${LOCKED_PARAMS.maxConsecutiveLosses} consecutive losses` },
       { name: "Drawdown", met: belowMaxDrawdown, detail: `${drawdown.toFixed(1)}% / ${LOCKED_PARAMS.maxDrawdownPct}% max` },
@@ -511,6 +523,10 @@ export class LiveTrader extends EventEmitter {
       }
       this.dailyPnl += pnl;
       this.totalPnl += pnl;
+      const currentEquity = this.accountBalance + this.totalPnl;
+      if (currentEquity > this.peak) {
+        this.peak = currentEquity;
+      }
     }
   }
 
@@ -629,8 +645,64 @@ export class LiveTrader extends EventEmitter {
     }
   }
 
+  private isMarketClosed(): boolean {
+    const now = new Date();
+    const utcDay = now.getUTCDay();
+    const utcHour = now.getUTCHours();
+    if (utcDay === 6) return true;
+    if (utcDay === 0 && utcHour < 22) return true;
+    if (utcDay === 5 && utcHour >= 22) return true;
+    return false;
+  }
+
+  private isRolloverPeriod(utcHour: number): boolean {
+    return utcHour >= 21 && utcHour < 22;
+  }
+
+  private isHighVolatilityPeriod(utcHour: number): boolean {
+    if (utcHour === 7) return true;
+    if (utcHour === 13 || utcHour === 14) return true;
+    return false;
+  }
+
+  private isNearNewsEvent(): boolean {
+    if (LOCKED_PARAMS.newsBeforeMin <= 0 && LOCKED_PARAMS.newsAfterMin <= 0) return false;
+    try {
+      const cached = getCachedData();
+      const events = (cached as any)?.events;
+      if (!events || events.length === 0) return false;
+      const now = Date.now();
+      for (const ev of events) {
+        const et = new Date(ev.timestamp || ev.date).getTime();
+        if (isNaN(et)) continue;
+        const before = et - LOCKED_PARAMS.newsBeforeMin * 60 * 1000;
+        const after = et + LOCKED_PARAMS.newsAfterMin * 60 * 1000;
+        if (now >= before && now <= after) return true;
+      }
+    } catch {}
+    return false;
+  }
+
+  private isSpreadTooWide(): boolean {
+    const spot = this.api.currentSpot;
+    if (!spot || spot.bid <= 0 || spot.ask <= 0) return true;
+    const spreadPoints = spot.ask - spot.bid;
+    const maxSpread = LOCKED_PARAMS.spreadPoints * 3;
+    return spreadPoints > maxSpread;
+  }
+
   private evaluateEntry(utcHour: number) {
     if (!this.running) return;
+
+    if (this.isMarketClosed()) {
+      return;
+    }
+
+    if (this.isRolloverPeriod(utcHour)) {
+      this.log("info", `No trade: rollover period (${utcHour}:00 UTC) — spreads widen, avoid entries`);
+      return;
+    }
+
     if (this.regime === "no_trade") {
       this.log("info", `No trade: regime is no_trade`);
       return;
@@ -674,6 +746,16 @@ export class LiveTrader extends EventEmitter {
       return;
     }
 
+    if (this.isSpreadTooWide()) {
+      this.log("warning", `No trade: spread too wide (>${(LOCKED_PARAMS.spreadPoints * 3).toFixed(2)} points) — abnormal market conditions`);
+      return;
+    }
+
+    if (this.isNearNewsEvent()) {
+      this.log("warning", `No trade: within news blackout (±${LOCKED_PARAMS.newsBeforeMin}/${LOCKED_PARAMS.newsAfterMin} min)`);
+      return;
+    }
+
     const signal = this.generateSignal();
     if (signal) {
       this.executeSignal(signal);
@@ -681,16 +763,9 @@ export class LiveTrader extends EventEmitter {
   }
 
   private isInSession(utcHour: number): boolean {
-    if (LOCKED_PARAMS.sessionMode === "London+NewYork") {
-      return utcHour >= 7 && utcHour < 21;
-    }
-    if (LOCKED_PARAMS.sessionMode === "London") {
-      return utcHour >= 7 && utcHour < 16;
-    }
-    if (LOCKED_PARAMS.sessionMode === "NewYork") {
-      return utcHour >= 13 && utcHour < 21;
-    }
-    return true;
+    const fakeTs = new Date();
+    fakeTs.setUTCHours(utcHour, 0, 0, 0);
+    return sharedInSession(fakeTs.toISOString(), LOCKED_PARAMS.sessionMode);
   }
 
   private isInEntryWindow(utcHour: number): boolean {
@@ -722,6 +797,15 @@ export class LiveTrader extends EventEmitter {
     const body = Math.abs(lastBar.close - lastBar.open);
     const upperWick = lastBar.high - Math.max(lastBar.close, lastBar.open);
     const lowerWick = Math.min(lastBar.close, lastBar.open) - lastBar.low;
+
+    if (LOCKED_PARAMS.gapFilterEnabled && prevBar) {
+      const gapSize = Math.abs(lastBar.open - prevBar.close);
+      const gapThreshold = currentATR * LOCKED_PARAMS.gapThresholdAtr;
+      if (gapSize > gapThreshold) {
+        this.log("warning", `No signal: gap detected ($${gapSize.toFixed(2)} > ATR*${LOCKED_PARAMS.gapThresholdAtr} = $${gapThreshold.toFixed(2)})`);
+        return null;
+      }
+    }
 
     const balance = this.accountBalance + this.totalPnl;
     let riskPct = LOCKED_PARAMS.riskPerTradePct;
