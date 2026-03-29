@@ -159,7 +159,7 @@ export default function BacktestPage() {
       reducedRiskPerTradePct: 0.50,
       atrRiskScaleEnabled: true,
       atrRiskScaleThreshold: 1.25,
-      atrRiskScaleFactor: 0.65,
+      atrRiskScaleFactor: 0.5,
       secondTradeRiskFactor: 0.75,
       spreadPoints: 0.30,
       slippagePoints: 0.10,
