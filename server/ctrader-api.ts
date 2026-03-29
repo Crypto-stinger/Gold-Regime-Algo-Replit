@@ -427,6 +427,7 @@ export class CTraderAPI extends EventEmitter {
   }
 
   get isConnected() { return this.connected && this.authenticated && this.accountAuthed; }
+  get configAccountId() { return this.config.accountId; }
   get currentPositions() { return Array.from(this.positions.values()); }
   get currentSpot() { return this.lastSpot; }
   get symbolId() { return this.xauSymbolId; }

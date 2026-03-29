@@ -8,11 +8,12 @@ import {
   Area, AreaChart, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend, BarChart, Bar,
 } from "recharts";
-import { TrendingUp, TrendingDown, Target, Activity, BarChart3, FlaskConical, ArrowRight, Trophy, Ban, Globe, Search, Trash2, Clock, Eye, Circle } from "lucide-react";
-import { useState, useEffect } from "react";
+import { TrendingUp, TrendingDown, Target, Activity, BarChart3, FlaskConical, ArrowRight, Trophy, Ban, Globe, Search, Trash2, Clock, Eye, Circle, Wifi, WifiOff, RefreshCw, ChevronDown } from "lucide-react";
+import { useState, useEffect, useMemo } from "react";
 import { ExportMenu } from "@/components/export-menu";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 import type { BacktestResult } from "@shared/schema";
 
 type BacktestSummary = Omit<BacktestResult, "trades" | "equityCurve"> & { tradeCount: number };
@@ -168,6 +169,245 @@ function MarketHoursIndicator() {
   );
 }
 
+type AccountInfo = {
+  connected: boolean;
+  accountId: string | null;
+  balance: number | null;
+  leverage: number | null;
+  lastSpot: { bid: number; ask: number; timestamp: number } | null;
+};
+
+type DiscoveredAccount = {
+  ctidTraderAccountId: number;
+  isLive: boolean;
+  traderLogin: number;
+  brokerName: string;
+};
+
+function AccountInfoPanel() {
+  const { toast } = useToast();
+  const { data: accountInfo } = useQuery<AccountInfo>({
+    queryKey: ["/api/live-trading/account-info"],
+    refetchInterval: 5000,
+  });
+
+  const [showSwitcher, setShowSwitcher] = useState(false);
+  const [accounts, setAccounts] = useState<DiscoveredAccount[]>([]);
+  const [loadingAccounts, setLoadingAccounts] = useState(false);
+
+  const switchMutation = useMutation({
+    mutationFn: async ({ accountId, isLive }: { accountId: number; isLive: boolean }) => {
+      const res = await apiRequest("POST", "/api/live-trading/switch-account", {
+        accountId,
+        isLive,
+      });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/live-trading/account-info"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/live-trading/status"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/live-trading/price-history"] });
+      setShowSwitcher(false);
+      toast({ title: "Account Switched", description: `Connected to account ${data.accountId}. Balance: $${data.balance?.toLocaleString()}` });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Switch Failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const discoverAccounts = async () => {
+    setLoadingAccounts(true);
+    try {
+      const res = await apiRequest("POST", "/api/live-trading/discover-accounts", {});
+      const data = await res.json();
+      setAccounts(data.accounts || []);
+    } catch (e) {}
+    setLoadingAccounts(false);
+  };
+
+  const bid = accountInfo?.lastSpot?.bid;
+  const ask = accountInfo?.lastSpot?.ask;
+  const spread = bid && ask ? ((ask - bid) * 100).toFixed(1) : null;
+
+  return (
+    <Card data-testid="card-account-info" className="h-full">
+      <CardContent className="py-3 px-4">
+        <div className="flex items-center justify-between mb-2">
+          <div className="flex items-center gap-2">
+            {accountInfo?.connected ? (
+              <Wifi className="w-3.5 h-3.5 text-emerald-400" />
+            ) : (
+              <WifiOff className="w-3.5 h-3.5 text-red-400" />
+            )}
+            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">cTrader Account</span>
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-6 px-2 text-xs"
+            onClick={() => {
+              setShowSwitcher(!showSwitcher);
+              if (!showSwitcher && accounts.length === 0) discoverAccounts();
+            }}
+            data-testid="button-switch-account"
+          >
+            <RefreshCw className="w-3 h-3 mr-1" />Switch
+          </Button>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-muted-foreground">Account ID</span>
+            <span className="text-xs font-mono font-medium" data-testid="text-account-id">
+              {accountInfo?.accountId || "—"}
+            </span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-muted-foreground">Balance</span>
+            <span className="text-xs font-mono font-medium" data-testid="text-balance">
+              ${accountInfo?.balance?.toLocaleString(undefined, { minimumFractionDigits: 2 }) || "—"}
+            </span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-muted-foreground">Leverage</span>
+            <span className="text-xs font-mono font-medium" data-testid="text-leverage">
+              {accountInfo?.leverage ? `1:${accountInfo.leverage}` : "—"}
+            </span>
+          </div>
+          {bid && (
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-muted-foreground">Bid / Ask</span>
+              <span className="text-xs font-mono font-medium" data-testid="text-bid-ask">
+                {bid.toFixed(2)} / {ask?.toFixed(2)} <span className="text-muted-foreground">({spread}c)</span>
+              </span>
+            </div>
+          )}
+        </div>
+
+        {showSwitcher && (
+          <div className="mt-3 pt-3 border-t border-border space-y-2">
+            <span className="text-xs font-medium text-muted-foreground">Available Accounts</span>
+            {loadingAccounts ? (
+              <div className="text-xs text-muted-foreground">Loading...</div>
+            ) : (
+              <div className="space-y-1">
+                {accounts.map((acc) => (
+                  <Button
+                    key={acc.ctidTraderAccountId}
+                    variant={String(acc.ctidTraderAccountId) === accountInfo?.accountId ? "secondary" : "ghost"}
+                    size="sm"
+                    className="w-full justify-between h-7 text-xs"
+                    disabled={switchMutation.isPending || String(acc.ctidTraderAccountId) === accountInfo?.accountId}
+                    onClick={() => switchMutation.mutate({ accountId: acc.ctidTraderAccountId, isLive: acc.isLive })}
+                    data-testid={`button-account-${acc.ctidTraderAccountId}`}
+                  >
+                    <span className="font-mono">{acc.traderLogin}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-muted-foreground">{acc.brokerName}</span>
+                      <Badge variant={acc.isLive ? "destructive" : "secondary"} className="text-[10px] h-4 px-1">
+                        {acc.isLive ? "LIVE" : "DEMO"}
+                      </Badge>
+                    </div>
+                  </Button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+type PriceTick = { time: number; price: number };
+
+function LiveMiniChart() {
+  const { data } = useQuery<{ prices: PriceTick[] }>({
+    queryKey: ["/api/live-trading/price-history"],
+    refetchInterval: 10000,
+  });
+
+  const prices = data?.prices || [];
+  const hasData = prices.length >= 2;
+
+  const chartData = useMemo(() => {
+    if (!hasData) return [];
+    return prices.map((p) => ({
+      time: new Date(p.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      price: p.price,
+    }));
+  }, [prices, hasData]);
+
+  const currentPrice = prices.length > 0 ? prices[prices.length - 1].price : null;
+  const startPrice = prices.length > 1 ? prices[0].price : null;
+  const changeAmt = currentPrice && startPrice ? currentPrice - startPrice : null;
+  const changePct = changeAmt && startPrice ? (changeAmt / startPrice) * 100 : null;
+  const isUp = (changeAmt ?? 0) >= 0;
+
+  const minPrice = hasData ? Math.min(...prices.map(p => p.price)) : 0;
+  const maxPrice = hasData ? Math.max(...prices.map(p => p.price)) : 0;
+  const padding = (maxPrice - minPrice) * 0.1 || 1;
+
+  return (
+    <Card data-testid="card-live-mini-chart" className="h-full">
+      <CardContent className="py-3 px-4 h-full flex flex-col">
+        <div className="flex items-center justify-between mb-1">
+          <div className="flex items-center gap-2">
+            <Activity className="w-3.5 h-3.5 text-primary" />
+            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">XAUUSD Live</span>
+          </div>
+          {currentPrice && (
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-bold font-mono" data-testid="text-live-price">
+                ${currentPrice.toFixed(2)}
+              </span>
+              {changeAmt !== null && (
+                <span className={`text-xs font-mono font-semibold ${isUp ? "text-emerald-400" : "text-red-400"}`} data-testid="text-price-change">
+                  {isUp ? "+" : ""}{changeAmt.toFixed(2)} ({changePct?.toFixed(3)}%)
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+        {hasData ? (
+          <div className="flex-1 min-h-[140px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={chartData} margin={{ top: 5, right: 5, bottom: 0, left: 5 }}>
+                <defs>
+                  <linearGradient id="miniChartGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={isUp ? "#10b981" : "#ef4444"} stopOpacity={0.3} />
+                    <stop offset="100%" stopColor={isUp ? "#10b981" : "#ef4444"} stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <YAxis domain={[minPrice - padding, maxPrice + padding]} hide />
+                <XAxis dataKey="time" hide />
+                <Tooltip
+                  contentStyle={{ background: "#1a1a2e", border: "1px solid #333", borderRadius: 8, fontSize: 11 }}
+                  labelStyle={{ color: "#888" }}
+                  formatter={(v: number) => [`$${v.toFixed(2)}`, "Price"]}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="price"
+                  stroke={isUp ? "#10b981" : "#ef4444"}
+                  strokeWidth={1.5}
+                  fill="url(#miniChartGrad)"
+                  dot={false}
+                  isAnimationActive={false}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        ) : (
+          <div className="flex-1 flex items-center justify-center text-xs text-muted-foreground min-h-[140px]">
+            {prices.length === 0 ? "Waiting for price data..." : "Collecting data points..."}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function DashboardPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const { data: backtests, isLoading } = useQuery<BacktestSummary[]>({ queryKey: ["/api/backtests?limit=30"], staleTime: 60000 });
@@ -240,22 +480,12 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Market Hours Status + cTrader Price Widget */}
-      <div className="px-6 pt-4">
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-4">
-          <div className="flex flex-col gap-4">
-            <MarketHoursIndicator />
-          </div>
-          <Card data-testid="card-ctrader-widget" className="overflow-hidden">
-            <CardContent className="p-0 h-[250px]">
-              <iframe
-                src="https://ct.spotware.com/widget-single?frame=525252&frametext=ffffff&background=292929&grid=ffffff1f&symbolname=ffffff&spread=ffffff&pricerising=009345&pricefalling=f05824&priceneutral=808080&staleprice=ffffff&feedlev=ffffff&feedam=ffffff&hl=ffffff&scroll=808080&btbidask=ffffff&button=009345&buttontext=ffffff&themetype=palette&palettename=dark&s="
-                style={{ border: 0, height: "100%", width: "100%" }}
-                title="XAUUSD cTrader Price Widget"
-                data-testid="iframe-ctrader-widget"
-              />
-            </CardContent>
-          </Card>
+      {/* Market Hours + Account Info + Live Chart */}
+      <div className="px-6 pt-4 space-y-4">
+        <MarketHoursIndicator />
+        <div className="grid grid-cols-1 lg:grid-cols-[280px_1fr] gap-4">
+          <AccountInfoPanel />
+          <LiveMiniChart />
         </div>
       </div>
 

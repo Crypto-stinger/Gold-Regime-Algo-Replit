@@ -1607,6 +1607,92 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  app.get("/api/live-trading/price-history", async (req, res) => {
+    try {
+      if (!activeLiveTrader) {
+        return res.json({ prices: [] });
+      }
+      res.json({ prices: activeLiveTrader.getPriceHistory() });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/live-trading/account-info", async (req, res) => {
+    try {
+      if (!activeCTraderAPI?.isConnected) {
+        return res.json({
+          connected: false,
+          accountId: process.env.CTRADER_ACCOUNT_ID || null,
+        });
+      }
+      const status = activeCTraderAPI.getStatus();
+      res.json({
+        connected: true,
+        accountId: String(activeCTraderAPI.configAccountId),
+        balance: status.balance,
+        leverage: status.leverage,
+        lastSpot: status.lastSpot,
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post("/api/live-trading/switch-account", async (req, res) => {
+    try {
+      const { accountId } = req.body;
+      if (!accountId) {
+        return res.status(400).json({ error: "Missing accountId" });
+      }
+
+      if (activeLiveTrader?.isRunning) {
+        activeLiveTrader.stop();
+        activeLiveTrader = null;
+      }
+      if (activeCTraderAPI?.isConnected) {
+        activeCTraderAPI.disconnect();
+        activeCTraderAPI = null;
+      }
+
+      const clientId = process.env.CTRADER_CLIENT_ID;
+      const clientSecret = process.env.CTRADER_CLIENT_SECRET;
+      const accessToken = process.env.CTRADER_ACCESS_TOKEN;
+      if (!clientId || !clientSecret || !accessToken) {
+        return res.status(400).json({ error: "Missing cTrader credentials in environment" });
+      }
+
+      process.env.CTRADER_ACCOUNT_ID = String(accountId);
+
+      const config: CTraderConfig = {
+        clientId: String(clientId).trim(),
+        clientSecret: String(clientSecret).trim(),
+        accessToken: String(accessToken).trim(),
+        accountId: Number(accountId),
+        isLive: req.body.isLive === true,
+      };
+
+      activeCTraderAPI = new CTraderAPI(config);
+      await activeCTraderAPI.connect();
+
+      const traderInfo = await activeCTraderAPI.getTraderInfo();
+      await activeCTraderAPI.discoverSymbols();
+      await activeCTraderAPI.subscribeSpots();
+
+      activeLiveTrader = new LiveTrader(activeCTraderAPI);
+      await activeLiveTrader.start();
+
+      res.json({
+        success: true,
+        accountId: String(accountId),
+        balance: activeCTraderAPI.getStatus().balance,
+        leverage: activeCTraderAPI.getStatus().leverage,
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   // ─── Admin Data Sync Endpoints ──────────────────────────────────
   app.get("/api/admin/export", async (req, res) => {
     try {

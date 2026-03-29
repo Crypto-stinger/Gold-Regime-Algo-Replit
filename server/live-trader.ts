@@ -110,6 +110,8 @@ export class LiveTrader extends EventEmitter {
   private peak = 0;
   private logs: TradeLog[] = [];
   private barCheckInterval: NodeJS.Timeout | null = null;
+  private priceHistory: { time: number; price: number }[] = [];
+  private static readonly MAX_PRICE_HISTORY = 200;
 
   constructor(api: CTraderAPI) {
     super();
@@ -453,7 +455,19 @@ export class LiveTrader extends EventEmitter {
 
   private onSpot(spot: SpotPrice) {
     this.currentPrice = (spot.bid + spot.ask) / 2;
+    const now = Date.now();
+    const last = this.priceHistory[this.priceHistory.length - 1];
+    if (!last || now - last.time >= 5000) {
+      this.priceHistory.push({ time: now, price: this.currentPrice });
+      if (this.priceHistory.length > LiveTrader.MAX_PRICE_HISTORY) {
+        this.priceHistory.shift();
+      }
+    }
     this.emit("priceUpdate", this.currentPrice);
+  }
+
+  getPriceHistory() {
+    return this.priceHistory;
   }
 
   private onExecution(event: any) {

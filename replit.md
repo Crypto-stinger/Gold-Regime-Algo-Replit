@@ -23,7 +23,7 @@ The application employs a decoupled frontend-backend architecture.
     -   **Hill-Climb Optimizer**: Refines strategies by mutating parameters and saving improvements.
 -   **Risk Management**: Comprehensive risk controls (max drawdown, daily loss limits, etc.) are integrated into the backtest engine and enforced during live trading.
 -   **Data Management**: Historical candle data is loaded from PostgreSQL into memory on startup, with `ensureDataReady()` fetching only new data from external APIs.
--   **cTrader Integration**: `ctrader-export.ts` generates cTrader C# code. The `ctrader-api.ts` module handles WebSocket communication with the cTrader Open API (binary Protobuf) for live trading.
+-   **cTrader Integration**: `ctrader-export.ts` generates cTrader C# code. The `ctrader-api.ts` module handles WebSocket communication with the cTrader Open API (binary Protobuf) for live trading. Dashboard shows connected account info (ID, balance, leverage, bid/ask) with account switching capability.
 -   **Cloud Live Trading Engine (`live-trader.ts`)**: Executes strategies with hardcoded, bulletproof parameters directly in the cloud, enforcing server-side risk management.
 -   **Dynamic Locked Parameters**: Critical strategy parameters are stored in the PostgreSQL `locked_params` table, allowing AI to propose changes via a user-reviewable approval flow in the Admin UI.
 -   **Trading Costs**: The backtest engine accurately models real-world trading costs (spread, slippage, commission) to match cTrader execution.
