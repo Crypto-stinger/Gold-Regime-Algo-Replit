@@ -8,7 +8,7 @@ import {
   Area, AreaChart, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend, BarChart, Bar,
 } from "recharts";
-import { TrendingUp, TrendingDown, Target, Activity, BarChart3, FlaskConical, ArrowRight, Trophy, Ban, Globe, Search, Trash2, Clock, Eye, Circle, Wifi, WifiOff, RefreshCw, ChevronDown } from "lucide-react";
+import { TrendingUp, TrendingDown, Target, Activity, BarChart3, FlaskConical, ArrowRight, Trophy, Ban, Globe, Search, Trash2, Clock, Eye, Circle, Wifi, WifiOff, RefreshCw, ChevronDown, Newspaper, ExternalLink } from "lucide-react";
 import { useState, useEffect, useMemo } from "react";
 import { ExportMenu } from "@/components/export-menu";
 import { useMutation } from "@tanstack/react-query";
@@ -408,6 +408,85 @@ function LiveMiniChart() {
   );
 }
 
+type AnalystIdea = {
+  id: number;
+  source: string;
+  title: string;
+  url: string;
+  content: string;
+  fetched_at: string;
+};
+
+function AnalystInsightsPanel() {
+  const { data: ideas, isLoading } = useQuery<AnalystIdea[]>({
+    queryKey: ["/api/analyst-ideas"],
+    staleTime: 300000,
+  });
+
+  const refreshMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/analyst-ideas/refresh");
+      return await res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/analyst-ideas"] });
+    },
+  });
+
+  const items = ideas?.slice(0, 3) || [];
+
+  return (
+    <Card data-testid="card-analyst-insights">
+      <CardContent className="py-3 px-5">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2">
+            <Newspaper className="w-3.5 h-3.5 text-primary" />
+            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">TradingView Analysis</span>
+            <Badge variant="outline" className="text-[10px] h-4 px-1.5 border-primary/30 text-primary">Goldviewfx</Badge>
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-6 px-2 text-xs"
+            onClick={() => refreshMutation.mutate()}
+            disabled={refreshMutation.isPending}
+            data-testid="button-refresh-analyst-dashboard"
+          >
+            <RefreshCw className={`w-3 h-3 mr-1 ${refreshMutation.isPending ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
+        </div>
+        {isLoading ? (
+          <div className="text-xs text-muted-foreground">Loading analyst insights...</div>
+        ) : items.length === 0 ? (
+          <div className="text-xs text-muted-foreground">No analyst insights available. Click Refresh to fetch latest from TradingView.</div>
+        ) : (
+          <div className="space-y-2">
+            {items.map((idea) => {
+              const age = Math.round((Date.now() - new Date(idea.fetched_at).getTime()) / (1000 * 60 * 60));
+              const ageStr = age < 1 ? "just now" : age < 24 ? `${age}h ago` : `${Math.round(age / 24)}d ago`;
+              return (
+                <div key={idea.id} className="bg-muted/40 rounded-md p-2.5" data-testid={`dashboard-analyst-idea-${idea.id}`}>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span className="font-medium text-xs truncate">{idea.title}</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[10px] text-muted-foreground">{ageStr}</span>
+                      <a href={idea.url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline" data-testid={`link-analyst-idea-${idea.id}`}>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground line-clamp-2">{idea.content}</p>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function DashboardPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const { data: backtests, isLoading } = useQuery<BacktestSummary[]>({ queryKey: ["/api/backtests?limit=30"], staleTime: 60000 });
@@ -518,6 +597,11 @@ export default function DashboardPage() {
           </Card>
         </div>
       )}
+
+      {/* TradingView Analyst Insights */}
+      <div className="px-6 pt-4">
+        <AnalystInsightsPanel />
+      </div>
 
       {!hasData && !isLoading && !loadingFull && (
         <div className="flex-1 flex items-center justify-center p-12">
