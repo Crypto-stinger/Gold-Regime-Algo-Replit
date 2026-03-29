@@ -630,7 +630,17 @@ export class CTraderAPI extends EventEmitter {
     this.reconnectTimer = setTimeout(async () => {
       this.reconnectTimer = null;
       try {
+        this._spotsSubscribed = false;
+        this._trendbarsSubscribed = false;
         await this.connect();
+        if (this.xauSymbolId > 0) {
+          await this.subscribeSpots(this.xauSymbolId);
+          await this.subscribeTrendbars(this.xauSymbolId, ProtoOATrendbarPeriod.H1);
+          console.log("[cTrader] Re-subscribed to spots and trendbars after reconnect");
+        }
+        await this.reconcilePositions();
+        console.log("[cTrader] Reconciled positions after reconnect");
+        this.emit("reconnected");
       } catch (e: any) {
         console.error("[cTrader] Reconnect failed:", e.message);
         this.scheduleReconnect();

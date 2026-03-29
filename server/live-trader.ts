@@ -408,6 +408,11 @@ export class LiveTrader extends EventEmitter {
       this.api.on("spot", (spot: SpotPrice) => this.onSpot(spot));
       this.api.on("execution", (event: any) => this.onExecution(event));
       this.api.on("trendbar", (event: any) => this.onTrendbar(event));
+      this.api.on("disconnected", () => this.log("warning", "cTrader WebSocket disconnected — waiting for reconnect"));
+      this.api.on("reconnected", () => {
+        this.log("info", "cTrader reconnected — price feed and positions restored");
+        this.refreshHigherTimeframes();
+      });
 
       await this.api.reconcilePositions();
       this.log("info", `Reconciled ${this.api.currentPositions.length} open positions`);
@@ -438,6 +443,8 @@ export class LiveTrader extends EventEmitter {
     this.api.removeAllListeners("spot");
     this.api.removeAllListeners("execution");
     this.api.removeAllListeners("trendbar");
+    this.api.removeAllListeners("disconnected");
+    this.api.removeAllListeners("reconnected");
     this.log("info", "Live trader stopped");
   }
 
@@ -512,6 +519,11 @@ export class LiveTrader extends EventEmitter {
     this.checkForNewBar();
   }
 
+  private h1BarHigh = 0;
+  private h1BarLow = Infinity;
+  private h1BarOpen = 0;
+  private lastDataRefreshHour = -1;
+
   private checkForNewBar() {
     if (!this.running) return;
 
@@ -525,24 +537,52 @@ export class LiveTrader extends EventEmitter {
       this.dailyPnl = 0;
     }
 
+    if (this.currentPrice > 0) {
+      if (this.h1BarOpen === 0) this.h1BarOpen = this.currentPrice;
+      this.h1BarHigh = Math.max(this.h1BarHigh, this.currentPrice);
+      this.h1BarLow = Math.min(this.h1BarLow, this.currentPrice);
+    }
+
     if (this.currentPrice > 0 && this.h1Bars.length > 0) {
       const lastBar = this.h1Bars[this.h1Bars.length - 1];
       const lastBarHour = new Date(lastBar.timestamp).getUTCHours();
       if (utcHour !== lastBarHour) {
         const newBar: Candle = {
           timestamp: now.toISOString(),
-          open: this.currentPrice,
-          high: this.currentPrice,
-          low: this.currentPrice,
+          open: this.h1BarOpen > 0 ? this.h1BarOpen : this.currentPrice,
+          high: this.h1BarHigh > 0 ? this.h1BarHigh : this.currentPrice,
+          low: this.h1BarLow < Infinity ? this.h1BarLow : this.currentPrice,
           close: this.currentPrice,
           volume: 0,
         };
         this.h1Bars.push(newBar);
         if (this.h1Bars.length > 500) this.h1Bars = this.h1Bars.slice(-300);
 
+        this.h1BarOpen = this.currentPrice;
+        this.h1BarHigh = this.currentPrice;
+        this.h1BarLow = this.currentPrice;
+
         this.classifyCurrentRegime();
         this.evaluateEntry(utcHour);
       }
+    }
+
+    if (utcHour % 4 === 0 && utcHour !== this.lastDataRefreshHour) {
+      this.lastDataRefreshHour = utcHour;
+      this.refreshHigherTimeframes();
+    }
+  }
+
+  private async refreshHigherTimeframes() {
+    try {
+      const cached = getCachedData();
+      if (cached) {
+        if (cached.h4 && cached.h4.length > 0) this.h4Bars = cached.h4;
+        if (cached.daily && cached.daily.length > 0) this.dailyBars = cached.daily;
+        this.log("info", `Refreshed H4: ${this.h4Bars.length}, Daily: ${this.dailyBars.length} bars from cache`);
+      }
+    } catch (err: any) {
+      this.log("warning", `Failed to refresh higher timeframes: ${err.message}`);
     }
   }
 
