@@ -52,8 +52,8 @@ export type AdvisorResponse = {
 
 export type ParameterSuggestion = {
   parameter: string;
-  currentValue: string | number;
-  suggestedValue: string | number;
+  currentValue: string | number | boolean;
+  suggestedValue: string | number | boolean;
   rationale: string;
   expectedImpact: string;
 };
@@ -63,8 +63,8 @@ const advisorResponseSchema = z.object({
   patternObservations: z.string().default("No patterns identified."),
   parameterSuggestions: z.array(z.object({
     parameter: z.string(),
-    currentValue: z.union([z.string(), z.number()]),
-    suggestedValue: z.union([z.string(), z.number()]),
+    currentValue: z.union([z.string(), z.number(), z.boolean()]),
+    suggestedValue: z.union([z.string(), z.number(), z.boolean()]),
     rationale: z.string(),
     expectedImpact: z.string(),
   })).default([]),
