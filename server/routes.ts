@@ -17,11 +17,16 @@ import { getLockedParams, updateLockedParams, invalidateLockedParamsCache } from
 
 let activeCTraderAPI: CTraderAPI | null = null;
 let activeLiveTrader: LiveTrader | null = null;
+let connectionInProgress = false;
 
 export function getActiveCTraderAPI() { return activeCTraderAPI; }
 export function getActiveLiveTrader() { return activeLiveTrader; }
 
 export async function autoConnectAndTrade(): Promise<void> {
+  if (connectionInProgress) {
+    console.log("[auto-connect] Connection already in progress — skipping");
+    return;
+  }
   const clientId = process.env.CTRADER_CLIENT_ID;
   const clientSecret = process.env.CTRADER_CLIENT_SECRET;
   const accessToken = process.env.CTRADER_ACCESS_TOKEN;
@@ -44,6 +49,7 @@ export async function autoConnectAndTrade(): Promise<void> {
     return;
   }
 
+  connectionInProgress = true;
   try {
     console.log("[auto-connect] Credentials found. Connecting to cTrader...");
 
@@ -66,6 +72,7 @@ export async function autoConnectAndTrade(): Promise<void> {
 
     console.log("[auto-connect] Starting live trader...");
     activeLiveTrader = new LiveTrader(activeCTraderAPI);
+    setupLiveTraderReconnect(activeCTraderAPI, activeLiveTrader);
     await activeLiveTrader.start();
     console.log("[auto-connect] Live trader started successfully — trading is now active");
 
@@ -82,7 +89,24 @@ export async function autoConnectAndTrade(): Promise<void> {
       try { activeCTraderAPI.disconnect(); } catch {}
       activeCTraderAPI = null;
     }
+  } finally {
+    connectionInProgress = false;
   }
+}
+
+function setupLiveTraderReconnect(api: CTraderAPI, trader: LiveTrader) {
+  api.on("reconnected", async () => {
+    console.log("[auto-reconnect] cTrader reconnected — restarting live trader...");
+    try {
+      if (trader.isRunning) {
+        trader.stop();
+      }
+      await trader.start();
+      console.log("[auto-reconnect] Live trader restarted successfully after reconnection");
+    } catch (err: any) {
+      console.error(`[auto-reconnect] Failed to restart live trader: ${err.message}`);
+    }
+  });
 }
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
@@ -1544,6 +1568,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   app.post("/api/live-trading/connect", async (req, res) => {
     try {
+      if (connectionInProgress) {
+        return res.status(409).json({ error: "Connection already in progress. Please wait." });
+      }
+
       const clientId = req.body.clientId || process.env.CTRADER_CLIENT_ID;
       const clientSecret = req.body.clientSecret || process.env.CTRADER_CLIENT_SECRET;
       const accessToken = req.body.accessToken || process.env.CTRADER_ACCESS_TOKEN;
@@ -1553,6 +1581,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       if (!clientId || !clientSecret || !accessToken || !accountId) {
         return res.status(400).json({ error: "Missing required fields: clientId, clientSecret, accessToken, accountId. Set them as environment secrets or provide in request." });
       }
+
+      connectionInProgress = true;
 
       if (activeCTraderAPI?.isConnected) {
         activeCTraderAPI.disconnect();
@@ -1578,6 +1608,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       await activeCTraderAPI.subscribeSpots(symbolId);
       const trader = await activeCTraderAPI.getTraderInfo();
 
+      connectionInProgress = false;
       res.json({
         success: true,
         symbolId,
@@ -1587,6 +1618,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         currency: "USD",
       });
     } catch (err: any) {
+      connectionInProgress = false;
       if (activeCTraderAPI) {
         try { activeCTraderAPI.disconnect(); } catch {}
         activeCTraderAPI = null;
@@ -1622,6 +1654,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       }
 
       activeLiveTrader = new LiveTrader(activeCTraderAPI);
+      setupLiveTraderReconnect(activeCTraderAPI, activeLiveTrader);
       await activeLiveTrader.start();
 
       res.json({ success: true, state: activeLiveTrader.getState() });

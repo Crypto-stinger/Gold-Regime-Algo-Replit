@@ -409,6 +409,9 @@ export class CTraderAPI extends EventEmitter {
   private accountAuthed = false;
   private reconnectTimer: NodeJS.Timeout | null = null;
   private heartbeatTimer: NodeJS.Timeout | null = null;
+  private _connecting = false;
+  private _reconnectAttempts = 0;
+  private _intentionalDisconnect = false;
   private messageId = 1;
   private pendingCallbacks = new Map<string, (payloadType: number, decoded: any) => void>();
   private positions = new Map<number, Position>();
@@ -534,17 +537,28 @@ export class CTraderAPI extends EventEmitter {
   }
 
   async connect(): Promise<void> {
+    if (this._connecting) {
+      console.log("[cTrader] Connection already in progress, skipping duplicate attempt");
+      return;
+    }
+    this._connecting = true;
+    this._intentionalDisconnect = false;
     const host = this.config.isLive ? LIVE_HOST : DEMO_HOST;
     const url = `wss://${host}:${PORT}`;
 
     return new Promise((resolve, reject) => {
       console.log(`[cTrader] Connecting to ${url}...`);
+      if (this.ws) {
+        try { this.ws.removeAllListeners(); this.ws.close(); } catch {}
+        this.ws = null;
+      }
       this.ws = new WebSocket(url);
       this.ws.binaryType = "nodebuffer";
 
       const connectTimeout = setTimeout(() => {
+        this._connecting = false;
         reject(new Error("Connection timeout after 15s"));
-        this.ws?.close();
+        try { this.ws?.close(); } catch {}
       }, 15000);
 
       this.ws.on("open", () => {
@@ -555,12 +569,15 @@ export class CTraderAPI extends EventEmitter {
           .then(() => this.authenticateAccount())
           .then(() => {
             clearTimeout(connectTimeout);
+            this._connecting = false;
+            this._reconnectAttempts = 0;
             console.log("[cTrader] Fully authenticated");
             this.emit("ready");
             resolve();
           })
           .catch((err) => {
             clearTimeout(connectTimeout);
+            this._connecting = false;
             reject(err);
           });
       });
@@ -585,8 +602,11 @@ export class CTraderAPI extends EventEmitter {
         this.connected = false;
         this.authenticated = false;
         this.accountAuthed = false;
+        this._connecting = false;
         this.emit("disconnected");
-        this.scheduleReconnect();
+        if (!this._intentionalDisconnect) {
+          this.scheduleReconnect();
+        }
       });
 
       this.ws.on("error", (err) => {
@@ -594,6 +614,7 @@ export class CTraderAPI extends EventEmitter {
         this.emit("error", err);
         if (!this.connected) {
           clearTimeout(connectTimeout);
+          this._connecting = false;
           reject(err);
         }
       });
@@ -601,17 +622,20 @@ export class CTraderAPI extends EventEmitter {
   }
 
   disconnect() {
+    this._intentionalDisconnect = true;
+    this._connecting = false;
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
     if (this.ws) {
       this.ws.removeAllListeners();
-      this.ws.close();
+      try { this.ws.close(); } catch {}
       this.ws = null;
     }
     this.connected = false;
     this.authenticated = false;
     this.accountAuthed = false;
+    this._reconnectAttempts = 0;
     console.log("[cTrader] Disconnected");
   }
 
@@ -625,8 +649,10 @@ export class CTraderAPI extends EventEmitter {
   }
 
   private scheduleReconnect() {
-    if (this.reconnectTimer) return;
-    console.log("[cTrader] Scheduling reconnect in 5s...");
+    if (this.reconnectTimer || this._intentionalDisconnect) return;
+    this._reconnectAttempts++;
+    const delay = Math.min(5000 * Math.pow(1.5, this._reconnectAttempts - 1), 60000);
+    console.log(`[cTrader] Scheduling reconnect in ${(delay / 1000).toFixed(1)}s (attempt ${this._reconnectAttempts})...`);
     this.reconnectTimer = setTimeout(async () => {
       this.reconnectTimer = null;
       try {
@@ -639,13 +665,14 @@ export class CTraderAPI extends EventEmitter {
           console.log("[cTrader] Re-subscribed to spots and trendbars after reconnect");
         }
         await this.reconcilePositions();
-        console.log("[cTrader] Reconciled positions after reconnect");
+        console.log(`[cTrader] Reconnected successfully after ${this._reconnectAttempts} attempt(s)`);
+        this._reconnectAttempts = 0;
         this.emit("reconnected");
       } catch (e: any) {
-        console.error("[cTrader] Reconnect failed:", e.message);
+        console.error(`[cTrader] Reconnect attempt ${this._reconnectAttempts} failed: ${e.message}`);
         this.scheduleReconnect();
       }
-    }, 5000);
+    }, delay);
   }
 
   private sendRaw(payloadType: number, fields: Record<string, any>, clientMsgId?: string): string {
