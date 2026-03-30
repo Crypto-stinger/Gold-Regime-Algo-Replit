@@ -274,16 +274,47 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         'secondTradeRiskFactor', 'newsBeforeMin', 'newsAfterMin',
         'spreadPoints', 'slippagePoints', 'commissionPerLot',
       ]);
+      const currentParams = await getLockedParams();
       const filtered: Record<string, any> = {};
       for (const [k, v] of Object.entries(req.body)) {
         if (allowedKeys.has(k)) filtered[k] = v;
       }
       if (Object.keys(filtered).length === 0) return res.status(400).json({ error: "No valid params provided" });
+      const changedKeys: string[] = [];
+      const oldValues: Record<string, any> = {};
+      const newValues: Record<string, any> = {};
+      for (const k of Object.keys(filtered)) {
+        if (JSON.stringify(filtered[k]) !== JSON.stringify(currentParams[k])) {
+          changedKeys.push(k);
+          oldValues[k] = currentParams[k];
+          newValues[k] = filtered[k];
+        }
+      }
       const updated = await updateLockedParams(filtered);
+      if (changedKeys.length > 0) {
+        await storage.saveParamChangelog({
+          source: req.body._source || "user",
+          changedKeys,
+          oldValues,
+          newValues,
+          rationale: req.body._rationale || "Manual update via Settings",
+          fullParams: updated,
+        });
+      }
       if (activeLiveTrader) {
         await activeLiveTrader.reloadLockedParams();
       }
       res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/locked-params/changelog", async (req, res) => {
+    try {
+      const limit = parseInt(req.query.limit as string) || 50;
+      const changelog = await storage.listParamChangelog(limit);
+      res.json(changelog);
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -336,8 +367,24 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       if (!proposal) return res.status(404).json({ error: "Proposal not found" });
       if (proposal.status !== "pending") return res.status(400).json({ error: `Proposal already ${proposal.status}` });
 
+      const currentParams = await getLockedParams();
       const updated = await updateLockedParams(proposal.proposedParams);
       await storage.updateLockedParamsProposalStatus(req.params.id, "approved");
+      const changedKeys = proposal.changedKeys || [];
+      const oldValues: Record<string, any> = {};
+      const newValues: Record<string, any> = {};
+      for (const k of changedKeys) {
+        oldValues[k] = currentParams[k];
+        newValues[k] = proposal.proposedParams[k];
+      }
+      await storage.saveParamChangelog({
+        source: `ai-proposal-${proposal.source || "ai"}`,
+        changedKeys,
+        oldValues,
+        newValues,
+        rationale: proposal.rationale || "Approved AI proposal",
+        fullParams: updated,
+      });
       if (activeLiveTrader) {
         await activeLiveTrader.reloadLockedParams();
       }

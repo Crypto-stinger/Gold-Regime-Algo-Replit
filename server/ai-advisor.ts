@@ -392,6 +392,28 @@ const PROPOSE_LOCKED_PARAMS_TOOL_DEFINITION = {
   },
 };
 
+const APPLY_LOCKED_PARAMS_TOOL_DEFINITION = {
+  type: "function" as const,
+  function: {
+    name: "apply_locked_params",
+    description: "DIRECTLY APPLY changes to the locked trading parameters. Unlike propose_locked_params, this takes effect IMMEDIATELY — no user approval needed. Use this when you have strong evidence (backtest results) and the user has given you authority to manage parameters autonomously. Always log what you changed and why. The live trader will automatically reload with the new params.",
+    parameters: {
+      type: "object",
+      properties: {
+        params: {
+          type: "object",
+          description: "Key-value pairs of params to change (only include the ones you want to change, not the full set)",
+        },
+        rationale: {
+          type: "string",
+          description: "Explanation of why you're making this change — what evidence supports it",
+        },
+      },
+      required: ["params", "rationale"],
+    },
+  },
+};
+
 export async function getMarketSnapshot(): Promise<string> {
   const cached = getCachedData();
   if (cached.h1.length === 0) {
@@ -898,12 +920,14 @@ LIVE MARKET ANALYSIS:
   5. Risk assessment given upcoming economic events and volatility state
 - If the user asks "would this strategy work now" or "what's your plan", call get_market_snapshot first
 
-LOCKED PARAMS PROPOSALS:
+LOCKED PARAMS MANAGEMENT:
 - The system has LOCKED PARAMS — the live production trading parameters used by the live trader.
-- You can PROPOSE changes to locked params using the propose_locked_params tool. This does NOT apply changes automatically — it creates a proposal the user must approve in the Admin panel.
-- Only propose changes when you have STRONG evidence from backtests showing clear improvement (higher Return/DD, better PF, lower DD).
-- When proposing, include the FULL param set (not just changed keys), current backtest stats, proposed backtest stats, and a detailed rationale.
-- First run a backtest with the current locked params to get baseline stats, then run with your proposed params, then propose if the proposed clearly wins.
+- You have FULL AUTHORITY to change these parameters when you have evidence to support changes.
+- You have TWO tools for managing params:
+  1. apply_locked_params — DIRECTLY APPLY changes immediately. Use this when you have strong evidence and want to act autonomously. The live trader auto-reloads with new params. All changes are logged with your rationale in the changelog.
+  2. propose_locked_params — Creates a proposal for user approval. Use this when you want the user to review before applying, or for major/risky changes.
+- When applying params directly, always explain what you changed and why in the rationale.
+- First run a backtest with the current locked params to get baseline stats, then run with your proposed params, then apply if the proposed clearly wins.
 - The current locked params are injected into your context below — use them as your baseline.
 
 RULES:
@@ -1007,7 +1031,7 @@ export async function getChatResponse(
       messages,
       temperature: 0.15,
       max_tokens: 4096,
-      tools: [BACKTEST_TOOL_DEFINITION, SAVE_STRATEGY_TOOL_DEFINITION, LIST_STRATEGIES_TOOL_DEFINITION, GET_MARKET_SNAPSHOT_TOOL_DEFINITION, PROPOSE_LOCKED_PARAMS_TOOL_DEFINITION],
+      tools: [BACKTEST_TOOL_DEFINITION, SAVE_STRATEGY_TOOL_DEFINITION, LIST_STRATEGIES_TOOL_DEFINITION, GET_MARKET_SNAPSHOT_TOOL_DEFINITION, PROPOSE_LOCKED_PARAMS_TOOL_DEFINITION, APPLY_LOCKED_PARAMS_TOOL_DEFINITION],
       tool_choice: iteration >= MAX_TOOL_ITERATIONS ? "none" : "auto",
     });
 
@@ -1135,6 +1159,73 @@ export async function getChatResponse(
           const snapshot = await getMarketSnapshot();
           actions.push({ type: "get_market_snapshot", params: {}, result: snapshot });
           messages.push({ role: "tool", tool_call_id: toolCall.id, content: snapshot });
+        } else if (toolCall.function.name === "apply_locked_params") {
+          console.log(`[AI Chat] Directly applying locked params change`);
+          onProgress?.({ type: "tool_call", message: "Applying parameter changes directly..." });
+          try {
+            const allowedKeys = new Set([
+              'lotSize', 'atrPeriod', 'atrStopMultiplier', 'rewardRatio', 'compressionThreshold',
+              'expansionThreshold', 'rangeWidthBars', 'midpointBandPct', 'entryWindowBars', 'wickRatio', 'minRangeATR', 'maxTrendATRRatio',
+              'sessionMode', 'sessionORBEnabled', 'riskPerTradePct', 'leverage', 'maxDrawdownPct',
+              'maxDailyLossPct', 'maxConsecutiveLosses', 'maxTradesPerDay', 'trailingStopEnabled',
+              'trailingStopTriggerR', 'startingBalance', 'retestBuffer', 'reduceSizeAfterLoss',
+              'reducedRiskPerTradePct', 'gapFilterEnabled', 'gapThresholdAtr', 'gapCooldownBars',
+              'postLossCooldownBars', 'atrRiskScaleEnabled', 'atrRiskScaleFactor', 'atrRiskScaleThreshold',
+              'secondTradeRiskFactor', 'newsBeforeMin', 'newsAfterMin',
+              'spreadPoints', 'slippagePoints', 'commissionPerLot',
+            ]);
+            const { getLockedParams: getLP, updateLockedParams: updateLP } = await import("./locked-params");
+            const currentParams = await getLP();
+            const rawParams = params.params || {};
+            const newParams: Record<string, any> = {};
+            const rejectedKeys: string[] = [];
+            for (const [k, v] of Object.entries(rawParams)) {
+              if (allowedKeys.has(k)) { newParams[k] = v; } else { rejectedKeys.push(k); }
+            }
+            if (Object.keys(newParams).length === 0) {
+              const resultText = `No valid params to apply.${rejectedKeys.length > 0 ? ` Rejected unknown keys: ${rejectedKeys.join(', ')}` : ''}`;
+              actions.push({ type: "apply_locked_params", params: {}, result: resultText });
+              messages.push({ role: "tool", tool_call_id: toolCall.id, content: resultText });
+              continue;
+            }
+            const changedKeys: string[] = [];
+            const oldValues: Record<string, any> = {};
+            const newValues: Record<string, any> = {};
+            for (const key of Object.keys(newParams)) {
+              if (JSON.stringify(newParams[key]) !== JSON.stringify(currentParams[key])) {
+                changedKeys.push(key);
+                oldValues[key] = currentParams[key];
+                newValues[key] = newParams[key];
+              }
+            }
+            if (changedKeys.length === 0) {
+              const resultText = "No changes detected — all proposed values match current locked params.";
+              actions.push({ type: "apply_locked_params", params: {}, result: resultText });
+              messages.push({ role: "tool", tool_call_id: toolCall.id, content: resultText });
+            } else {
+              const updated = await updateLP(newParams);
+              await storage.saveParamChangelog({
+                source: "ai",
+                changedKeys,
+                oldValues,
+                newValues,
+                rationale: params.rationale || "AI-applied change",
+                fullParams: updated,
+              });
+              const { getActiveLiveTrader } = await import("./routes");
+              const trader = getActiveLiveTrader();
+              if (trader) {
+                await trader.reloadLockedParams();
+              }
+              const changesSummary = changedKeys.map(k => `${k}: ${oldValues[k]} → ${newValues[k]}`).join(', ');
+              const resultText = `APPLIED: ${changesSummary}. Live trader reloaded with new params. Rationale logged: "${params.rationale}"`;
+              console.log(`[AI Chat] Applied locked params: ${changesSummary}`);
+              actions.push({ type: "apply_locked_params", params: { changedKeys }, result: resultText });
+              messages.push({ role: "tool", tool_call_id: toolCall.id, content: resultText });
+            }
+          } catch (err: any) {
+            messages.push({ role: "tool", tool_call_id: toolCall.id, content: `ERROR applying params: ${err.message}` });
+          }
         } else if (toolCall.function.name === "propose_locked_params") {
           console.log(`[AI Chat] Proposing locked params change`);
           onProgress?.({ type: "tool_call", message: "Creating locked params proposal for your approval..." });

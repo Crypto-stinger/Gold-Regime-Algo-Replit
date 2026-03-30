@@ -59,6 +59,8 @@ export interface IStorage {
   getLockedParamsProposal(id: string): Promise<LockedParamsProposal | undefined>;
   listLockedParamsProposals(): Promise<LockedParamsProposal[]>;
   updateLockedParamsProposalStatus(id: string, status: "approved" | "rejected"): Promise<void>;
+  saveParamChangelog(entry: { source: string; changedKeys: string[]; oldValues: Record<string, any>; newValues: Record<string, any>; rationale: string; fullParams: Record<string, any> }): Promise<void>;
+  listParamChangelog(limit?: number): Promise<any[]>;
 }
 
 export const pool = new pg.Pool({
@@ -145,6 +147,18 @@ const priceTableReady = (async () => {
       rationale TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL DEFAULT 'pending',
       backtest_id VARCHAR(64)
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS param_changelog (
+      id SERIAL PRIMARY KEY,
+      timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      source TEXT NOT NULL DEFAULT 'user',
+      changed_keys JSONB NOT NULL DEFAULT '[]',
+      old_values JSONB NOT NULL DEFAULT '{}',
+      new_values JSONB NOT NULL DEFAULT '{}',
+      rationale TEXT NOT NULL DEFAULT '',
+      full_params JSONB NOT NULL DEFAULT '{}'
     )
   `);
   await pool.query(`
@@ -613,6 +627,32 @@ export class DatabaseStorage implements IStorage {
   async updateLockedParamsProposalStatus(id: string, status: "approved" | "rejected"): Promise<void> {
     await priceTableReady;
     await pool.query(`UPDATE locked_params_proposals SET status = $1 WHERE id = $2`, [status, id]);
+  }
+
+  async saveParamChangelog(entry: { source: string; changedKeys: string[]; oldValues: Record<string, any>; newValues: Record<string, any>; rationale: string; fullParams: Record<string, any> }): Promise<void> {
+    await priceTableReady;
+    await pool.query(
+      `INSERT INTO param_changelog (source, changed_keys, old_values, new_values, rationale, full_params)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [entry.source, JSON.stringify(entry.changedKeys), JSON.stringify(entry.oldValues), JSON.stringify(entry.newValues), entry.rationale, JSON.stringify(entry.fullParams)]
+    );
+  }
+
+  async listParamChangelog(limit = 50): Promise<any[]> {
+    await priceTableReady;
+    const result = await pool.query(
+      `SELECT id, timestamp, source, changed_keys, old_values, new_values, rationale FROM param_changelog ORDER BY timestamp DESC LIMIT $1`,
+      [limit]
+    );
+    return result.rows.map(r => ({
+      id: r.id,
+      timestamp: r.timestamp,
+      source: r.source,
+      changedKeys: r.changed_keys,
+      oldValues: r.old_values,
+      newValues: r.new_values,
+      rationale: r.rationale,
+    }));
   }
 
   async saveMarketObservation(obs: {
