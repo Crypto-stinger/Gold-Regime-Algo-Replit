@@ -11,11 +11,14 @@ import { Slider } from "@/components/ui/slider";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Calendar } from "@/components/ui/calendar";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { parseCSV, readFileAsText } from "@/lib/csv-parser";
 import { backtestConfigSchema, type BacktestConfig, type BacktestResult, type Candle } from "@shared/schema";
 import { Progress } from "@/components/ui/progress";
+import { format, parse } from "date-fns";
 import {
   FlaskConical, Loader2, TrendingUp, Target, AlertCircle, Upload,
   FileCheck, CheckCircle2, Shield, RefreshCw, Globe, Newspaper, BarChart3,
@@ -625,30 +628,72 @@ export default function BacktestPage() {
                 <CardContent>
                   <div className="grid grid-cols-2 gap-4">
                     <FormField control={form.control} name="startDate" render={({ field }) => (
-                      <FormItem>
+                      <FormItem className="flex flex-col">
                         <FormLabel>Start Date</FormLabel>
-                        <FormControl>
-                          <Input
-                            type="date"
-                            value={field.value || ""}
-                            onChange={(e) => field.onChange(e.target.value || undefined)}
-                            data-testid="input-start-date"
-                          />
-                        </FormControl>
+                        <Popover>
+                          <PopoverTrigger asChild>
+                            <FormControl>
+                              <Button
+                                variant="outline"
+                                className={`w-full justify-start text-left font-normal ${!field.value ? "text-muted-foreground" : ""}`}
+                                data-testid="input-start-date"
+                              >
+                                <CalendarDays className="mr-2 h-4 w-4" />
+                                {field.value ? (() => { try { const d = parse(field.value, "yyyy-MM-dd", new Date()); return isNaN(d.getTime()) ? "Pick start date" : format(d, "MMM d, yyyy"); } catch { return "Pick start date"; } })() : "Pick start date"}
+                              </Button>
+                            </FormControl>
+                          </PopoverTrigger>
+                          <PopoverContent className="w-auto p-0" align="start">
+                            <Calendar
+                              mode="single"
+                              selected={field.value ? (() => { try { const d = parse(field.value, "yyyy-MM-dd", new Date()); return isNaN(d.getTime()) ? undefined : d; } catch { return undefined; } })() : undefined}
+                              onSelect={(date) => field.onChange(date ? format(date, "yyyy-MM-dd") : undefined)}
+                              initialFocus
+                            />
+                            {field.value && (
+                              <div className="p-2 pt-0 border-t">
+                                <Button type="button" variant="ghost" size="sm" className="w-full" onClick={() => field.onChange(undefined)}>
+                                  Clear date
+                                </Button>
+                              </div>
+                            )}
+                          </PopoverContent>
+                        </Popover>
                         <FormMessage />
                       </FormItem>
                     )} />
                     <FormField control={form.control} name="endDate" render={({ field }) => (
-                      <FormItem>
+                      <FormItem className="flex flex-col">
                         <FormLabel>End Date</FormLabel>
-                        <FormControl>
-                          <Input
-                            type="date"
-                            value={field.value || ""}
-                            onChange={(e) => field.onChange(e.target.value || undefined)}
-                            data-testid="input-end-date"
-                          />
-                        </FormControl>
+                        <Popover>
+                          <PopoverTrigger asChild>
+                            <FormControl>
+                              <Button
+                                variant="outline"
+                                className={`w-full justify-start text-left font-normal ${!field.value ? "text-muted-foreground" : ""}`}
+                                data-testid="input-end-date"
+                              >
+                                <CalendarDays className="mr-2 h-4 w-4" />
+                                {field.value ? (() => { try { const d = parse(field.value, "yyyy-MM-dd", new Date()); return isNaN(d.getTime()) ? "Pick end date" : format(d, "MMM d, yyyy"); } catch { return "Pick end date"; } })() : "Pick end date"}
+                              </Button>
+                            </FormControl>
+                          </PopoverTrigger>
+                          <PopoverContent className="w-auto p-0" align="start">
+                            <Calendar
+                              mode="single"
+                              selected={field.value ? (() => { try { const d = parse(field.value, "yyyy-MM-dd", new Date()); return isNaN(d.getTime()) ? undefined : d; } catch { return undefined; } })() : undefined}
+                              onSelect={(date) => field.onChange(date ? format(date, "yyyy-MM-dd") : undefined)}
+                              initialFocus
+                            />
+                            {field.value && (
+                              <div className="p-2 pt-0 border-t">
+                                <Button type="button" variant="ghost" size="sm" className="w-full" onClick={() => field.onChange(undefined)}>
+                                  Clear date
+                                </Button>
+                              </div>
+                            )}
+                          </PopoverContent>
+                        </Popover>
                         <FormMessage />
                       </FormItem>
                     )} />
@@ -673,20 +718,22 @@ export default function BacktestPage() {
                           { value: "regime" as const, label: "Regime Classifier", desc: "3-state range/trend/no-trade with S/R rejection signals" },
                           { value: "rsi_bot" as const, label: "RSI cTrader Bot", desc: "RSI oversold/overbought entries with ATR stop loss" },
                         ]).map(({ value, label, desc }) => (
-                          <button
+                          <div
                             key={value}
-                            type="button"
-                            onClick={() => field.onChange(value)}
-                            className={`rounded-md border p-3 text-left transition-colors ${
+                            role="button"
+                            tabIndex={0}
+                            onClick={(e) => { e.preventDefault(); e.stopPropagation(); form.setValue("strategyMode", value, { shouldValidate: true, shouldDirty: true, shouldTouch: true }); }}
+                            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); form.setValue("strategyMode", value, { shouldValidate: true, shouldDirty: true, shouldTouch: true }); }}}
+                            className={`rounded-md border p-3 text-left transition-colors cursor-pointer select-none ${
                               field.value === value
-                                ? "border-primary bg-primary/5"
+                                ? "border-primary bg-primary/5 ring-1 ring-primary"
                                 : "border-border hover:border-primary/40"
                             }`}
                             data-testid={`button-strategy-${value}`}
                           >
                             <div className="text-xs font-medium">{label}</div>
                             <div className="text-xs text-muted-foreground mt-0.5">{desc}</div>
-                          </button>
+                          </div>
                         ))}
                       </div>
                       <FormMessage />
