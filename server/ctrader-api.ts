@@ -420,6 +420,8 @@ export class CTraderAPI extends EventEmitter {
   private xauDigits = 2;
   private _balance: number | null = null;
   private _leverage: number | null = null;
+  private _traderLogin: string | null = null;
+  private _cachedAccounts: any[] | null = null;
   private root: protobuf.Root;
   private ProtoMessage: protobuf.Type;
   constructor(config: CTraderConfig) {
@@ -431,6 +433,8 @@ export class CTraderAPI extends EventEmitter {
 
   get isConnected() { return this.connected && this.authenticated && this.accountAuthed; }
   get configAccountId() { return this.config.accountId; }
+  get traderLogin() { return this._traderLogin; }
+  get cachedAccounts() { return this._cachedAccounts; }
   get currentPositions() { return Array.from(this.positions.values()); }
   get currentSpot() { return this.lastSpot; }
   get symbolId() { return this.xauSymbolId; }
@@ -572,6 +576,7 @@ export class CTraderAPI extends EventEmitter {
             this._connecting = false;
             this._reconnectAttempts = 0;
             console.log("[cTrader] Fully authenticated");
+            this.getAccounts().catch(() => {});
             this.emit("ready");
             resolve();
           })
@@ -842,6 +847,12 @@ export class CTraderAPI extends EventEmitter {
       accessToken: this.config.accessToken,
     });
     const accounts = res?.ctidTraderAccount || [];
+    this._cachedAccounts = accounts;
+    const match = accounts.find((a: any) => String(a.ctidTraderAccountId) === String(this.config.accountId));
+    if (match?.traderLogin) {
+      this._traderLogin = String(match.traderLogin);
+      console.log(`[cTrader] TraderLogin for account ${this.config.accountId}: ${this._traderLogin}`);
+    }
     console.log(`[cTrader] GetAccounts: found ${accounts.length} accounts`);
     return accounts;
   }

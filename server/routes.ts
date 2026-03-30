@@ -1827,9 +1827,14 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         leverage = lp.leverage || 10;
         leverageSource = "config";
       }
+      let traderLogin = activeCTraderAPI.traderLogin;
+      if (!traderLogin && activeCTraderAPI.isConnected) {
+        try { await activeCTraderAPI.getAccounts(); traderLogin = activeCTraderAPI.traderLogin; } catch {}
+      }
       res.json({
         connected: true,
         accountId: String(activeCTraderAPI.configAccountId),
+        traderLogin: traderLogin || null,
         balance: status.balance,
         leverage,
         leverageSource,

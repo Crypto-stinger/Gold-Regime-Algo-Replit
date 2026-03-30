@@ -30,8 +30,10 @@ type AsianMarketSnapshot = {
 type AccountInfo = {
   connected: boolean;
   accountId?: string;
+  traderLogin?: string;
   balance?: number;
   leverage?: number;
+  leverageSource?: string;
   lastSpot?: { bid: number; ask: number; timestamp: number };
 };
 
@@ -233,10 +235,8 @@ function AccountInfoPanel() {
   const ask = accountInfo?.lastSpot?.ask;
   const spread = bid && ask ? ((ask - bid) * 100).toFixed(1) : null;
 
-  const displayLeverage = (accountInfo?.leverage && accountInfo.leverage > 0)
-    ? accountInfo.leverage
-    : lockedParams?.leverage || null;
-  const leverageSource = (accountInfo?.leverage && accountInfo.leverage > 0) ? "broker" : "config";
+  const displayLeverage = accountInfo?.leverage || lockedParams?.leverage || null;
+  const leverageSource = accountInfo?.leverageSource || "config";
 
   return (
     <Card data-testid="card-account-info" className="h-full">
@@ -271,11 +271,11 @@ function AccountInfoPanel() {
               {accountInfo?.accountId || "—"}
             </span>
           </div>
-          {accounts.length > 0 && accounts[0]?.traderLogin && (
+          {(accountInfo?.traderLogin || (accounts.length > 0 && accounts[0]?.traderLogin)) && (
             <div className="flex items-center justify-between">
               <span className="text-xs text-muted-foreground">Login</span>
               <span className="text-xs font-mono font-medium" data-testid="text-trader-login">
-                {accounts[0].traderLogin}
+                {accountInfo?.traderLogin || accounts[0]?.traderLogin}
               </span>
             </div>
           )}
@@ -513,7 +513,7 @@ function AnalystInsightsPanel() {
 
 export default function DashboardPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const { data: backtests, isLoading } = useQuery<BacktestSummary[]>({ queryKey: ["/api/backtests?limit=30"], staleTime: 60000 });
+  const { data: backtests, isLoading } = useQuery<BacktestSummary[]>({ queryKey: ["/api/backtests"], staleTime: 60000 });
   const activeId = selectedId ?? backtests?.[0]?.id ?? null;
 
   const { data: fullResult, isLoading: loadingFull } = useQuery<BacktestResult>({
@@ -528,7 +528,7 @@ export default function DashboardPage() {
     },
     onSuccess: (_data, deletedId) => {
       if (selectedId === deletedId) setSelectedId(null);
-      queryClient.invalidateQueries({ queryKey: ["/api/backtests?limit=30"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/backtests"] });
     },
   });
 
@@ -554,11 +554,21 @@ export default function DashboardPage() {
   const hasAsianData = asianMarkets && asianMarkets.length > 0 && asianMarkets.some(a => a.price > 0);
 
   const testPeriod = useMemo(() => {
-    if (!fullResult?.trades?.length) return null;
-    const times = fullResult.trades.map(t => new Date(t.entryTime).getTime()).filter(t => !isNaN(t));
-    if (times.length === 0) return null;
-    const earliest = new Date(Math.min(...times));
-    const latest = new Date(Math.max(...times));
+    if (!fullResult) return null;
+    const config = fullResult.config;
+    let earliest: Date | null = null;
+    let latest: Date | null = null;
+    if (config?.startDate && config?.endDate) {
+      earliest = new Date(config.startDate);
+      latest = new Date(config.endDate);
+    } else if (fullResult.trades?.length) {
+      const times = fullResult.trades.map(t => new Date(t.entryTime).getTime()).filter(t => !isNaN(t));
+      if (times.length > 0) {
+        earliest = new Date(Math.min(...times));
+        latest = new Date(Math.max(...times));
+      }
+    }
+    if (!earliest || !latest || isNaN(earliest.getTime()) || isNaN(latest.getTime())) return null;
     const diffMs = latest.getTime() - earliest.getTime();
     const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
     const weeks = Math.floor(diffDays / 7);
