@@ -14,6 +14,7 @@ import LiveTradingPage from "@/pages/live-trading-page";
 import StrategyMindPage from "@/pages/strategy-mind-page";
 import AdminSyncPage from "@/pages/admin-sync-page";
 import SettingsPage from "@/pages/settings-page";
+import LogsPage from "@/pages/logs-page";
 import NotFound from "@/pages/not-found";
 
 function Router() {
@@ -28,6 +29,7 @@ function Router() {
       <Route path="/strategy-mind" component={StrategyMindPage} />
       <Route path="/admin-sync" component={AdminSyncPage} />
       <Route path="/settings" component={SettingsPage} />
+      <Route path="/logs" component={LogsPage} />
       <Route component={NotFound} />
     </Switch>
   );

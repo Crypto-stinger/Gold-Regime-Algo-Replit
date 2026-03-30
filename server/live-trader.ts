@@ -841,12 +841,34 @@ export class LiveTrader extends EventEmitter {
 
     const signal = this.generateSignal();
     if (signal) {
+      const recentH4 = this.h4Bars.slice(-LOCKED_PARAMS.rangeWidthBars);
+      const rangeHigh = Math.max(...recentH4.map(c => c.high));
+      const rangeLow = Math.min(...recentH4.map(c => c.low));
+      const h1Atrs = calcATR(this.h1Bars, LOCKED_PARAMS.atrPeriod);
+      const currentATR = h1Atrs[h1Atrs.length - 1] || 0;
+
       this.recordDecision("entry", undefined, {
         side: signal.side,
         volume: signal.volume,
-        sl: signal.sl,
-        tp: signal.tp,
-        atrStop: signal.sl ? Math.abs(this.currentPrice - signal.sl) : 0,
+        sl: signal.stopLoss,
+        tp: signal.takeProfit,
+        atrStop: signal.stopLoss ? Math.abs(this.currentPrice - signal.stopLoss) : 0,
+        entryReasoning: {
+          regime: this.regime,
+          side: signal.side,
+          price: this.currentPrice,
+          rangeHigh,
+          rangeLow,
+          atrH1: +currentATR.toFixed(2),
+          expectation: signal.side === "buy"
+            ? `Price near range low ($${rangeLow.toFixed(2)}), expecting bounce to $${signal.takeProfit?.toFixed(2) || 'target'}. ATR=${currentATR.toFixed(2)} supports ${this.regime} regime entry.`
+            : `Price near range high ($${rangeHigh.toFixed(2)}), expecting drop to $${signal.takeProfit?.toFixed(2) || 'target'}. ATR=${currentATR.toFixed(2)} supports ${this.regime} regime entry.`,
+          stopLoss: signal.stopLoss,
+          takeProfit: signal.takeProfit,
+          riskRewardRatio: LOCKED_PARAMS.rewardRatio,
+          balance: +(this.accountBalance + this.totalPnl).toFixed(2),
+          consecutiveLossesBefore: this.consecutiveLosses,
+        },
       });
       this.executeSignal(signal);
     } else {

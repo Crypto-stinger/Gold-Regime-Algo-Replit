@@ -241,6 +241,132 @@ function H1CandleChart({ data, range, currentPrice }: { data: StrategyAnalysis["
   );
 }
 
+type LossDecision = {
+  id: number;
+  timestamp: string;
+  decision: string;
+  side?: string;
+  price?: number;
+  regime?: string;
+  conditions?: Record<string, any>;
+  signal_details?: Record<string, any>;
+  market_context?: Record<string, any>;
+  outcome?: string;
+  pnl?: number;
+  notes?: string;
+};
+
+function TradeLossAnalysis() {
+  const { data: decisions = [] } = useQuery<LossDecision[]>({
+    queryKey: ["/api/ai-monitor/decisions?limit=100"],
+    staleTime: 30000,
+  });
+
+  const lossEntries = decisions.filter(d => d.decision === "entry" && d.pnl != null && Number(d.pnl) < 0);
+
+  if (lossEntries.length === 0) return null;
+
+  return (
+    <Card data-testid="card-loss-analysis">
+      <CardHeader className="pb-2">
+        <div className="flex items-center justify-between">
+          <CardTitle className="text-sm flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-red-400" />
+            Trade Loss Analysis ({lossEntries.length} losses)
+          </CardTitle>
+          <Badge variant="outline" className="text-xs border-red-500/30 text-red-400">
+            Learning from mistakes
+          </Badge>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {lossEntries.slice(0, 10).map((loss) => {
+          const reasoning = loss.signal_details?.entryReasoning as Record<string, any> | undefined;
+          const expectation = reasoning?.expectation || `Entered ${loss.side || "unknown"} at $${loss.price != null ? Number(loss.price).toFixed(2) : "?"} in ${loss.regime || "unknown"} regime`;
+          const slPrice = reasoning?.stopLoss || loss.signal_details?.sl;
+          const tpPrice = reasoning?.takeProfit || loss.signal_details?.tp;
+          const entryPrice = reasoning?.price || loss.price;
+
+          let whatWentWrong = "";
+          if (loss.pnl != null && entryPrice) {
+            const lossAmt = Math.abs(Number(loss.pnl));
+            const isBuy = (loss.side || "").toLowerCase() === "buy";
+            if (isBuy) {
+              whatWentWrong = `Price moved against the long position. Stop loss was hit${slPrice ? ` at $${Number(slPrice).toFixed(2)}` : ""}, resulting in -$${lossAmt.toFixed(2)} loss. The expected bounce from support did not materialise — selling pressure dominated.`;
+            } else {
+              whatWentWrong = `Price moved against the short position. Stop loss was hit${slPrice ? ` at $${Number(slPrice).toFixed(2)}` : ""}, resulting in -$${lossAmt.toFixed(2)} loss. The expected drop from resistance did not materialise — buying pressure dominated.`;
+            }
+          }
+
+          const conditions = loss.conditions || {};
+          let lesson = "";
+          if (conditions.consecutiveLosses > 1) {
+            lesson += `This was loss #${conditions.consecutiveLosses} in a row — the cooldown period will help reset. `;
+          }
+          if (Number(conditions.spread) > 0.5) {
+            lesson += `Spread was elevated (${Number(conditions.spread).toFixed(2)}) which may have contributed to poor fill. `;
+          }
+          if (loss.regime === "trend") {
+            lesson += "Trend regime entries carry higher risk when the trend reverses mid-trade. ";
+          }
+          if (loss.regime === "range") {
+            lesson += "Range boundary may have been breached — range breakouts invalidate mean-reversion entries. ";
+          }
+          if (!lesson) {
+            lesson = "Standard stop-loss exit. The risk was controlled within parameters. Losses are part of the strategy — maintaining discipline is key.";
+          }
+
+          return (
+            <div key={loss.id} className="rounded-lg border border-red-500/20 bg-red-500/5 p-3" data-testid={`loss-entry-${loss.id}`}>
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-2">
+                  <Badge variant="outline" className={`text-[10px] ${loss.side === "BUY" || loss.side === "buy" ? "border-emerald-500/40 text-emerald-400" : "border-red-500/40 text-red-400"}`}>
+                    {loss.side}
+                  </Badge>
+                  <Badge variant="outline" className="text-[10px]">{loss.regime}</Badge>
+                  <span className="text-xs font-mono">${entryPrice != null ? Number(entryPrice).toFixed(2) : "?"}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-mono font-semibold text-red-400">
+                    -${Math.abs(Number(loss.pnl) || 0).toFixed(2)}
+                  </span>
+                  <span className="text-[10px] text-muted-foreground">
+                    {new Date(loss.timestamp).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-1.5 text-xs">
+                <div>
+                  <span className="font-medium text-blue-400">What I expected: </span>
+                  <span className="text-muted-foreground">{expectation}</span>
+                </div>
+                <div>
+                  <span className="font-medium text-red-400">What went wrong: </span>
+                  <span className="text-muted-foreground">{whatWentWrong}</span>
+                </div>
+                <div>
+                  <span className="font-medium text-amber-400">Lesson learned: </span>
+                  <span className="text-muted-foreground">{lesson}</span>
+                </div>
+              </div>
+
+              {(slPrice || tpPrice) && (
+                <div className="flex gap-3 mt-2 text-[10px] text-muted-foreground">
+                  {slPrice && <span>SL: ${Number(slPrice).toFixed(2)}</span>}
+                  {tpPrice && <span>TP: ${Number(tpPrice).toFixed(2)}</span>}
+                  {reasoning?.atrH1 && <span>ATR: {reasoning.atrH1}</span>}
+                  {reasoning?.riskRewardRatio && <span>R:R = {reasoning.riskRewardRatio}:1</span>}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </CardContent>
+    </Card>
+  );
+}
+
 type JournalEntry = {
   id: string;
   createdAt: string;
@@ -823,6 +949,8 @@ export default function StrategyMindPage() {
           )}
         </div>
       </div>
+
+      <TradeLossAnalysis />
 
       <OptimizationJournal />
 

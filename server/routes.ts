@@ -1808,17 +1808,31 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.get("/api/live-trading/account-info", async (req, res) => {
     try {
       if (!activeCTraderAPI?.isConnected) {
+        const { getLockedParams } = await import("./locked-params");
+        const lp = await getLockedParams();
         return res.json({
           connected: false,
           accountId: process.env.CTRADER_ACCOUNT_ID || null,
+          leverage: lp.leverage || null,
+          leverageSource: "config",
         });
       }
       const status = activeCTraderAPI.getStatus();
+      const brokerLeverage = status.leverage;
+      let leverageSource = "broker";
+      let leverage = brokerLeverage;
+      if (!leverage || leverage <= 0) {
+        const { getLockedParams } = await import("./locked-params");
+        const lp = await getLockedParams();
+        leverage = lp.leverage || 10;
+        leverageSource = "config";
+      }
       res.json({
         connected: true,
         accountId: String(activeCTraderAPI.configAccountId),
         balance: status.balance,
-        leverage: status.leverage,
+        leverage,
+        leverageSource,
         lastSpot: status.lastSpot,
       });
     } catch (err: any) {

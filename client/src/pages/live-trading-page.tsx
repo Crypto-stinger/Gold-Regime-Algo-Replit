@@ -493,7 +493,7 @@ export default function LiveTradingPage() {
               <div className="font-mono font-bold text-xl text-white lt-value" data-testid="text-balance">
                 {balance > 0 ? `$${balance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—"}
               </div>
-              <div className="text-xs text-[#667788] mt-1 font-mono lt-value">Leverage: x{leverage > 0 ? leverage : (params?.leverage || 10)}</div>
+              <div className="text-xs text-[#667788] mt-1 font-mono lt-value" data-testid="text-leverage">Leverage: 1:{leverage > 0 ? leverage : (params?.leverage || 10)}{leverage <= 0 && " (config)"}</div>
             </div>
 
             <StatCard label="XAUUSD Bid" value={bid > 0 ? `$${bid.toFixed(2)}` : "—"} icon={DollarSign}

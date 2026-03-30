@@ -27,6 +27,21 @@ type AsianMarketSnapshot = {
   timestamp: string;
 };
 
+type AccountInfo = {
+  connected: boolean;
+  accountId?: string;
+  balance?: number;
+  leverage?: number;
+  lastSpot?: { bid: number; ask: number; timestamp: number };
+};
+
+type DiscoveredAccount = {
+  ctidTraderAccountId: number;
+  traderLogin: number;
+  isLive: boolean;
+  brokerName: string;
+};
+
 function StatCard({ label, value, sub, positive, icon: Icon, loading }: {
   label: string; value: string; sub?: string; positive?: boolean; icon: React.ElementType; loading?: boolean;
 }) {
@@ -169,26 +184,15 @@ function MarketHoursIndicator() {
   );
 }
 
-type AccountInfo = {
-  connected: boolean;
-  accountId: string | null;
-  balance: number | null;
-  leverage: number | null;
-  lastSpot: { bid: number; ask: number; timestamp: number } | null;
-};
-
-type DiscoveredAccount = {
-  ctidTraderAccountId: number;
-  isLive: boolean;
-  traderLogin: number;
-  brokerName: string;
-};
-
 function AccountInfoPanel() {
   const { toast } = useToast();
   const { data: accountInfo } = useQuery<AccountInfo>({
     queryKey: ["/api/live-trading/account-info"],
     refetchInterval: 5000,
+  });
+
+  const { data: lockedParams } = useQuery<Record<string, any>>({
+    queryKey: ["/api/locked-params"],
   });
 
   const [showSwitcher, setShowSwitcher] = useState(false);
@@ -229,6 +233,11 @@ function AccountInfoPanel() {
   const ask = accountInfo?.lastSpot?.ask;
   const spread = bid && ask ? ((ask - bid) * 100).toFixed(1) : null;
 
+  const displayLeverage = (accountInfo?.leverage && accountInfo.leverage > 0)
+    ? accountInfo.leverage
+    : lockedParams?.leverage || null;
+  const leverageSource = (accountInfo?.leverage && accountInfo.leverage > 0) ? "broker" : "config";
+
   return (
     <Card data-testid="card-account-info" className="h-full">
       <CardContent className="py-3 px-4">
@@ -239,7 +248,7 @@ function AccountInfoPanel() {
             ) : (
               <WifiOff className="w-3.5 h-3.5 text-red-400" />
             )}
-            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">cTrader Account</span>
+            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Account Info</span>
           </div>
           <Button
             variant="ghost"
@@ -257,11 +266,19 @@ function AccountInfoPanel() {
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-muted-foreground">Account ID</span>
+            <span className="text-xs text-muted-foreground">cTrader ID</span>
             <span className="text-xs font-mono font-medium" data-testid="text-account-id">
               {accountInfo?.accountId || "—"}
             </span>
           </div>
+          {accounts.length > 0 && accounts[0]?.traderLogin && (
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-muted-foreground">Login</span>
+              <span className="text-xs font-mono font-medium" data-testid="text-trader-login">
+                {accounts[0].traderLogin}
+              </span>
+            </div>
+          )}
           <div className="flex items-center justify-between">
             <span className="text-xs text-muted-foreground">Balance</span>
             <span className="text-xs font-mono font-medium" data-testid="text-balance">
@@ -271,7 +288,14 @@ function AccountInfoPanel() {
           <div className="flex items-center justify-between">
             <span className="text-xs text-muted-foreground">Leverage</span>
             <span className="text-xs font-mono font-medium" data-testid="text-leverage">
-              {accountInfo?.leverage ? `1:${accountInfo.leverage}` : "—"}
+              {displayLeverage ? (
+                <>
+                  1:{displayLeverage}
+                  {leverageSource === "config" && (
+                    <span className="text-[9px] text-muted-foreground ml-1">(config)</span>
+                  )}
+                </>
+              ) : "—"}
             </span>
           </div>
           {bid && (
@@ -529,6 +553,24 @@ export default function DashboardPage() {
 
   const hasAsianData = asianMarkets && asianMarkets.length > 0 && asianMarkets.some(a => a.price > 0);
 
+  const testPeriod = useMemo(() => {
+    if (!fullResult?.trades?.length) return null;
+    const times = fullResult.trades.map(t => new Date(t.entryTime).getTime()).filter(t => !isNaN(t));
+    if (times.length === 0) return null;
+    const earliest = new Date(Math.min(...times));
+    const latest = new Date(Math.max(...times));
+    const diffMs = latest.getTime() - earliest.getTime();
+    const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
+    const weeks = Math.floor(diffDays / 7);
+    const remainDays = diffDays % 7;
+    const fmt = (d: Date) => d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+    let duration = "";
+    if (weeks > 0) duration += `${weeks}w`;
+    if (remainDays > 0) duration += `${duration ? " " : ""}${remainDays}d`;
+    if (!duration) duration = "< 1 day";
+    return { start: fmt(earliest), end: fmt(latest), duration, weeks, days: diffDays };
+  }, [fullResult]);
+
   return (
     <div className="flex flex-col h-full overflow-auto">
       <div className="p-6 border-b bg-background/80 backdrop-blur-sm sticky top-0 z-10">
@@ -546,6 +588,12 @@ export default function DashboardPage() {
                     <Badge variant="outline" className="text-xs border-emerald-500/40 text-emerald-600 dark:text-emerald-400">Real Data</Badge>
                   )}
                   <span className="text-xs text-muted-foreground">({backtests?.length ?? 0} total saved)</span>
+                  {testPeriod && (
+                    <Badge variant="outline" className="text-xs border-blue-500/40 text-blue-600 dark:text-blue-400" data-testid="badge-test-period">
+                      <Clock className="w-3 h-3 mr-1" />
+                      {testPeriod.start} — {testPeriod.end} ({testPeriod.duration})
+                    </Badge>
+                  )}
                 </>
               ) : <span>No backtest results yet</span>}
             </div>
@@ -828,7 +876,8 @@ export default function DashboardPage() {
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b text-xs text-muted-foreground">
-                        <th className="text-left pb-2 font-medium">Date</th>
+                        <th className="text-left pb-2 font-medium">Run Date</th>
+                        <th className="text-left pb-2 font-medium">Test Period</th>
                         <th className="text-left pb-2 font-medium">Source</th>
                         <th className="text-right pb-2 font-medium">Trades</th>
                         <th className="text-right pb-2 font-medium">Win%</th>
@@ -852,6 +901,20 @@ export default function DashboardPage() {
                           >
                             <td className="py-2 text-muted-foreground text-xs font-mono">
                               {new Date(bt.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                            </td>
+                            <td className="py-2 text-muted-foreground text-[10px]" data-testid={`text-period-${bt.id.slice(0, 8)}`}>
+                              {(() => {
+                                const s = bt.config.startDate;
+                                const e = bt.config.endDate;
+                                if (s && e) {
+                                  const sd = new Date(s);
+                                  const ed = new Date(e);
+                                  const diffD = Math.round((ed.getTime() - sd.getTime()) / 86400000);
+                                  const w = Math.floor(diffD / 7);
+                                  return `${sd.toLocaleDateString(undefined, { month: "short", day: "numeric" })} - ${ed.toLocaleDateString(undefined, { month: "short", day: "numeric" })} (${w}w)`;
+                                }
+                                return "Full range";
+                              })()}
                             </td>
                             <td className="py-2">
                               <Badge variant="outline" className={`text-xs ${bt.dataSource === "real" ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400" : "border-amber-500/40 text-amber-600 dark:text-amber-400"}`}>
