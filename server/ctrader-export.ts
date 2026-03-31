@@ -32,6 +32,12 @@ function generateParamSection(c: BacktestConfig, locked: boolean): string {
         [Parameter("Midpoint Band %", Group = "Regime", DefaultValue = ${c.midpointBandPct}, MinValue = 0.01, MaxValue = 0.5, Step = 0.01)]
         public double MidpointBandPct { get; set; }
 
+        [Parameter("Min Range ATR", Group = "Regime", DefaultValue = ${c.minRangeATR ?? 1.5}, MinValue = 0.5, MaxValue = 10.0, Step = 0.1)]
+        public double MinRangeATR { get; set; }
+
+        [Parameter("Max Trend ATR Ratio", Group = "Regime", DefaultValue = ${c.maxTrendATRRatio ?? 5.0}, MinValue = 1.0, MaxValue = 20.0, Step = 0.5)]
+        public double MaxTrendATRRatio { get; set; }
+
         // ── Entry Filters ────────────────────────────────────────────
         [Parameter("Retest Buffer", Group = "Entry", DefaultValue = ${c.retestBuffer}, MinValue = 0.5, MaxValue = 50.0, Step = 0.5)]
         public double RetestBuffer { get; set; }
@@ -129,6 +135,8 @@ function generateParamSection(c: BacktestConfig, locked: boolean): string {
         private const int ENTRY_WINDOW_BARS = ${c.entryWindowBars};
         private const double WICK_RATIO = ${c.wickRatio};
         private const double MIDPOINT_BAND_PCT = ${c.midpointBandPct};
+        private const double MIN_RANGE_ATR = ${c.minRangeATR ?? 1.5};
+        private const double MAX_TREND_ATR_RATIO = ${c.maxTrendATRRatio ?? 5.0};
         private const string SESSION_MODE = "${c.sessionMode}";
 
         // ── Core Parameters (Adjustable) ────────────────────────────────────────
@@ -312,6 +320,12 @@ namespace cAlgo.Robots
         [Parameter("Midpoint Band %", Group = "Regime", DefaultValue = ${c.midpointBandPct}, MinValue = 0.01, MaxValue = 0.5, Step = 0.01)]
         public double MidpointBandPct { get; set; }
 
+        [Parameter("Min Range ATR", Group = "Regime", DefaultValue = ${c.minRangeATR ?? 1.5}, MinValue = 0.5, MaxValue = 10.0, Step = 0.1)]
+        public double MinRangeATR { get; set; }
+
+        [Parameter("Max Trend ATR Ratio", Group = "Regime", DefaultValue = ${c.maxTrendATRRatio ?? 5.0}, MinValue = 1.0, MaxValue = 20.0, Step = 0.5)]
+        public double MaxTrendATRRatio { get; set; }
+
         // ── Entry Filters ────────────────────────────────────────────
         [Parameter("Retest Buffer", Group = "Entry", DefaultValue = ${c.retestBuffer}, MinValue = 0.5, MaxValue = 50.0, Step = 0.5)]
         public double RetestBuffer { get; set; }
@@ -439,8 +453,11 @@ namespace cAlgo.Robots
             _h4Bars = MarketData.GetBars(TimeFrame.Hour4);
             _dailyBars = MarketData.GetBars(TimeFrame.Daily);
 
-            _atrH1 = Indicators.AverageTrueRange(AtrPeriod, MovingAverageType.Exponential);
-            _atrH4 = Indicators.AverageTrueRange(_h4Bars, AtrPeriod, MovingAverageType.Exponential);
+            // Wilder's smoothing period N is equivalent to EMA with period 2N-1
+            // Our backtest uses Wilder's smoothing — this conversion ensures exact match
+            var wilderPeriod = 2 * AtrPeriod - 1;
+            _atrH1 = Indicators.AverageTrueRange(wilderPeriod, MovingAverageType.Exponential);
+            _atrH4 = Indicators.AverageTrueRange(_h4Bars, wilderPeriod, MovingAverageType.Exponential);
             _emaDaily = Indicators.ExponentialMovingAverage(_dailyBars.ClosePrices, 50);
             _bbH4 = Indicators.BollingerBands(_h4Bars.ClosePrices, 20, 2, MovingAverageType.Simple);
 
@@ -618,7 +635,8 @@ namespace cAlgo.Robots
             var price = Bars.ClosePrices.LastValue;
             var atrH4 = _atrH4.Result.LastValue;
             var bbMain = _bbH4.Main.LastValue;
-            var bbWidth = bbMain > 0 ? (_bbH4.Top.LastValue - _bbH4.Bottom.LastValue) / bbMain : double.NaN;
+            // Backtest uses bbWidth = (2*std)/mean; cTrader BB top-bottom = 4*std, so divide by 2 to match
+            var bbWidth = bbMain > 0 ? (_bbH4.Top.LastValue - _bbH4.Bottom.LastValue) / (2.0 * bbMain) : double.NaN;
 
             if (double.IsNaN(atrH4) || double.IsNaN(avgTrH4) || avgTrH4 <= 0)
                 return;
@@ -697,6 +715,10 @@ namespace cAlgo.Robots
             // ── RANGE regime entries ──
             if (regime == "range")
             {
+                // Narrow range filter — skip if range width < minRangeATR * H1 ATR
+                if (MinRangeATR > 0 && atrH1 > 0 && rangeWidth < atrH1 * MinRangeATR)
+                    return;
+
                 var nearResistance = high >= rangeHigh - RetestBuffer;
                 var nearSupport = low <= rangeLow + RetestBuffer;
 
@@ -734,6 +756,10 @@ namespace cAlgo.Robots
             // ── TREND regime entries ──
             if (regime == "trend")
             {
+                // Extreme ATR filter — skip trend trades if ATR expansion is excessive
+                if (MaxTrendATRRatio > 0 && avgTrH4 > 0 && atrH4 / avgTrH4 > MaxTrendATRRatio)
+                    return;
+
                 var strongBreakout = rangeWidth > 0 && (
                     (priceAboveRange && (close - rangeHigh) > rangeWidth * 0.1) ||
                     (priceBelowRange && (rangeLow - close) > rangeWidth * 0.1)
