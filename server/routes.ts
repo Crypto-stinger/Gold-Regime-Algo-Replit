@@ -324,7 +324,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       const { pool } = await import("./storage");
       const result = await pool.query(
-        `SELECT id, source, title, url, content, fetched_at FROM analyst_ideas ORDER BY fetched_at DESC LIMIT 10`
+        `SELECT id, source, title, url, content, chart_url, video_url, fetched_at FROM analyst_ideas WHERE source = 'goldviewfx' ORDER BY fetched_at DESC LIMIT 10`
       );
       res.json(result.rows);
     } catch (err: any) {

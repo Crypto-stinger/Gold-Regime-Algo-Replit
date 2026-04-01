@@ -7,6 +7,8 @@ interface AnalystIdea {
   title: string;
   url: string;
   content: string;
+  chartUrl: string | null;
+  videoUrl: string | null;
 }
 
 async function safeFetch(url: string): Promise<string | null> {
@@ -64,6 +66,50 @@ function extractContentFromIdeaPage(html: string): string {
     .substring(0, 2000);
 }
 
+function extractChartImage(html: string): string | null {
+  const ogImage = html.match(/<meta[^>]*property="og:image"[^>]*content="([^"]*)"[^>]*/i);
+  if (ogImage?.[1] && ogImage[1].startsWith("http")) return ogImage[1];
+
+  const twitterImage = html.match(/<meta[^>]*name="twitter:image"[^>]*content="([^"]*)"[^>]*/i);
+  if (twitterImage?.[1] && twitterImage[1].startsWith("http")) return twitterImage[1];
+
+  const jsonLdPattern = /<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/gi;
+  let jsonMatch;
+  while ((jsonMatch = jsonLdPattern.exec(html)) !== null) {
+    try {
+      const data = JSON.parse(jsonMatch[1]);
+      const img = data?.image?.url || data?.image || data?.thumbnailUrl;
+      if (typeof img === "string" && img.startsWith("http")) return img;
+    } catch { /* skip */ }
+  }
+
+  return null;
+}
+
+function extractVideoUrl(html: string): string | null {
+  const ogVideo = html.match(/<meta[^>]*property="og:video(?::url)?"[^>]*content="([^"]*)"[^>]*/i);
+  if (ogVideo?.[1] && ogVideo[1].startsWith("http")) return ogVideo[1];
+
+  const jsonLdPattern = /<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/gi;
+  let jsonMatch;
+  while ((jsonMatch = jsonLdPattern.exec(html)) !== null) {
+    try {
+      const data = JSON.parse(jsonMatch[1]);
+      const vid = data?.video?.contentUrl || data?.video?.embedUrl || data?.video?.url;
+      if (typeof vid === "string" && vid.startsWith("http")) return vid;
+      if (data?.video && typeof data.video === "string" && data.video.startsWith("http")) return data.video;
+    } catch { /* skip */ }
+  }
+
+  const youtubeEmbed = html.match(/(?:src|href)="(https?:\/\/(?:www\.)?youtube\.com\/(?:embed|watch)[^"]+)"/i);
+  if (youtubeEmbed?.[1]) return youtubeEmbed[1];
+
+  const youtubeShort = html.match(/(?:src|href)="(https?:\/\/youtu\.be\/[^"]+)"/i);
+  if (youtubeShort?.[1]) return youtubeShort[1];
+
+  return null;
+}
+
 function extractTitleFromPage(html: string): string {
   const ogTitle = html.match(/<meta[^>]*property="og:title"[^>]*content="([^"]*)"[^>]*/i);
   if (ogTitle?.[1]) return ogTitle[1];
@@ -91,6 +137,8 @@ async function fetchIdeaDetails(url: string): Promise<AnalystIdea | null> {
 
   const title = extractTitleFromPage(html);
   const content = extractContentFromIdeaPage(html);
+  const chartUrl = extractChartImage(html);
+  const videoUrl = extractVideoUrl(html);
 
   if (content.length < 50) return null;
 
@@ -98,6 +146,8 @@ async function fetchIdeaDetails(url: string): Promise<AnalystIdea | null> {
     title: title || url.split('/').pop()?.replace(/-/g, ' ') || "Goldviewfx Analysis",
     url,
     content,
+    chartUrl,
+    videoUrl,
   };
 }
 
@@ -143,10 +193,10 @@ export async function fetchGoldviewfxIdeas(): Promise<number> {
   for (const idea of ideas) {
     try {
       await pool.query(
-        `INSERT INTO analyst_ideas (source, title, url, content)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (url) DO UPDATE SET content = EXCLUDED.content, fetched_at = NOW()`,
-        ["goldviewfx", idea.title, idea.url, idea.content]
+        `INSERT INTO analyst_ideas (source, title, url, content, chart_url, video_url)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (url) DO UPDATE SET content = EXCLUDED.content, chart_url = COALESCE(EXCLUDED.chart_url, analyst_ideas.chart_url), video_url = COALESCE(EXCLUDED.video_url, analyst_ideas.video_url), fetched_at = NOW()`,
+        ["goldviewfx", idea.title, idea.url, idea.content, idea.chartUrl, idea.videoUrl]
       );
       saved++;
     } catch (err: any) {

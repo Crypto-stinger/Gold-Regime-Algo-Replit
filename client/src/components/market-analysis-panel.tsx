@@ -5,9 +5,9 @@ import { Button } from "@/components/ui/button";
 import {
   TrendingUp, TrendingDown, Shield, AlertTriangle, Globe, Newspaper,
   Bot, User, ChevronRight, X, Loader2, Target, Clock, Zap, Eye,
-  ArrowUpRight, ArrowDownRight, Minus,
+  ArrowUpRight, ArrowDownRight, Minus, ExternalLink, Play, ImageIcon, TriangleAlert,
 } from "lucide-react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 
 type DailyAnalysis = {
@@ -106,14 +106,30 @@ function ConfidenceMeter({ value }: { value: number }) {
   );
 }
 
+type AnalystIdea = {
+  id: number;
+  source: string;
+  title: string;
+  url: string;
+  content: string;
+  chart_url: string | null;
+  video_url: string | null;
+  fetched_at: string;
+};
+
 export function MarketAnalysisPanel({ onClose }: { onClose: () => void }) {
   const [activeTab, setActiveTab] = useState<"automated" | "manual">("automated");
+  const [expandedIdea, setExpandedIdea] = useState<number | null>(null);
 
   const analysisMutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", "/api/ai/daily-analysis");
       return (await res.json()) as DailyAnalysis;
     },
+  });
+
+  const { data: analystIdeas } = useQuery<AnalystIdea[]>({
+    queryKey: ["/api/analyst-ideas"],
   });
 
   const analysis = analysisMutation.data;
@@ -286,28 +302,128 @@ export function MarketAnalysisPanel({ onClose }: { onClose: () => void }) {
                 </Card>
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <Card>
-                  <CardHeader className="pb-2">
+              <Card>
+                <CardHeader className="pb-2">
+                  <div className="flex items-center justify-between">
                     <CardTitle className="text-sm flex items-center gap-2">
                       <Globe className="w-4 h-4 text-amber-500" />
-                      Mr Gold (GoldViewFX) Insights
+                      Mr Gold (GoldViewFX) Daily Review
                       <BiasIcon bias={analysis.analystInsights.bias} />
                       <StatusBadge status={analysis.analystInsights.bias} />
                     </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <p className="text-sm text-muted-foreground mb-3" data-testid="text-analyst-summary">{analysis.analystInsights.summary}</p>
-                    <div className="space-y-1.5">
-                      {analysis.analystInsights.keyPoints.map((point, i) => (
-                        <div key={i} className="flex items-start gap-2 text-xs">
-                          <ChevronRight className="w-3 h-3 text-primary mt-0.5 shrink-0" />
-                          <span>{point}</span>
+                    {analystIdeas && analystIdeas.length > 0 && analystIdeas[0].url && (
+                      <a href={analystIdeas[0].url} target="_blank" rel="noopener noreferrer" className="text-xs text-primary hover:underline flex items-center gap-1" data-testid="link-tradingview-idea">
+                        View on TradingView <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <p className="text-sm text-muted-foreground" data-testid="text-analyst-summary">{analysis.analystInsights.summary}</p>
+                  <div className="space-y-1.5">
+                    {analysis.analystInsights.keyPoints.map((point, i) => (
+                      <div key={i} className="flex items-start gap-2 text-xs">
+                        <ChevronRight className="w-3 h-3 text-primary mt-0.5 shrink-0" />
+                        <span>{point}</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  {analystIdeas && analystIdeas.length > 0 && (
+                    <div className="space-y-3 pt-2 border-t">
+                      {analystIdeas.slice(0, 3).map((idea) => (
+                        <div key={idea.id} className="space-y-2">
+                          <div
+                            className="flex items-start gap-2 cursor-pointer group"
+                            onClick={() => setExpandedIdea(expandedIdea === idea.id ? null : idea.id)}
+                            data-testid={`analyst-idea-${idea.id}`}
+                          >
+                            <ImageIcon className="w-3.5 h-3.5 text-amber-500 mt-0.5 shrink-0" />
+                            <div className="flex-1 min-w-0">
+                              <p className="text-xs font-medium group-hover:text-primary transition-colors truncate">
+                                {idea.title.replace(/^[A-Za-z0-9]{8}\s+/, '')}
+                              </p>
+                              <p className="text-[10px] text-muted-foreground">
+                                {new Date(idea.fetched_at).toLocaleDateString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                              </p>
+                            </div>
+                            {idea.video_url && (
+                              <Badge variant="outline" className="text-[10px] border-purple-500/30 text-purple-500 shrink-0">
+                                <Play className="w-2.5 h-2.5 mr-0.5" /> Video
+                              </Badge>
+                            )}
+                            <ChevronRight className={`w-3.5 h-3.5 text-muted-foreground transition-transform shrink-0 ${expandedIdea === idea.id ? 'rotate-90' : ''}`} />
+                          </div>
+
+                          {expandedIdea === idea.id && (
+                            <div className="ml-5 space-y-3">
+                              {idea.chart_url && (
+                                <div className="rounded-lg overflow-hidden border bg-muted/30">
+                                  <img
+                                    src={idea.chart_url}
+                                    alt={`GoldViewFX chart: ${idea.title}`}
+                                    className="w-full h-auto max-h-[300px] object-contain"
+                                    loading="lazy"
+                                    data-testid={`chart-image-${idea.id}`}
+                                  />
+                                </div>
+                              )}
+
+                              {idea.video_url && (
+                                <div className="rounded-lg overflow-hidden border bg-black aspect-video">
+                                  {(() => {
+                                    const url = idea.video_url!;
+                                    let ytId: string | null = null;
+                                    try {
+                                      const parsed = new URL(url);
+                                      if (parsed.hostname.includes("youtube.com") && parsed.searchParams.get("v")) {
+                                        ytId = parsed.searchParams.get("v");
+                                      } else if (parsed.hostname.includes("youtu.be")) {
+                                        ytId = parsed.pathname.slice(1).split("/")[0];
+                                      }
+                                    } catch {}
+                                    if (ytId) {
+                                      return (
+                                        <iframe
+                                          src={`https://www.youtube.com/embed/${ytId}`}
+                                          className="w-full h-full"
+                                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                          allowFullScreen
+                                          title={`GoldViewFX video: ${idea.title}`}
+                                          data-testid={`video-embed-${idea.id}`}
+                                        />
+                                      );
+                                    }
+                                    return (
+                                      <a href={url} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center h-full text-white gap-2 hover:text-primary transition-colors">
+                                        <Play className="w-8 h-8" />
+                                        <span className="text-sm">Watch Video</span>
+                                      </a>
+                                    );
+                                  })()}
+                                </div>
+                              )}
+
+                              <p className="text-xs text-muted-foreground leading-relaxed line-clamp-6">{idea.content}</p>
+
+                              <a
+                                href={idea.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                              >
+                                Read full analysis <ExternalLink className="w-3 h-3" />
+                              </a>
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>
-                  </CardContent>
-                </Card>
+                  )}
+                </CardContent>
+              </Card>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
 
                 <Card>
                   <CardHeader className="pb-2">
@@ -475,6 +591,27 @@ export function MarketAnalysisPanel({ onClose }: { onClose: () => void }) {
                   </CardContent>
                 </Card>
               )}
+
+              <div className="border-t pt-4 mt-2" data-testid="risk-disclaimer">
+                <div className="bg-muted/30 rounded-lg px-4 py-3">
+                  <div className="flex items-start gap-2">
+                    <TriangleAlert className="w-4 h-4 text-amber-500 mt-0.5 shrink-0" />
+                    <div>
+                      <p className="text-xs font-semibold text-amber-600 dark:text-amber-400 mb-1">Risk Disclaimer</p>
+                      <p className="text-[10px] text-muted-foreground leading-relaxed">
+                        Trading gold (XAUUSD) and other financial instruments involves substantial risk of loss and is not suitable for all investors. 
+                        Past performance, whether actual or indicated by backtests and simulations, is not indicative of future results. 
+                        The analysis, trading plans, and AI-generated insights provided here are for informational and educational purposes only and 
+                        do not constitute financial advice, investment recommendations, or solicitation to trade. GoldViewFX analyst content is 
+                        third-party material reproduced for educational reference and does not represent the views of this platform. 
+                        You should not trade with money you cannot afford to lose. Always conduct your own research and consult with a licensed 
+                        financial advisor before making any trading decisions. The developers of this platform accept no liability for any losses 
+                        incurred from the use of this software or its analysis.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
         </div>
