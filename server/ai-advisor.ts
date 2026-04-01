@@ -416,6 +416,191 @@ const APPLY_LOCKED_PARAMS_TOOL_DEFINITION = {
   },
 };
 
+export type DailyAnalysisResponse = {
+  timestamp: string;
+  marketOverview: {
+    currentPrice: number;
+    dailyChange: string;
+    regime: string;
+    regimeReason: string;
+    volatility: string;
+    trend: string;
+    keyLevels: { resistance: number; support: number; midpoint: number };
+  };
+  analystInsights: {
+    source: string;
+    summary: string;
+    bias: string;
+    keyPoints: string[];
+  };
+  asianMarkets: {
+    sentiment: string;
+    details: { name: string; changePct: number }[];
+    goldImpact: string;
+  };
+  newsEvents: {
+    highImpact: { event: string; time: string; hoursAway: string }[];
+    tradingImplication: string;
+  };
+  automatedPlan: {
+    status: string;
+    regime: string;
+    direction: string;
+    entryZone: string;
+    stopLoss: string;
+    takeProfit: string;
+    riskPerTrade: string;
+    reasoning: string;
+    warnings: string[];
+  };
+  manualPlan: {
+    bias: string;
+    entryIdea: string;
+    keyLevelsToWatch: string[];
+    bestTimeToTrade: string;
+    riskManagement: string;
+    alternativeScenario: string;
+  };
+  confidence: number;
+  summary: string;
+};
+
+export async function getDailyAnalysis(): Promise<DailyAnalysisResponse> {
+  const cached = getCachedData();
+  const snapshot = await getMarketSnapshot();
+  const { getLatestAnalystIdeas } = await import("./goldviewfx-fetcher");
+  const analystContent = await getLatestAnalystIdeas(5);
+  const lockedParams = await (await import("./locked-params")).getLockedParams();
+  const learnings = await storage.getLearnings(undefined, 0);
+
+  const prompt = `You are a senior XAUUSD (Gold) trading analyst. Produce a comprehensive daily market analysis in JSON format.
+
+CURRENT MARKET DATA:
+${snapshot}
+
+GOLDVIEWFX (Mr Gold) ANALYST INSIGHTS:
+${analystContent || "No analyst data available today."}
+
+CURRENT BOT LOCKED PARAMETERS:
+${JSON.stringify(lockedParams, null, 2)}
+
+AI LEARNINGS FROM RECENT TRADING:
+${learnings.length > 0 ? learnings.map(l => `- [${l.category}] ${l.insight} (confidence: ${l.confidence})`).join('\n') : 'No learnings yet.'}
+
+Return ONLY valid JSON matching this exact structure:
+{
+  "marketOverview": {
+    "currentPrice": <number>,
+    "dailyChange": "<+/-X.XX%>",
+    "regime": "<RANGE|TREND|NO_TRADE>",
+    "regimeReason": "<1-2 sentence explanation>",
+    "volatility": "<LOW|NORMAL|ELEVATED|HIGH>",
+    "trend": "<BULLISH|BEARISH|NEUTRAL>",
+    "keyLevels": { "resistance": <number>, "support": <number>, "midpoint": <number> }
+  },
+  "analystInsights": {
+    "source": "GoldViewFX (Mr Gold)",
+    "summary": "<2-3 sentence summary of latest analysis>",
+    "bias": "<BULLISH|BEARISH|NEUTRAL>",
+    "keyPoints": ["<point1>", "<point2>", "<point3>"]
+  },
+  "asianMarkets": {
+    "sentiment": "<RISK-ON|RISK-OFF|NEUTRAL>",
+    "details": [{"name": "<index>", "changePct": <number>}],
+    "goldImpact": "<1-2 sentence impact on gold>"
+  },
+  "newsEvents": {
+    "highImpact": [{"event": "<name>", "time": "<HH:MM UTC>", "hoursAway": "<X.Xh>"}],
+    "tradingImplication": "<how these events affect today's trading>"
+  },
+  "automatedPlan": {
+    "status": "<ACTIVE|STANDBY|CAUTION>",
+    "regime": "<detected regime>",
+    "direction": "<BUY|SELL|WAIT>",
+    "entryZone": "<price level or range>",
+    "stopLoss": "<price level>",
+    "takeProfit": "<price level>",
+    "riskPerTrade": "<X%>",
+    "reasoning": "<why the bot should take this trade>",
+    "warnings": ["<warning1>", "<warning2>"]
+  },
+  "manualPlan": {
+    "bias": "<BULLISH|BEARISH|NEUTRAL>",
+    "entryIdea": "<specific manual trade idea with entry, SL, TP>",
+    "keyLevelsToWatch": ["<level1: description>", "<level2: description>"],
+    "bestTimeToTrade": "<recommended session and hours UTC>",
+    "riskManagement": "<position sizing and risk advice>",
+    "alternativeScenario": "<what to do if the primary plan fails>"
+  },
+  "confidence": <1-10>,
+  "summary": "<3-4 sentence executive summary combining all insights>"
+}`;
+
+  const response = await openai.chat.completions.create({
+    model: AI_MODEL,
+    messages: [{ role: "user", content: prompt }],
+    temperature: 0.3,
+    max_tokens: 3000,
+    response_format: { type: "json_object" },
+  });
+
+  const raw = response.choices[0]?.message?.content ?? "{}";
+  const parsed = JSON.parse(raw);
+
+  const h1 = cached.h1;
+  const livePrice = await fetchLivePrice();
+  const price = livePrice?.price ?? (h1.length > 0 ? h1[h1.length - 1].close : 0);
+
+  return {
+    timestamp: new Date().toISOString(),
+    marketOverview: parsed.marketOverview ?? {
+      currentPrice: price,
+      dailyChange: "0%",
+      regime: "UNKNOWN",
+      regimeReason: "Unable to determine",
+      volatility: "UNKNOWN",
+      trend: "NEUTRAL",
+      keyLevels: { resistance: 0, support: 0, midpoint: 0 },
+    },
+    analystInsights: parsed.analystInsights ?? {
+      source: "GoldViewFX (Mr Gold)",
+      summary: "No analyst data available.",
+      bias: "NEUTRAL",
+      keyPoints: [],
+    },
+    asianMarkets: parsed.asianMarkets ?? {
+      sentiment: "NEUTRAL",
+      details: cached.asian.map(a => ({ name: a.name, changePct: a.changePct })),
+      goldImpact: "No data available.",
+    },
+    newsEvents: parsed.newsEvents ?? {
+      highImpact: [],
+      tradingImplication: "No significant events today.",
+    },
+    automatedPlan: parsed.automatedPlan ?? {
+      status: "STANDBY",
+      regime: "UNKNOWN",
+      direction: "WAIT",
+      entryZone: "-",
+      stopLoss: "-",
+      takeProfit: "-",
+      riskPerTrade: `${lockedParams.riskPerTradePct ?? 1.5}%`,
+      reasoning: "Insufficient data for automated plan.",
+      warnings: [],
+    },
+    manualPlan: parsed.manualPlan ?? {
+      bias: "NEUTRAL",
+      entryIdea: "Wait for clearer setup.",
+      keyLevelsToWatch: [],
+      bestTimeToTrade: "London session (08:00-12:00 UTC)",
+      riskManagement: "Risk 1-2% per trade maximum.",
+      alternativeScenario: "Stand aside if conditions are unclear.",
+    },
+    confidence: parsed.confidence ?? 5,
+    summary: parsed.summary ?? "Analysis could not be completed.",
+  };
+}
+
 export async function getMarketSnapshot(): Promise<string> {
   const cached = getCachedData();
   if (cached.h1.length === 0) {

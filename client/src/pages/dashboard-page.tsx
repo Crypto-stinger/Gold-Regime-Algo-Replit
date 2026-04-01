@@ -8,9 +8,10 @@ import {
   Area, AreaChart, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend, BarChart, Bar,
 } from "recharts";
-import { TrendingUp, TrendingDown, Target, Activity, BarChart3, FlaskConical, ArrowRight, Trophy, Ban, Globe, Search, Trash2, Clock, Eye, Circle, Wifi, WifiOff, RefreshCw, ChevronDown, Newspaper, ExternalLink, Play, Save, Rocket } from "lucide-react";
+import { TrendingUp, TrendingDown, Target, Activity, BarChart3, FlaskConical, ArrowRight, Trophy, Ban, Globe, Search, Trash2, Clock, Eye, Circle, Wifi, WifiOff, RefreshCw, ChevronDown, Newspaper, ExternalLink, Play, Save, Rocket, Zap } from "lucide-react";
 import { useState, useEffect, useMemo } from "react";
 import { ExportMenu } from "@/components/export-menu";
+import { MarketAnalysisPanel } from "@/components/market-analysis-panel";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -513,6 +514,7 @@ function AnalystInsightsPanel() {
 
 export default function DashboardPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [showAnalysis, setShowAnalysis] = useState(false);
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const { data: backtests, isLoading } = useQuery<BacktestSummary[]>({ queryKey: ["/api/backtests"], staleTime: 0, refetchOnMount: "always" });
@@ -656,8 +658,8 @@ export default function DashboardPage() {
                 <ExportMenu result={fullResult} />
               </>
             )}
-            <Button asChild data-testid="button-run-backtest">
-              <Link href="/backtest"><FlaskConical className="w-4 h-4 mr-1.5" />Run Backtest</Link>
+            <Button onClick={() => setShowAnalysis(true)} data-testid="button-analyze-market">
+              <Zap className="w-4 h-4 mr-1.5" />Analyze Market
             </Button>
           </div>
         </div>
@@ -1108,6 +1110,7 @@ export default function DashboardPage() {
           </Card>
         </div>
       )}
+      {showAnalysis && <MarketAnalysisPanel onClose={() => setShowAnalysis(false)} />}
     </div>
   );
 }

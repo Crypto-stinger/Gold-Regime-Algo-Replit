@@ -5,7 +5,7 @@ import { runBacktest } from "./backtest";
 import { runRSIBacktest } from "./rsi-backtest";
 import { backtestConfigSchema } from "../shared/schema";
 import { fetchXAUUSD, fetchLowerTimeframes, fetchAllTimeframes, fetchEconomicEvents, fetchAsianMarkets, getCachedData, getDataStatus, hasApiKeys, loadCachedDataFromDB, getDbPriceStatus, ensureDataReady } from "./data-fetcher";
-import { getAdvisorAnalysis, analyzeRequestSchema, chatRequestSchema, checkRateLimit, getChatResponse, getChatHistory, clearChatHistory, getMarketSnapshot, recordChatBacktestResult } from "./ai-advisor";
+import { getAdvisorAnalysis, analyzeRequestSchema, chatRequestSchema, checkRateLimit, getChatResponse, getChatHistory, clearChatHistory, getMarketSnapshot, recordChatBacktestResult, getDailyAnalysis } from "./ai-advisor";
 import { runAutoTune, getAutoTuneProgress } from "./auto-tuner";
 import { generateCTraderBot, generateStrategyJSON, lockCriticalParameters } from "./ctrader-export";
 import { generateStrategyPDF } from "./pdf-export";
@@ -683,6 +683,19 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     } catch (err: any) {
       console.error("AI Advisor error:", err);
       res.status(500).json({ error: err.message || "AI analysis failed" });
+    }
+  });
+
+  app.post("/api/ai/daily-analysis", async (req, res) => {
+    try {
+      if (!checkRateLimit()) {
+        return res.status(429).json({ error: "Please wait a few seconds between AI requests" });
+      }
+      const analysis = await getDailyAnalysis();
+      res.json(analysis);
+    } catch (err: any) {
+      console.error("Daily analysis error:", err);
+      res.status(500).json({ error: err.message || "Daily analysis failed" });
     }
   });
 
