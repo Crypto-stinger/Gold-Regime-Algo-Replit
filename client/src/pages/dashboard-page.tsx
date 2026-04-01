@@ -12,6 +12,7 @@ import { TrendingUp, TrendingDown, Target, Activity, BarChart3, FlaskConical, Ar
 import { useState, useEffect, useMemo } from "react";
 import { ExportMenu } from "@/components/export-menu";
 import { MarketAnalysisPanel } from "@/components/market-analysis-panel";
+import { StrategyChart } from "@/components/strategy-chart";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -672,6 +673,11 @@ export default function DashboardPage() {
           <AccountInfoPanel />
           <LiveMiniChart />
         </div>
+      </div>
+
+      {/* Strategy Chart */}
+      <div className="px-6 pt-4">
+        <StrategyChart />
       </div>
 
       {/* Asian Markets Banner */}

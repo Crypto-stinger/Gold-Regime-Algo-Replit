@@ -837,6 +837,110 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  app.get("/api/chart-data", async (req, res) => {
+    try {
+      const { calcATR, calcSMA, calcEMA, calcBBWidth } = await import("./regime-engine");
+      const { getCachedData, fetchLivePrice } = await import("./data-fetcher");
+      const cached = getCachedData();
+      const tf = (req.query.timeframe as string) || "h1";
+      const count = Math.min(Number(req.query.count) || 200, 500);
+
+      let candles: any[];
+      switch (tf) {
+        case "h4": candles = cached.h4; break;
+        case "daily": candles = cached.daily; break;
+        default: candles = cached.h1; break;
+      }
+
+      if (candles.length === 0) {
+        return res.json({ candles: [], levels: null });
+      }
+
+      const sliced = candles.slice(-count);
+      const chartCandles = sliced.map((c: any) => ({
+        time: Math.floor(new Date(c.timestamp).getTime() / 1000),
+        open: c.open,
+        high: c.high,
+        low: c.low,
+        close: c.close,
+        volume: c.volume ?? 0,
+      }));
+
+      const h4 = cached.h4;
+      let levels: any = null;
+
+      if (h4.length >= 10) {
+        const rangeWidthBars = 7;
+        const recentH4 = h4.slice(-rangeWidthBars);
+        const rangeHigh = Math.max(...recentH4.map((c: any) => c.high));
+        const rangeLow = Math.min(...recentH4.map((c: any) => c.low));
+        const midpoint = (rangeHigh + rangeLow) / 2;
+        const rangeWidth = rangeHigh - rangeLow;
+        const midBandUpper = midpoint + rangeWidth * 0.10;
+        const midBandLower = midpoint - rangeWidth * 0.10;
+
+        const h1 = cached.h1;
+        const h1Atrs = calcATR(h1, 14);
+        const currentAtrH1 = h1Atrs[h1Atrs.length - 1] || 0;
+        const slDistance = currentAtrH1 * 2.75;
+        const tpDistance = slDistance * 4;
+
+        const tfCloses = candles.map((c: any) => c.close);
+        const sma50All = calcSMA(tfCloses, 50);
+        const sma200All = calcSMA(tfCloses, 200);
+
+        const sma50Sliced = sma50All.slice(-count);
+        const sma200Sliced = sma200All.slice(-count);
+        const sma50Data = sma50Sliced.map((v: number, i: number) => ({
+          time: chartCandles[i]?.time,
+          value: isNaN(v) ? undefined : Number(v.toFixed(2)),
+        })).filter((d: any) => d.value !== undefined && d.time);
+        const sma200Data = sma200Sliced.map((v: number, i: number) => ({
+          time: chartCandles[i]?.time,
+          value: isNaN(v) ? undefined : Number(v.toFixed(2)),
+        })).filter((d: any) => d.value !== undefined && d.time);
+
+        const daily = cached.daily;
+        const dailyCloses = daily.map((c: any) => c.close);
+        const ema50Daily = calcEMA(dailyCloses, 50);
+        const lastEma50Daily = ema50Daily[ema50Daily.length - 1];
+
+        const live = await fetchLivePrice();
+        const currentPrice = live?.price ?? h1[h1.length - 1].close;
+
+        levels = {
+          rangeHigh: Number(rangeHigh.toFixed(2)),
+          rangeLow: Number(rangeLow.toFixed(2)),
+          midpoint: Number(midpoint.toFixed(2)),
+          midBandUpper: Number(midBandUpper.toFixed(2)),
+          midBandLower: Number(midBandLower.toFixed(2)),
+          currentPrice: Number(currentPrice.toFixed(2)),
+          atrH1: Number(currentAtrH1.toFixed(2)),
+          slDistance: Number(slDistance.toFixed(2)),
+          tpDistance: Number(tpDistance.toFixed(2)),
+          ema50Daily: !isNaN(lastEma50Daily) ? Number(lastEma50Daily.toFixed(2)) : null,
+          sma50: sma50Data,
+          sma200: sma200Data,
+        };
+      }
+
+      let trades: any[] = [];
+      if (activeLiveTrader) {
+        try {
+          const analysis = activeLiveTrader.getAnalysis();
+          if (analysis.regime) {
+            levels = levels || {};
+            levels.regime = analysis.regime;
+          }
+        } catch {}
+      }
+
+      res.json({ candles: chartCandles, levels, trades });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   app.get("/api/technical-indicators", async (req, res) => {
     try {
       const { calcSMA, calcMACD, calcADX, calcATR, calcRSI, calcOBV, calcVWAP, calcVolumeSMA } = await import("./regime-engine");

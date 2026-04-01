@@ -12,7 +12,7 @@ The application employs a decoupled frontend-backend architecture.
 **Frontend**:
 -   **Technology**: React, TypeScript, Vite, TailwindCSS, shadcn/ui for components, `wouter` for routing, `react-hook-form` with `zod` for forms.
 -   **UI/UX**: Features a permanent dark mode with a gold color theme, responsive sidebar navigation, and `data-testid` attributes for testing.
--   **Charting**: Recharts is used for equity curves, monthly P&L, and regime breakdowns.
+-   **Charting**: Recharts is used for equity curves, monthly P&L, and regime breakdowns. `lightweight-charts@4.2.2` powers an interactive XAUUSD Strategy Chart on the dashboard showing candlesticks, volume, key levels (support/resistance/midpoint/mid-band), SMA 50/200 overlays, and Daily EMA50 — with H1/H4 timeframe switching, bar count controls, and toggle-able overlays.
 
 **Backend**:
 -   **Technology**: Express.js, TypeScript, PostgreSQL for data persistence.
