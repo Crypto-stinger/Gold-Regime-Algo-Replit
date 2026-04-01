@@ -513,13 +513,14 @@ function AnalystInsightsPanel() {
 
 export default function DashboardPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const { data: backtests, isLoading } = useQuery<BacktestSummary[]>({ queryKey: ["/api/backtests"], staleTime: 60000 });
+  const { data: backtests, isLoading } = useQuery<BacktestSummary[]>({ queryKey: ["/api/backtests"], staleTime: 0, refetchOnMount: "always" });
   const activeId = selectedId ?? backtests?.[0]?.id ?? null;
 
   const { data: fullResult, isLoading: loadingFull } = useQuery<BacktestResult>({
     queryKey: ["/api/backtest", activeId],
     enabled: !!activeId,
-    staleTime: 300000,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   const deleteMutation = useMutation({

@@ -272,21 +272,29 @@ export default function LogsPage() {
   const { data: decisions = [], isLoading: loadingDecisions } = useQuery<TradeDecision[]>({
     queryKey: ["/api/ai-monitor/decisions?limit=200"],
     enabled: tab === "decisions",
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   const { data: observations = [], isLoading: loadingObs } = useQuery<MarketObservation[]>({
     queryKey: ["/api/ai-monitor/observations?limit=200"],
     enabled: tab === "observations",
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   const { data: learnings = [], isLoading: loadingLearn } = useQuery<AILearning[]>({
     queryKey: ["/api/ai-monitor/learnings"],
     enabled: tab === "learnings",
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   const { data: paramChanges = [], isLoading: loadingParams } = useQuery<ParamChange[]>({
     queryKey: ["/api/locked-params/changelog"],
     enabled: tab === "params",
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   const toggleExpand = (id: number) => {

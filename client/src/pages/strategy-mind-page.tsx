@@ -259,7 +259,8 @@ type LossDecision = {
 function TradeLossAnalysis() {
   const { data: decisions = [] } = useQuery<LossDecision[]>({
     queryKey: ["/api/ai-monitor/decisions?limit=100"],
-    staleTime: 30000,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   const lossEntries = decisions.filter(d => d.decision === "entry" && d.pnl != null && Number(d.pnl) < 0);
@@ -381,7 +382,8 @@ type JournalEntry = {
 function OptimizationJournal() {
   const { data: journalData } = useQuery<{ entries: JournalEntry[]; count: number }>({
     queryKey: ["/api/ai/journal"],
-    staleTime: 30000,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   if (!journalData || journalData.entries.length === 0) return null;
@@ -480,7 +482,8 @@ function formatParamValue(value: any): string {
 function ActiveStrategyCard({ analysis }: { analysis: StrategyAnalysis }) {
   const { data: recommended } = useQuery<RecommendedStrategy>({
     queryKey: ["/api/strategies/recommended"],
-    staleTime: 60000,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   const activeParams = analysis.activeParams;

@@ -9,6 +9,7 @@ const openai = replit_openai;
 const AI_MODEL = process.env.OPENAI_MODEL || "gpt-4o";
 
 let monitorInterval: NodeJS.Timeout | null = null;
+let startupTimeout: NodeJS.Timeout | null = null;
 let activeLiveTrader: LiveTrader | null = null;
 let lastReviewHour = -1;
 
@@ -24,10 +25,27 @@ export function startAIMonitor(trader: LiveTrader) {
     runMonitorCycle().catch(err => console.error("[AI Monitor] cycle error:", err.message));
   }, 5 * 60 * 1000);
 
+  if (startupTimeout) clearTimeout(startupTimeout);
+  startupTimeout = setTimeout(() => {
+    startupTimeout = null;
+    runInitialReview().catch(err => console.error("[AI Monitor] initial review error:", err.message));
+  }, 30000);
+
   console.log("[AI Monitor] Started — reviewing market every 5 minutes, deep analysis every hour");
 }
 
+async function runInitialReview() {
+  if (!activeLiveTrader || !activeLiveTrader.isRunning) return;
+  console.log("[AI Monitor] Running startup review");
+  lastReviewHour = new Date().getUTCHours();
+  await runHourlyReview();
+}
+
 export function stopAIMonitor() {
+  if (startupTimeout) {
+    clearTimeout(startupTimeout);
+    startupTimeout = null;
+  }
   if (monitorInterval) {
     clearInterval(monitorInterval);
     monitorInterval = null;
@@ -42,12 +60,15 @@ async function runMonitorCycle() {
   const utcDay = now.getUTCDay();
   const utcHour = now.getUTCHours();
 
-  if (utcDay === 0 || utcDay === 6) return;
-  if (utcHour < 6 || utcHour > 22) return;
+  const isMarketHours = utcDay >= 1 && utcDay <= 5 && utcHour >= 6 && utcHour <= 22;
 
   if (utcHour !== lastReviewHour) {
     lastReviewHour = utcHour;
-    await runHourlyReview();
+    if (isMarketHours) {
+      await runHourlyReview();
+    } else if (utcHour % 4 === 0) {
+      await runHourlyReview();
+    }
   }
 }
 
@@ -100,7 +121,7 @@ ${observationSummary || 'No observations yet'}
 ## LIFETIME STATS
 - Total decisions: ${decisionStats.total} (${decisionStats.entries} entries, ${decisionStats.skips} skips)
 - Outcomes: ${decisionStats.wins} wins, ${decisionStats.losses} losses
-- Total realized P&L: $${decisionStats.totalPnl.toFixed(2)}
+- Total realized P&L: $${Number(decisionStats.total_pnl || 0).toFixed(2)}
 
 ## YOUR ACCUMULATED LEARNINGS
 ${learningSummary || 'No learnings yet — this is a fresh start. Begin building knowledge.'}
