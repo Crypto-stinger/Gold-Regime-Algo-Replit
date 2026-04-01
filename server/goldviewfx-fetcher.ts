@@ -120,14 +120,22 @@ function extractTitleFromPage(html: string): string {
   return "";
 }
 
-function extractIdeaLinksFromProfile(html: string): string[] {
+function extractIdeaLinksFromPage(html: string): string[] {
   const links: string[] = [];
-  const pattern = /href="(\/chart\/XAUUSD\/[^"]+)"/gi;
+
+  const fullUrlPattern = /"(https:\/\/www\.tradingview\.com\/chart\/XAUUSD\/[a-zA-Z0-9]+-[^"#]+)"/gi;
   let match;
-  while ((match = pattern.exec(html)) !== null && links.length < 10) {
-    const url = `https://www.tradingview.com${match[1]}`;
+  while ((match = fullUrlPattern.exec(html)) !== null && links.length < 15) {
+    const url = match[1].replace(/\/$/, '') + '/';
     if (!links.includes(url)) links.push(url);
   }
+
+  const relPattern = /href="(\/chart\/XAUUSD\/[a-zA-Z0-9]+-[^"#]+)"/gi;
+  while ((match = relPattern.exec(html)) !== null && links.length < 15) {
+    const url = `https://www.tradingview.com${match[1].replace(/\/$/, '')}/`;
+    if (!links.includes(url)) links.push(url);
+  }
+
   return links;
 }
 
@@ -155,16 +163,27 @@ export async function fetchGoldviewfxIdeas(): Promise<number> {
   console.log("[goldviewfx] Fetching latest Goldviewfx ideas from TradingView...");
   const ideas: AnalystIdea[] = [];
 
-  const profileHtml = await safeFetch("https://www.tradingview.com/u/Goldviewfx/");
   let ideaUrls: string[] = [];
 
-  if (profileHtml) {
-    ideaUrls = extractIdeaLinksFromProfile(profileHtml);
-    console.log(`[goldviewfx] Found ${ideaUrls.length} idea URLs from profile page`);
+  const searchUrls = [
+    "https://www.tradingview.com/ideas/search/goldviewfx/?sort=recent",
+    "https://www.tradingview.com/symbols/XAUUSD/ideas/?sort=recent",
+  ];
+
+  for (const searchUrl of searchUrls) {
+    if (ideaUrls.length >= 5) break;
+    const html = await safeFetch(searchUrl);
+    if (html) {
+      const found = extractIdeaLinksFromPage(html);
+      for (const u of found) {
+        if (!ideaUrls.includes(u)) ideaUrls.push(u);
+      }
+    }
   }
+  console.log(`[goldviewfx] Found ${ideaUrls.length} idea URLs from search pages`);
 
   if (ideaUrls.length === 0) {
-    console.log("[goldviewfx] No URLs from profile — using known/stored URLs as fallback");
+    console.log("[goldviewfx] No URLs from search — using known/stored URLs as fallback");
     try {
       const stored = await pool.query(
         `SELECT url FROM analyst_ideas WHERE source = 'goldviewfx' ORDER BY fetched_at DESC LIMIT 5`

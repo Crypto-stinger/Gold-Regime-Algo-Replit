@@ -646,6 +646,9 @@ export default function BacktestPage() {
                           <PopoverContent className="w-auto p-0" align="start">
                             <Calendar
                               mode="single"
+                              captionLayout="dropdown-buttons"
+                              fromYear={2020}
+                              toYear={new Date().getFullYear()}
                               selected={field.value ? (() => { try { const d = parse(field.value, "yyyy-MM-dd", new Date()); return isNaN(d.getTime()) ? undefined : d; } catch { return undefined; } })() : undefined}
                               onSelect={(date) => field.onChange(date ? format(date, "yyyy-MM-dd") : undefined)}
                               initialFocus
@@ -681,6 +684,9 @@ export default function BacktestPage() {
                           <PopoverContent className="w-auto p-0" align="start">
                             <Calendar
                               mode="single"
+                              captionLayout="dropdown-buttons"
+                              fromYear={2020}
+                              toYear={new Date().getFullYear()}
                               selected={field.value ? (() => { try { const d = parse(field.value, "yyyy-MM-dd", new Date()); return isNaN(d.getTime()) ? undefined : d; } catch { return undefined; } })() : undefined}
                               onSelect={(date) => field.onChange(date ? format(date, "yyyy-MM-dd") : undefined)}
                               initialFocus
