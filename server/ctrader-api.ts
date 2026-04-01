@@ -354,11 +354,10 @@ function buildProtoRoot(): protobuf.Root {
   root.add(new protobuf.Type("ProtoOAOrderErrorEvent")
     .add(new protobuf.Field("payloadType", 1, "uint32"))
     .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
-    .add(new protobuf.Field("errorCode", 3, "string"))
-    .add(new protobuf.Field("orderId", 4, "int64"))
-    .add(new protobuf.Field("positionId", 5, "int64"))
-    .add(new protobuf.Field("description", 6, "string"))
-    .add(new protobuf.Field("orderType", 7, "int32"))
+    .add(new protobuf.Field("errorCode", 5, "string"))
+    .add(new protobuf.Field("orderId", 6, "int64"))
+    .add(new protobuf.Field("positionId", 7, "int64"))
+    .add(new protobuf.Field("description", 8, "string"))
   );
 
   root.add(new protobuf.Type("ProtoOASubscribeLiveTrendbarReq")
@@ -975,8 +974,8 @@ export class CTraderAPI extends EventEmitter {
       label: signal.label,
     };
 
-    if (signal.stopLoss > 0) fields.stopLoss = signal.stopLoss;
-    if (signal.takeProfit > 0) fields.takeProfit = signal.takeProfit;
+    if (signal.stopLoss > 0) fields.stopLoss = Math.round(signal.stopLoss * 100) / 100;
+    if (signal.takeProfit > 0) fields.takeProfit = Math.round(signal.takeProfit * 100) / 100;
 
     console.log(`[cTrader] Placing ${signal.side} order: vol=${signal.volume} SL=${signal.stopLoss} TP=${signal.takeProfit}`);
 

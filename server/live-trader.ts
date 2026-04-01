@@ -98,6 +98,8 @@ export interface LiveTraderState {
 export class LiveTrader extends EventEmitter {
   private api: CTraderAPI;
   private running = false;
+  private startupTime = 0;
+  private liveBarCount = 0;
   private regime: RegimeState = "no_trade";
   private h1Bars: Candle[] = [];
   private h4Bars: Candle[] = [];
@@ -432,6 +434,8 @@ export class LiveTrader extends EventEmitter {
 
       this.barCheckInterval = setInterval(() => this.checkForNewBar(), 60000);
 
+      this.startupTime = Date.now();
+      this.liveBarCount = 0;
       this.log("info", "Live trader running with LOCKED parameters:");
       this.log("info", `  Expansion: ${LOCKED_PARAMS.expansionThreshold} | Compression: ${LOCKED_PARAMS.compressionThreshold}`);
       this.log("info", `  ATR Stop: ${LOCKED_PARAMS.atrStopMultiplier}x | RR: ${LOCKED_PARAMS.rewardRatio}:1`);
@@ -473,6 +477,8 @@ export class LiveTrader extends EventEmitter {
     }
   }
 
+  private firstSpotReceived = false;
+
   private onSpot(spot: SpotPrice) {
     this.currentPrice = (spot.bid + spot.ask) / 2;
     const now = Date.now();
@@ -484,6 +490,11 @@ export class LiveTrader extends EventEmitter {
       }
       updateLiveH1Tip(this.currentPrice);
       updateLiveH4Tip(this.currentPrice);
+    }
+    if (!this.firstSpotReceived) {
+      this.firstSpotReceived = true;
+      this.log("info", `First live price received: $${this.currentPrice.toFixed(2)} — reclassifying regime`);
+      this.classifyCurrentRegime();
     }
     this.emit("priceUpdate", this.currentPrice);
   }
@@ -584,6 +595,7 @@ export class LiveTrader extends EventEmitter {
         this.h1Bars.push(newBar);
         if (this.h1Bars.length > 500) this.h1Bars = this.h1Bars.slice(-300);
         appendLiveH1Bar(newBar);
+        this.liveBarCount++;
 
         this.h1BarOpen = this.currentPrice;
         this.h1BarHigh = this.currentPrice;
@@ -660,10 +672,11 @@ export class LiveTrader extends EventEmitter {
         : 0;
     const breakoutATRs = avgAtrH4 > 0 ? breakoutDistance / avgAtrH4 : 0;
 
-    if (breakoutATRs >= 1.0 && rangeWidth > 0) {
+    const breakoutPctOfRange = rangeWidth > 0 ? breakoutDistance / rangeWidth : 0;
+    if ((breakoutATRs >= 0.3 || breakoutPctOfRange >= 0.10) && breakoutDistance > 0 && rangeWidth > 0) {
       const direction = price > rangeHigh ? "above" : "below";
       if (this.regime !== "trend") {
-        this.log("regime", `Regime changed: ${this.regime} → trend (BREAKOUT OVERRIDE: price=${price.toFixed(2)} is ${breakoutATRs.toFixed(1)} ATRs ${direction} range ${rangeLow.toFixed(2)}-${rangeHigh.toFixed(2)})`);
+        this.log("regime", `Regime changed: ${this.regime} → trend (BREAKOUT OVERRIDE: price=${price.toFixed(2)} is ${breakoutATRs.toFixed(2)} ATRs / ${(breakoutPctOfRange*100).toFixed(1)}% ${direction} range ${rangeLow.toFixed(2)}-${rangeHigh.toFixed(2)})`);
         this.regime = "trend";
       }
       return;
@@ -952,13 +965,15 @@ export class LiveTrader extends EventEmitter {
     const upperWick = lastBar.high - Math.max(lastBar.close, lastBar.open);
     const lowerWick = Math.min(lastBar.close, lastBar.open) - lastBar.low;
 
-    if (LOCKED_PARAMS.gapFilterEnabled && prevBar) {
+    if (LOCKED_PARAMS.gapFilterEnabled && prevBar && this.liveBarCount >= 3) {
       const gapSize = Math.abs(lastBar.open - prevBar.close);
       const gapThreshold = currentATR * LOCKED_PARAMS.gapThresholdAtr;
       if (gapSize > gapThreshold) {
         this.log("warning", `No signal: gap detected ($${gapSize.toFixed(2)} > ATR*${LOCKED_PARAMS.gapThresholdAtr} = $${gapThreshold.toFixed(2)})`);
         return null;
       }
+    } else if (LOCKED_PARAMS.gapFilterEnabled && this.liveBarCount < 3) {
+      this.log("info", `Gap filter bypassed (startup grace: ${this.liveBarCount}/3 live bars)`);
     }
 
     const balance = this.accountBalance + this.totalPnl;
