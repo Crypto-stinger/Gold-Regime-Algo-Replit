@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import {
   TrendingUp, TrendingDown, Shield, AlertTriangle, Globe, Newspaper,
   Bot, User, ChevronRight, X, Loader2, Target, Clock, Zap, Eye,
-  ArrowUpRight, ArrowDownRight, Minus, ExternalLink, Play, ImageIcon, TriangleAlert,
+  ArrowUpRight, ArrowDownRight, Minus, Play, ImageIcon, TriangleAlert,
 } from "lucide-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
@@ -322,19 +322,12 @@ export function MarketAnalysisPanel({ onClose }: { onClose: () => void }) {
 
               <Card>
                 <CardHeader className="pb-2">
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="text-sm flex items-center gap-2">
-                      <Globe className="w-4 h-4 text-amber-500" />
-                      Mr Gold (GoldViewFX) Daily Review
-                      <BiasIcon bias={analysis.analystInsights.bias} />
-                      <StatusBadge status={analysis.analystInsights.bias} />
-                    </CardTitle>
-                    {analystIdeas && analystIdeas.length > 0 && analystIdeas[0].url && (
-                      <a href={analystIdeas[0].url} target="_blank" rel="noopener noreferrer" className="text-xs text-primary hover:underline flex items-center gap-1" data-testid="link-tradingview-idea">
-                        View on TradingView <ExternalLink className="w-3 h-3" />
-                      </a>
-                    )}
-                  </div>
+                  <CardTitle className="text-sm flex items-center gap-2">
+                    <Globe className="w-4 h-4 text-amber-500" />
+                    Mr Gold (GoldViewFX) Daily Review
+                    <BiasIcon bias={analysis.analystInsights.bias} />
+                    <StatusBadge status={analysis.analystInsights.bias} />
+                  </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <p className="text-sm text-muted-foreground" data-testid="text-analyst-summary">{analysis.analystInsights.summary}</p>
@@ -422,16 +415,11 @@ export function MarketAnalysisPanel({ onClose }: { onClose: () => void }) {
                                 </div>
                               )}
 
-                              <p className="text-xs text-muted-foreground leading-relaxed line-clamp-6">{idea.content}</p>
-
-                              <a
-                                href={idea.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
-                              >
-                                Read full analysis <ExternalLink className="w-3 h-3" />
-                              </a>
+                              <div className="text-xs text-muted-foreground leading-relaxed space-y-2">
+                                {idea.content.split(/\n\n+/).map((paragraph, pi) => (
+                                  <p key={pi}>{paragraph}</p>
+                                ))}
+                              </div>
                             </div>
                           )}
                         </div>

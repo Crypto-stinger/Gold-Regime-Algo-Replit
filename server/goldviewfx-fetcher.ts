@@ -63,7 +63,7 @@ function extractContentFromIdeaPage(html: string): string {
     .replace(/<[^>]+>/g, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
-    .substring(0, 2000);
+    .substring(0, 5000);
 }
 
 function extractChartImage(html: string): string | null {
