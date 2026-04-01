@@ -101,7 +101,15 @@ export function StrategyChart() {
       wickUpColor: "#22c55e",
     });
 
-    const candleData: CandlestickData<Time>[] = data.candles.map((c) => ({
+    const sorted = [...data.candles].sort((a, b) => a.time - b.time);
+    const deduped: typeof sorted = [];
+    for (const c of sorted) {
+      if (deduped.length === 0 || c.time > deduped[deduped.length - 1].time) {
+        deduped.push(c);
+      }
+    }
+
+    const candleData: CandlestickData<Time>[] = deduped.map((c) => ({
       time: c.time as Time,
       open: c.open,
       high: c.high,
@@ -110,7 +118,7 @@ export function StrategyChart() {
     }));
     candleSeries.setData(candleData);
 
-    const hasVolume = data.candles.some(c => c.volume > 0);
+    const hasVolume = deduped.some(c => c.volume > 0);
     if (hasVolume) {
       const volumeSeries = chart.addHistogramSeries({
         priceFormat: { type: "volume" },
@@ -120,7 +128,7 @@ export function StrategyChart() {
         scaleMargins: { top: 0.85, bottom: 0 },
       });
       volumeSeries.setData(
-        data.candles.map((c) => ({
+        deduped.map((c) => ({
           time: c.time as Time,
           value: c.volume,
           color: c.close >= c.open ? "rgba(34,197,94,0.2)" : "rgba(239,68,68,0.2)",

@@ -864,7 +864,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         low: c.low,
         close: c.close,
         volume: c.volume ?? 0,
-      }));
+      })).sort((a: any, b: any) => a.time - b.time)
+        .filter((c: any, i: number, arr: any[]) => i === 0 || c.time > arr[i - 1].time);
 
       const h4 = cached.h4;
       let levels: any = null;
