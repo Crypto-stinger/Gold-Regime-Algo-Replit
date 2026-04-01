@@ -175,11 +175,29 @@ export function MarketAnalysisPanel({ onClose }: { onClose: () => void }) {
 
         <div className="flex-1 overflow-y-auto p-6">
           {isLoading && (
-            <div className="flex flex-col items-center justify-center h-full gap-4" data-testid="analysis-loading">
+            <div className="flex flex-col items-center justify-center h-full gap-6" data-testid="analysis-loading">
               <Loader2 className="w-10 h-10 animate-spin text-primary" />
               <div className="text-center">
-                <p className="font-medium">Analyzing Market...</p>
+                <p className="font-medium">Doing its Magic...</p>
                 <p className="text-sm text-muted-foreground mt-1">Gathering data from all sources — AI, Mr Gold, Asian markets, news events...</p>
+              </div>
+              <div className="max-w-lg mt-4 bg-muted/30 rounded-lg px-4 py-3" data-testid="risk-disclaimer">
+                <div className="flex items-start gap-2">
+                  <TriangleAlert className="w-4 h-4 text-amber-500 mt-0.5 shrink-0" />
+                  <div>
+                    <p className="text-xs font-semibold text-amber-600 dark:text-amber-400 mb-1">Risk Disclaimer</p>
+                    <p className="text-[10px] text-muted-foreground leading-relaxed">
+                      Trading gold (XAUUSD) and other financial instruments involves substantial risk of loss and is not suitable for all investors. 
+                      Past performance, whether actual or indicated by backtests and simulations, is not indicative of future results. 
+                      The analysis, trading plans, and AI-generated insights provided here are for informational and educational purposes only and 
+                      do not constitute financial advice, investment recommendations, or solicitation to trade. GoldViewFX analyst content is 
+                      third-party material reproduced for educational reference and does not represent the views of this platform. 
+                      You should not trade with money you cannot afford to lose. Always conduct your own research and consult with a licensed 
+                      financial advisor before making any trading decisions. The developers of this platform accept no liability for any losses 
+                      incurred from the use of this software or its analysis.
+                    </p>
+                  </div>
+                </div>
               </div>
             </div>
           )}
@@ -592,26 +610,6 @@ export function MarketAnalysisPanel({ onClose }: { onClose: () => void }) {
                 </Card>
               )}
 
-              <div className="border-t pt-4 mt-2" data-testid="risk-disclaimer">
-                <div className="bg-muted/30 rounded-lg px-4 py-3">
-                  <div className="flex items-start gap-2">
-                    <TriangleAlert className="w-4 h-4 text-amber-500 mt-0.5 shrink-0" />
-                    <div>
-                      <p className="text-xs font-semibold text-amber-600 dark:text-amber-400 mb-1">Risk Disclaimer</p>
-                      <p className="text-[10px] text-muted-foreground leading-relaxed">
-                        Trading gold (XAUUSD) and other financial instruments involves substantial risk of loss and is not suitable for all investors. 
-                        Past performance, whether actual or indicated by backtests and simulations, is not indicative of future results. 
-                        The analysis, trading plans, and AI-generated insights provided here are for informational and educational purposes only and 
-                        do not constitute financial advice, investment recommendations, or solicitation to trade. GoldViewFX analyst content is 
-                        third-party material reproduced for educational reference and does not represent the views of this platform. 
-                        You should not trade with money you cannot afford to lose. Always conduct your own research and consult with a licensed 
-                        financial advisor before making any trading decisions. The developers of this platform accept no liability for any losses 
-                        incurred from the use of this software or its analysis.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
             </div>
           )}
         </div>
