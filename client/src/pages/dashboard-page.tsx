@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,7 @@ import {
   Area, AreaChart, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend, BarChart, Bar,
 } from "recharts";
-import { TrendingUp, TrendingDown, Target, Activity, BarChart3, FlaskConical, ArrowRight, Trophy, Ban, Globe, Search, Trash2, Clock, Eye, Circle, Wifi, WifiOff, RefreshCw, ChevronDown, Newspaper, ExternalLink } from "lucide-react";
+import { TrendingUp, TrendingDown, Target, Activity, BarChart3, FlaskConical, ArrowRight, Trophy, Ban, Globe, Search, Trash2, Clock, Eye, Circle, Wifi, WifiOff, RefreshCw, ChevronDown, Newspaper, ExternalLink, Play, Save, Rocket } from "lucide-react";
 import { useState, useEffect, useMemo } from "react";
 import { ExportMenu } from "@/components/export-menu";
 import { useMutation } from "@tanstack/react-query";
@@ -513,6 +513,8 @@ function AnalystInsightsPanel() {
 
 export default function DashboardPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [, navigate] = useLocation();
+  const { toast } = useToast();
   const { data: backtests, isLoading } = useQuery<BacktestSummary[]>({ queryKey: ["/api/backtests"], staleTime: 0, refetchOnMount: "always" });
   const activeId = selectedId ?? backtests?.[0]?.id ?? null;
 
@@ -532,6 +534,36 @@ export default function DashboardPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/backtests"] });
     },
   });
+
+  const saveStrategyMutation = useMutation({
+    mutationFn: async (bt: BacktestSummary) => {
+      const name = prompt("Name this strategy:", `Strategy ${new Date(bt.createdAt).toLocaleDateString()} (${bt.stats.returnPct}% return)`);
+      if (!name) throw new Error("cancelled");
+      await apiRequest("POST", "/api/strategies", {
+        name,
+        category: Number(bt.stats.returnPct) >= 100 ? "HIGH" : Number(bt.stats.returnPct) >= 30 ? "MED" : "LOW",
+        config: bt.config,
+        stats: bt.stats,
+        diagnostics: (bt as any).diagnostics ?? null,
+        notes: `Saved from backtest ${bt.id.slice(0, 8)} — ${bt.stats.totalTrades} trades, ${bt.stats.winRate}% win, ${bt.stats.profitFactor} PF`,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/strategies"] });
+      toast({ title: "Strategy saved", description: "You can view and export it from the Advisor page." });
+    },
+    onError: (err: Error) => {
+      if (err.message !== "cancelled") {
+        toast({ title: "Failed to save strategy", description: err.message, variant: "destructive" });
+      }
+    },
+  });
+
+  const handleImplement = (config: Record<string, any>) => {
+    localStorage.setItem("advisorSuggestedConfig", JSON.stringify(config));
+    navigate("/backtest");
+    toast({ title: "Strategy loaded", description: "Backtest form has been pre-filled with this strategy's parameters. Run a backtest to verify." });
+  };
 
   const { data: asianMarkets } = useQuery<AsianMarketSnapshot[]>({
     queryKey: ["/api/market/asian"],
@@ -610,7 +642,20 @@ export default function DashboardPage() {
             </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            {fullResult && <ExportMenu result={fullResult} />}
+            {fullResult && (
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleImplement(fullResult.config as any)}
+                  data-testid="button-implement-selected"
+                >
+                  <Rocket className="w-4 h-4 mr-1.5" />
+                  Implement Strategy
+                </Button>
+                <ExportMenu result={fullResult} />
+              </>
+            )}
             <Button asChild data-testid="button-run-backtest">
               <Link href="/backtest"><FlaskConical className="w-4 h-4 mr-1.5" />Run Backtest</Link>
             </Button>
@@ -949,7 +994,34 @@ export default function DashboardPage() {
                                 <Button
                                   variant="ghost"
                                   size="sm"
+                                  className="h-6 w-6 p-0 text-muted-foreground hover:text-emerald-600"
+                                  title="Implement — pre-fill backtest with these params"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleImplement(bt.config as any);
+                                  }}
+                                  data-testid={`button-implement-${bt.id.slice(0, 8)}`}
+                                >
+                                  <Rocket className="w-3.5 h-3.5" />
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-6 w-6 p-0 text-muted-foreground hover:text-blue-600"
+                                  title="Save as strategy"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    saveStrategyMutation.mutate(bt);
+                                  }}
+                                  data-testid={`button-save-strategy-${bt.id.slice(0, 8)}`}
+                                >
+                                  <Save className="w-3.5 h-3.5" />
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
                                   className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
+                                  title="Delete backtest"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     if (confirm("Delete this backtest result?")) {
