@@ -145,6 +145,98 @@ export function calcRSI(closes: number[], period: number): number[] {
   return rsi;
 }
 
+export function calcSMA(values: number[], period: number): number[] {
+  const sma: number[] = new Array(values.length).fill(NaN);
+  if (values.length < period) return sma;
+  let sum = 0;
+  for (let i = 0; i < period; i++) sum += values[i];
+  sma[period - 1] = sum / period;
+  for (let i = period; i < values.length; i++) {
+    sum += values[i] - values[i - period];
+    sma[i] = sum / period;
+  }
+  return sma;
+}
+
+export function calcMACD(closes: number[], fast = 12, slow = 26, signal = 9) {
+  const emaFast = calcEMA(closes, fast);
+  const emaSlow = calcEMA(closes, slow);
+  const macdLine: number[] = new Array(closes.length).fill(NaN);
+  for (let i = 0; i < closes.length; i++) {
+    if (!isNaN(emaFast[i]) && !isNaN(emaSlow[i])) {
+      macdLine[i] = emaFast[i] - emaSlow[i];
+    }
+  }
+  const validMACD = macdLine.filter(v => !isNaN(v));
+  const signalLine = calcEMA(validMACD, signal);
+  const fullSignal: number[] = new Array(closes.length).fill(NaN);
+  let j = 0;
+  for (let i = 0; i < closes.length; i++) {
+    if (!isNaN(macdLine[i])) {
+      fullSignal[i] = j < signalLine.length ? signalLine[j] : NaN;
+      j++;
+    }
+  }
+  const histogram: number[] = new Array(closes.length).fill(NaN);
+  for (let i = 0; i < closes.length; i++) {
+    if (!isNaN(macdLine[i]) && !isNaN(fullSignal[i])) {
+      histogram[i] = macdLine[i] - fullSignal[i];
+    }
+  }
+  return { macdLine, signalLine: fullSignal, histogram };
+}
+
+export function calcADX(candles: Candle[], period = 14) {
+  const len = candles.length;
+  const plusDI: number[] = new Array(len).fill(NaN);
+  const minusDI: number[] = new Array(len).fill(NaN);
+  const adx: number[] = new Array(len).fill(NaN);
+  if (len < period + 1) return { plusDI, minusDI, adx };
+
+  const trArr: number[] = [0];
+  const plusDM: number[] = [0];
+  const minusDM: number[] = [0];
+  for (let i = 1; i < len; i++) {
+    const hl = candles[i].high - candles[i].low;
+    const hpc = Math.abs(candles[i].high - candles[i - 1].close);
+    const lpc = Math.abs(candles[i].low - candles[i - 1].close);
+    trArr.push(Math.max(hl, hpc, lpc));
+    const upMove = candles[i].high - candles[i - 1].high;
+    const downMove = candles[i - 1].low - candles[i].low;
+    plusDM.push(upMove > downMove && upMove > 0 ? upMove : 0);
+    minusDM.push(downMove > upMove && downMove > 0 ? downMove : 0);
+  }
+
+  let smoothTR = 0, smoothPlusDM = 0, smoothMinusDM = 0;
+  for (let i = 1; i <= period; i++) {
+    smoothTR += trArr[i];
+    smoothPlusDM += plusDM[i];
+    smoothMinusDM += minusDM[i];
+  }
+
+  const dxArr: number[] = [];
+  for (let i = period; i < len; i++) {
+    if (i > period) {
+      smoothTR = smoothTR - smoothTR / period + trArr[i];
+      smoothPlusDM = smoothPlusDM - smoothPlusDM / period + plusDM[i];
+      smoothMinusDM = smoothMinusDM - smoothMinusDM / period + minusDM[i];
+    }
+    const pdi = smoothTR > 0 ? (smoothPlusDM / smoothTR) * 100 : 0;
+    const mdi = smoothTR > 0 ? (smoothMinusDM / smoothTR) * 100 : 0;
+    plusDI[i] = pdi;
+    minusDI[i] = mdi;
+    const diSum = pdi + mdi;
+    const dx = diSum > 0 ? (Math.abs(pdi - mdi) / diSum) * 100 : 0;
+    dxArr.push(dx);
+    if (dxArr.length === period) {
+      adx[i] = dxArr.reduce((a, b) => a + b, 0) / period;
+    } else if (dxArr.length > period) {
+      adx[i] = (adx[i - 1] * (period - 1) + dx) / period;
+    }
+  }
+  return { plusDI, minusDI, adx };
+}
+
 export function classifyRegime(
   row: EnrichedCandle,
   avgAtrH4: number,

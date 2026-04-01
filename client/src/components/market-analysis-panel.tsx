@@ -6,6 +6,7 @@ import {
   TrendingUp, TrendingDown, Shield, AlertTriangle, Globe, Newspaper,
   Bot, User, ChevronRight, X, Loader2, Target, Clock, Zap, Eye,
   ArrowUpRight, ArrowDownRight, Minus, Play, ImageIcon, TriangleAlert,
+  Activity, BarChart3,
 } from "lucide-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
@@ -130,6 +131,21 @@ export function MarketAnalysisPanel({ onClose }: { onClose: () => void }) {
 
   const { data: analystIdeas } = useQuery<AnalystIdea[]>({
     queryKey: ["/api/analyst-ideas"],
+  });
+
+  const { data: techIndicators } = useQuery<{
+    indicators: {
+      price: number;
+      timestamp: string;
+      sma: { sma50: number | null; sma200: number | null; priceAboveSMA50: boolean; priceAboveSMA200: boolean; goldenCross: boolean };
+      macd: { line: number | null; signal: number | null; histogram: number | null; bullish: boolean; increasing: boolean };
+      dmi: { adx: number | null; plusDI: number | null; minusDI: number | null; trendStrength: string; bullish: boolean };
+      atr: number | null;
+      rsi: number | null;
+    } | null;
+  }>({
+    queryKey: ["/api/technical-indicators"],
+    refetchInterval: 60000,
   });
 
   const analysis = analysisMutation.data;
@@ -319,6 +335,156 @@ export function MarketAnalysisPanel({ onClose }: { onClose: () => void }) {
                   </CardContent>
                 </Card>
               </div>
+
+              {techIndicators?.indicators && (
+                <Card data-testid="technical-indicators-card">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-sm flex items-center gap-2">
+                      <Activity className="w-4 h-4 text-blue-500" />
+                      Technical Indicators (H1)
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div className="space-y-2" data-testid="indicator-sma">
+                        <div className="flex items-center gap-2 mb-1">
+                          <BarChart3 className="w-3.5 h-3.5 text-blue-500" />
+                          <span className="text-xs font-semibold text-muted-foreground">MOVING AVERAGES</span>
+                        </div>
+                        <div className="space-y-1.5 text-xs">
+                          {techIndicators.indicators.sma.sma50 !== null && (
+                            <div className="flex justify-between items-center">
+                              <span>SMA 50</span>
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-mono">${techIndicators.indicators.sma.sma50.toFixed(2)}</span>
+                                <span className={techIndicators.indicators.sma.priceAboveSMA50 ? "text-emerald-500" : "text-red-500"}>
+                                  {techIndicators.indicators.sma.priceAboveSMA50 ? "▲" : "▼"}
+                                </span>
+                              </div>
+                            </div>
+                          )}
+                          {techIndicators.indicators.sma.sma200 !== null && (
+                            <div className="flex justify-between items-center">
+                              <span>SMA 200</span>
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-mono">${techIndicators.indicators.sma.sma200.toFixed(2)}</span>
+                                <span className={techIndicators.indicators.sma.priceAboveSMA200 ? "text-emerald-500" : "text-red-500"}>
+                                  {techIndicators.indicators.sma.priceAboveSMA200 ? "▲" : "▼"}
+                                </span>
+                              </div>
+                            </div>
+                          )}
+                          {techIndicators.indicators.sma.sma50 !== null && techIndicators.indicators.sma.sma200 !== null && (
+                            <div className="flex justify-between items-center pt-1 border-t border-dashed">
+                              <span>Cross</span>
+                              <Badge variant="outline" className={`text-[10px] ${techIndicators.indicators.sma.goldenCross ? "text-emerald-600 border-emerald-500/30" : "text-red-500 border-red-500/30"}`}>
+                                {techIndicators.indicators.sma.goldenCross ? "Golden Cross" : "Death Cross"}
+                              </Badge>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2" data-testid="indicator-macd">
+                        <div className="flex items-center gap-2 mb-1">
+                          <Activity className="w-3.5 h-3.5 text-purple-500" />
+                          <span className="text-xs font-semibold text-muted-foreground">MACD (12, 26, 9)</span>
+                        </div>
+                        <div className="space-y-1.5 text-xs">
+                          {techIndicators.indicators.macd.line !== null && (
+                            <div className="flex justify-between">
+                              <span>MACD Line</span>
+                              <span className="font-mono">{techIndicators.indicators.macd.line.toFixed(2)}</span>
+                            </div>
+                          )}
+                          {techIndicators.indicators.macd.signal !== null && (
+                            <div className="flex justify-between">
+                              <span>Signal</span>
+                              <span className="font-mono">{techIndicators.indicators.macd.signal.toFixed(2)}</span>
+                            </div>
+                          )}
+                          {techIndicators.indicators.macd.histogram !== null && (
+                            <div className="flex justify-between items-center">
+                              <span>Histogram</span>
+                              <div className="flex items-center gap-1.5">
+                                <span className={`font-mono font-semibold ${techIndicators.indicators.macd.bullish ? "text-emerald-600" : "text-red-500"}`}>
+                                  {techIndicators.indicators.macd.histogram.toFixed(2)}
+                                </span>
+                                <span className="text-[10px] text-muted-foreground">
+                                  {techIndicators.indicators.macd.increasing ? "▲" : "▼"}
+                                </span>
+                              </div>
+                            </div>
+                          )}
+                          <div className="flex justify-between items-center pt-1 border-t border-dashed">
+                            <span>Signal</span>
+                            <Badge variant="outline" className={`text-[10px] ${techIndicators.indicators.macd.bullish ? "text-emerald-600 border-emerald-500/30" : "text-red-500 border-red-500/30"}`}>
+                              {techIndicators.indicators.macd.bullish ? "Bullish" : "Bearish"}
+                            </Badge>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2" data-testid="indicator-dmi">
+                        <div className="flex items-center gap-2 mb-1">
+                          <TrendingUp className="w-3.5 h-3.5 text-amber-500" />
+                          <span className="text-xs font-semibold text-muted-foreground">DMI / ADX (14)</span>
+                        </div>
+                        <div className="space-y-1.5 text-xs">
+                          {techIndicators.indicators.dmi.adx !== null && (
+                            <div className="flex justify-between items-center">
+                              <span>ADX</span>
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-mono font-semibold">{techIndicators.indicators.dmi.adx.toFixed(1)}</span>
+                                <Badge variant="outline" className="text-[10px]">{techIndicators.indicators.dmi.trendStrength}</Badge>
+                              </div>
+                            </div>
+                          )}
+                          {techIndicators.indicators.dmi.plusDI !== null && (
+                            <div className="flex justify-between">
+                              <span className="text-emerald-600">+DI</span>
+                              <span className="font-mono">{techIndicators.indicators.dmi.plusDI.toFixed(1)}</span>
+                            </div>
+                          )}
+                          {techIndicators.indicators.dmi.minusDI !== null && (
+                            <div className="flex justify-between">
+                              <span className="text-red-500">-DI</span>
+                              <span className="font-mono">{techIndicators.indicators.dmi.minusDI.toFixed(1)}</span>
+                            </div>
+                          )}
+                          <div className="flex justify-between items-center pt-1 border-t border-dashed">
+                            <span>Direction</span>
+                            <Badge variant="outline" className={`text-[10px] ${techIndicators.indicators.dmi.bullish ? "text-emerald-600 border-emerald-500/30" : "text-red-500 border-red-500/30"}`}>
+                              {techIndicators.indicators.dmi.bullish ? "Bullish (+DI > -DI)" : "Bearish (-DI > +DI)"}
+                            </Badge>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-4 mt-4 pt-3 border-t">
+                      <div className="flex items-center justify-between text-xs" data-testid="indicator-atr">
+                        <span className="text-muted-foreground">ATR (14)</span>
+                        <span className="font-mono font-semibold">{techIndicators.indicators.atr !== null ? `$${techIndicators.indicators.atr.toFixed(2)}` : "N/A"}</span>
+                      </div>
+                      <div className="flex items-center justify-between text-xs" data-testid="indicator-rsi">
+                        <span className="text-muted-foreground">RSI (14)</span>
+                        <span className={`font-mono font-semibold ${
+                          techIndicators.indicators.rsi !== null
+                            ? techIndicators.indicators.rsi > 70 ? "text-red-500"
+                            : techIndicators.indicators.rsi < 30 ? "text-emerald-600"
+                            : ""
+                            : ""
+                        }`}>
+                          {techIndicators.indicators.rsi !== null ? techIndicators.indicators.rsi.toFixed(1) : "N/A"}
+                          {techIndicators.indicators.rsi !== null && techIndicators.indicators.rsi > 70 ? " (Overbought)" : ""}
+                          {techIndicators.indicators.rsi !== null && techIndicators.indicators.rsi < 30 ? " (Oversold)" : ""}
+                        </span>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
 
               <Card>
                 <CardHeader className="pb-2">

@@ -6,7 +6,7 @@ import type { AsianMarketSnapshot, EconomicEvent } from "./data-fetcher";
 import { runBacktest } from "./backtest";
 import { getCachedData, getDataFreshness, fetchLivePrice, ensureDataReady } from "./data-fetcher";
 import { storage, type JournalEntry } from "./storage";
-import { calcATR, calcBBWidth, calcEMA } from "./regime-engine";
+import { calcATR, calcBBWidth, calcEMA, calcSMA, calcMACD, calcADX } from "./regime-engine";
 import crypto from "crypto";
 
 const openai = replit_openai;
@@ -647,6 +647,58 @@ export async function getMarketSnapshot(): Promise<string> {
     parts.push(`Volatility: ${currentATR_H1 > avgH1 * 1.2 ? 'ELEVATED' : currentATR_H1 < avgH1 * 0.8 ? 'LOW' : 'NORMAL'}`);
   }
 
+  const h1Closes = h1.map(c => c.close);
+  const sma50_h1 = calcSMA(h1Closes, 50);
+  const sma200_h1 = calcSMA(h1Closes, 200);
+  const lastSMA50 = sma50_h1[sma50_h1.length - 1];
+  const lastSMA200 = sma200_h1[sma200_h1.length - 1];
+  const price = livePrice?.price ?? latestH1.close;
+
+  parts.push(`\n=== H1 MOVING AVERAGES ===`);
+  if (!isNaN(lastSMA50)) parts.push(`SMA 50: $${lastSMA50.toFixed(2)} — price ${price > lastSMA50 ? 'ABOVE ✅' : 'BELOW ❌'} (gap: $${Math.abs(price - lastSMA50).toFixed(2)})`);
+  if (!isNaN(lastSMA200)) parts.push(`SMA 200: $${lastSMA200.toFixed(2)} — price ${price > lastSMA200 ? 'ABOVE ✅' : 'BELOW ❌'} (gap: $${Math.abs(price - lastSMA200).toFixed(2)})`);
+  if (!isNaN(lastSMA50) && !isNaN(lastSMA200)) {
+    const crossType = lastSMA50 > lastSMA200 ? 'GOLDEN CROSS (SMA50 > SMA200) — BULLISH' : 'DEATH CROSS (SMA50 < SMA200) — BEARISH';
+    parts.push(`Cross: ${crossType}`);
+    parts.push(`SMA spread: $${Math.abs(lastSMA50 - lastSMA200).toFixed(2)} (${((lastSMA50 - lastSMA200) / lastSMA200 * 100).toFixed(2)}%)`);
+  }
+
+  const macd = calcMACD(h1Closes, 12, 26, 9);
+  const lastMACD = macd.macdLine[macd.macdLine.length - 1];
+  const lastSignal = macd.signalLine[macd.signalLine.length - 1];
+  const lastHist = macd.histogram[macd.histogram.length - 1];
+  parts.push(`\n=== MACD (12, 26, 9) ===`);
+  if (!isNaN(lastMACD)) parts.push(`MACD Line: ${lastMACD.toFixed(2)}`);
+  if (!isNaN(lastSignal)) parts.push(`Signal Line: ${lastSignal.toFixed(2)}`);
+  if (!isNaN(lastHist)) {
+    parts.push(`Histogram: ${lastHist.toFixed(2)} — ${lastHist > 0 ? 'BULLISH momentum' : 'BEARISH momentum'}`);
+    const prevHist = macd.histogram[macd.histogram.length - 2];
+    if (!isNaN(prevHist)) {
+      const histChange = lastHist > 0
+        ? (lastHist > prevHist ? 'INCREASING (strengthening bulls)' : 'DECREASING (weakening bulls)')
+        : (lastHist < prevHist ? 'INCREASING (strengthening bears)' : 'DECREASING (weakening bears)');
+      parts.push(`Histogram trend: ${histChange}`);
+    }
+  }
+  if (!isNaN(lastMACD) && !isNaN(lastSignal)) {
+    parts.push(`MACD vs Signal: ${lastMACD > lastSignal ? 'BULLISH crossover' : 'BEARISH crossover'}`);
+  }
+
+  const dmi = calcADX(h1, 14);
+  const lastADX = dmi.adx[dmi.adx.length - 1];
+  const lastPlusDI = dmi.plusDI[dmi.plusDI.length - 1];
+  const lastMinusDI = dmi.minusDI[dmi.minusDI.length - 1];
+  parts.push(`\n=== DMI / ADX (14) ===`);
+  if (!isNaN(lastADX)) {
+    const trendStrength = lastADX > 50 ? 'VERY STRONG' : lastADX > 25 ? 'STRONG' : lastADX > 20 ? 'MODERATE' : 'WEAK';
+    parts.push(`ADX: ${lastADX.toFixed(1)} — ${trendStrength} trend`);
+  }
+  if (!isNaN(lastPlusDI)) parts.push(`+DI: ${lastPlusDI.toFixed(1)}`);
+  if (!isNaN(lastMinusDI)) parts.push(`-DI: ${lastMinusDI.toFixed(1)}`);
+  if (!isNaN(lastPlusDI) && !isNaN(lastMinusDI)) {
+    parts.push(`Direction: ${lastPlusDI > lastMinusDI ? 'BULLISH (+DI > -DI)' : 'BEARISH (-DI > +DI)'}`);
+  }
+
   if (h4.length > 0) {
     const h4Atrs = calcATR(h4, 14);
     const currentATR_H4 = h4Atrs[h4Atrs.length - 1];
@@ -674,7 +726,6 @@ export async function getMarketSnapshot(): Promise<string> {
       const mid = (rangeHigh + rangeLow) / 2;
       parts.push(`Midpoint: ${mid.toFixed(2)}`);
 
-      const price = livePrice?.price ?? latestH1.close;
       if (price > rangeHigh) {
         parts.push(`⚠️ LIVE PRICE ($${price.toFixed(2)}) HAS BROKEN ABOVE the H4 range high ($${rangeHigh.toFixed(2)}) by $${(price - rangeHigh).toFixed(2)} — this is a BREAKOUT. Do NOT report old resistance as current resistance. Actual resistance is ABOVE current price.`);
         rangeHigh = price;

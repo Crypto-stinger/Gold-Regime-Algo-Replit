@@ -837,6 +837,76 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  app.get("/api/technical-indicators", async (req, res) => {
+    try {
+      const { calcSMA, calcMACD, calcADX, calcATR, calcRSI } = await import("./regime-engine");
+      const { getCachedData, fetchLivePrice } = await import("./data-fetcher");
+      const cached = getCachedData();
+      const h1 = cached.h1;
+      if (h1.length === 0) {
+        return res.json({ indicators: null, message: "No H1 data available" });
+      }
+
+      const h1Closes = h1.map((c: any) => c.close);
+      const live = await fetchLivePrice();
+      const currentPrice = live?.price ?? h1[h1.length - 1].close;
+
+      const sma50Arr = calcSMA(h1Closes, 50);
+      const sma200Arr = calcSMA(h1Closes, 200);
+      const sma50 = sma50Arr[sma50Arr.length - 1];
+      const sma200 = sma200Arr[sma200Arr.length - 1];
+
+      const macd = calcMACD(h1Closes, 12, 26, 9);
+      const macdLine = macd.macdLine[macd.macdLine.length - 1];
+      const signalLine = macd.signalLine[macd.signalLine.length - 1];
+      const histogram = macd.histogram[macd.histogram.length - 1];
+      const prevHistogram = macd.histogram[macd.histogram.length - 2];
+
+      const dmi = calcADX(h1, 14);
+      const adx = dmi.adx[dmi.adx.length - 1];
+      const plusDI = dmi.plusDI[dmi.plusDI.length - 1];
+      const minusDI = dmi.minusDI[dmi.minusDI.length - 1];
+
+      const atrArr = calcATR(h1, 14);
+      const atr = atrArr[atrArr.length - 1];
+
+      const rsiArr = calcRSI(h1Closes, 14);
+      const rsi = rsiArr[rsiArr.length - 1];
+
+      res.json({
+        indicators: {
+          price: currentPrice,
+          timestamp: h1[h1.length - 1].timestamp,
+          sma: {
+            sma50: isNaN(sma50) ? null : Number(sma50.toFixed(2)),
+            sma200: isNaN(sma200) ? null : Number(sma200.toFixed(2)),
+            priceAboveSMA50: !isNaN(sma50) && currentPrice > sma50,
+            priceAboveSMA200: !isNaN(sma200) && currentPrice > sma200,
+            goldenCross: !isNaN(sma50) && !isNaN(sma200) && sma50 > sma200,
+          },
+          macd: {
+            line: isNaN(macdLine) ? null : Number(macdLine.toFixed(2)),
+            signal: isNaN(signalLine) ? null : Number(signalLine.toFixed(2)),
+            histogram: isNaN(histogram) ? null : Number(histogram.toFixed(2)),
+            bullish: !isNaN(histogram) && histogram > 0,
+            increasing: !isNaN(histogram) && !isNaN(prevHistogram) && Math.abs(histogram) > Math.abs(prevHistogram),
+          },
+          dmi: {
+            adx: isNaN(adx) ? null : Number(adx.toFixed(1)),
+            plusDI: isNaN(plusDI) ? null : Number(plusDI.toFixed(1)),
+            minusDI: isNaN(minusDI) ? null : Number(minusDI.toFixed(1)),
+            trendStrength: isNaN(adx) ? 'N/A' : adx > 50 ? 'Very Strong' : adx > 25 ? 'Strong' : adx > 20 ? 'Moderate' : 'Weak',
+            bullish: !isNaN(plusDI) && !isNaN(minusDI) && plusDI > minusDI,
+          },
+          atr: isNaN(atr) ? null : Number(atr.toFixed(2)),
+          rsi: isNaN(rsi) ? null : Number(rsi.toFixed(1)),
+        },
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   // ─── Saved Strategies Endpoints ──────────────────────────────────
   app.get("/api/strategies", async (req, res) => {
     try {
