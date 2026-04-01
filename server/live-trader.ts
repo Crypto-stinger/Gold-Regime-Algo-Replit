@@ -619,7 +619,7 @@ export class LiveTrader extends EventEmitter {
   }
 
   private classifyCurrentRegime() {
-    if (this.h4Bars.length < LOCKED_PARAMS.rangeWidthBars + 2) {
+    if (this.h4Bars.length < LOCKED_PARAMS.rangeWidthBars + 4) {
       this.regime = "no_trade";
       this.log("regime", "Insufficient H4 data for regime classification");
       return;
@@ -630,17 +630,44 @@ export class LiveTrader extends EventEmitter {
     const h4BBWidths = calcBBWidth(h4Closes, 20);
     const lastH4Idx = this.h4Bars.length - 1;
 
-    const recentH4 = this.h4Bars.slice(-LOCKED_PARAMS.rangeWidthBars);
-    const rangeHigh = Math.max(...recentH4.map(c => c.high));
-    const rangeLow = Math.min(...recentH4.map(c => c.low));
+    const rangeOffset = 2;
+    const rangeEnd = Math.max(0, this.h4Bars.length - rangeOffset);
+    const rangeStart = Math.max(0, rangeEnd - LOCKED_PARAMS.rangeWidthBars);
+    let rangeHigh = -Infinity, rangeLow = Infinity;
+    for (let j = rangeStart; j < rangeEnd; j++) {
+      rangeHigh = Math.max(rangeHigh, this.h4Bars[j].high);
+      rangeLow = Math.min(rangeLow, this.h4Bars[j].low);
+    }
 
-    const atrSlice = h4Atrs.slice(-LOCKED_PARAMS.rangeWidthBars - 2, -2);
-    const validAtrs = atrSlice.filter(v => !isNaN(v));
-    const avgAtrH4 = validAtrs.length > 0 ? validAtrs.reduce((a, b) => a + b, 0) / validAtrs.length : 0;
+    const atrLookback = Math.min(50, this.h4Bars.length);
+    const atrStart = Math.max(0, this.h4Bars.length - atrLookback);
+    let avgAtrH4 = 0;
+    let atrCount = 0;
+    for (let j = atrStart; j < this.h4Bars.length; j++) {
+      if (!isNaN(h4Atrs[j])) { avgAtrH4 += h4Atrs[j]; atrCount++; }
+    }
+    avgAtrH4 = atrCount > 0 ? avgAtrH4 / atrCount : 0;
 
     const currentAtrH4 = h4Atrs[lastH4Idx] || 0;
     const currentBBWidth = h4BBWidths[lastH4Idx] || 0;
     const price = this.currentPrice || this.h1Bars[this.h1Bars.length - 1]?.close || 0;
+
+    const rangeWidth = rangeHigh - rangeLow;
+    const breakoutDistance = price > rangeHigh
+      ? price - rangeHigh
+      : price < rangeLow
+        ? rangeLow - price
+        : 0;
+    const breakoutATRs = avgAtrH4 > 0 ? breakoutDistance / avgAtrH4 : 0;
+
+    if (breakoutATRs >= 1.0 && rangeWidth > 0) {
+      const direction = price > rangeHigh ? "above" : "below";
+      if (this.regime !== "trend") {
+        this.log("regime", `Regime changed: ${this.regime} → trend (BREAKOUT OVERRIDE: price=${price.toFixed(2)} is ${breakoutATRs.toFixed(1)} ATRs ${direction} range ${rangeLow.toFixed(2)}-${rangeHigh.toFixed(2)})`);
+        this.regime = "trend";
+      }
+      return;
+    }
 
     const enrichedRow = {
       timestamp: new Date().toISOString(),
@@ -656,7 +683,7 @@ export class LiveTrader extends EventEmitter {
     );
 
     if (newRegime !== this.regime) {
-      this.log("regime", `Regime changed: ${this.regime} → ${newRegime} (price=${price.toFixed(2)}, range=${rangeLow.toFixed(2)}-${rangeHigh.toFixed(2)})`);
+      this.log("regime", `Regime changed: ${this.regime} → ${newRegime} (price=${price.toFixed(2)}, range=${rangeLow.toFixed(2)}-${rangeHigh.toFixed(2)}, atrH4=${currentAtrH4.toFixed(2)}, avgAtr=${avgAtrH4.toFixed(2)}, bbw=${currentBBWidth.toFixed(4)})`);
       this.regime = newRegime;
     }
   }
@@ -897,12 +924,17 @@ export class LiveTrader extends EventEmitter {
   }
 
   private generateSignal(): TradeSignal | null {
-    if (this.h1Bars.length < 3 || this.h4Bars.length < LOCKED_PARAMS.rangeWidthBars) return null;
+    if (this.h1Bars.length < 3 || this.h4Bars.length < LOCKED_PARAMS.rangeWidthBars + 4) return null;
 
     const price = this.currentPrice;
-    const recentH4 = this.h4Bars.slice(-LOCKED_PARAMS.rangeWidthBars);
-    const rangeHigh = Math.max(...recentH4.map(c => c.high));
-    const rangeLow = Math.min(...recentH4.map(c => c.low));
+    const rangeOffset = 2;
+    const rangeEnd = Math.max(0, this.h4Bars.length - rangeOffset);
+    const rangeStart = Math.max(0, rangeEnd - LOCKED_PARAMS.rangeWidthBars);
+    let rangeHigh = -Infinity, rangeLow = Infinity;
+    for (let j = rangeStart; j < rangeEnd; j++) {
+      rangeHigh = Math.max(rangeHigh, this.h4Bars[j].high);
+      rangeLow = Math.min(rangeLow, this.h4Bars[j].low);
+    }
 
     const h1Atrs = calcATR(this.h1Bars, LOCKED_PARAMS.atrPeriod);
     const currentATR = h1Atrs[h1Atrs.length - 1] || 0;
@@ -977,12 +1009,50 @@ export class LiveTrader extends EventEmitter {
         this.log("warning", `No signal: ATR too extreme (${(currentAtrH4 / avgTrH4).toFixed(1)}x avg, limit ${maxTrendATRRatio}x)`);
         return null;
       }
-      if (prevBar && prevBar.close < rangeHigh && lastBar.close > rangeHigh) {
-        side = "buy";
-        this.log("signal", `TREND BUY: Breakout above range high (${rangeHigh.toFixed(2)})`);
-      } else if (prevBar && prevBar.close > rangeLow && lastBar.close < rangeLow) {
-        side = "sell";
-        this.log("signal", `TREND SELL: Breakdown below range low (${rangeLow.toFixed(2)})`);
+
+      const priceAboveRange = price > rangeHigh;
+      const priceBelowRange = price < rangeLow;
+      const rangeWidth = rangeHigh - rangeLow;
+      const strongBreakout = rangeWidth > 0 && (
+        (priceAboveRange && (price - rangeHigh) > rangeWidth * 0.1) ||
+        (priceBelowRange && (rangeLow - price) > rangeWidth * 0.1)
+      );
+
+      const dailyBars = getCachedData()?.daily || [];
+      const lastDaily = dailyBars.length > 0 ? dailyBars[dailyBars.length - 1] : null;
+      const emaPeriod = 50;
+      let emaDaily = 0;
+      if (dailyBars.length >= emaPeriod) {
+        const closes = dailyBars.map((b: any) => Number(b.close));
+        const k = 2 / (emaPeriod + 1);
+        let ema = closes[0];
+        for (let i = 1; i < closes.length; i++) {
+          ema = closes[i] * k + ema * (1 - k);
+        }
+        emaDaily = ema;
+      }
+      const dailyClose = lastDaily ? Number(lastDaily.close) : price;
+      const bullishBias = emaDaily > 0 ? dailyClose > emaDaily : true;
+      const bearishBias = emaDaily > 0 ? dailyClose < emaDaily : true;
+
+      if (priceAboveRange && (bullishBias || strongBreakout)) {
+        const accepted = lastBar.low >= rangeHigh - LOCKED_PARAMS.retestBuffer;
+        if (accepted) {
+          side = "buy";
+          const reason = strongBreakout && !bullishBias ? "momentum" : "breakout_acceptance";
+          this.log("signal", `TREND BUY (${reason}): Price above range high (${rangeHigh.toFixed(2)}), price=${price.toFixed(2)}`);
+        } else {
+          this.log("info", `Trend buy candidate blocked: bar low ${lastBar.low.toFixed(2)} dipped below retest zone (${(rangeHigh - LOCKED_PARAMS.retestBuffer).toFixed(2)})`);
+        }
+      } else if (priceBelowRange && (bearishBias || strongBreakout)) {
+        const accepted = lastBar.high <= rangeLow + LOCKED_PARAMS.retestBuffer;
+        if (accepted) {
+          side = "sell";
+          const reason = strongBreakout && !bearishBias ? "momentum" : "breakout_acceptance";
+          this.log("signal", `TREND SELL (${reason}): Price below range low (${rangeLow.toFixed(2)}), price=${price.toFixed(2)}`);
+        } else {
+          this.log("info", `Trend sell candidate blocked: bar high ${lastBar.high.toFixed(2)} reached above retest zone (${(rangeLow + LOCKED_PARAMS.retestBuffer).toFixed(2)})`);
+        }
       }
     }
 
