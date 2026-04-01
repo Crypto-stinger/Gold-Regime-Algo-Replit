@@ -674,7 +674,14 @@ export async function getMarketSnapshot(): Promise<string> {
       const mid = (rangeHigh + rangeLow) / 2;
       parts.push(`Midpoint: ${mid.toFixed(2)}`);
 
-      const price = latestH1.close;
+      const price = livePrice?.price ?? latestH1.close;
+      if (price > rangeHigh) {
+        parts.push(`⚠️ LIVE PRICE ($${price.toFixed(2)}) HAS BROKEN ABOVE the H4 range high ($${rangeHigh.toFixed(2)}) by $${(price - rangeHigh).toFixed(2)} — this is a BREAKOUT. Do NOT report old resistance as current resistance. Actual resistance is ABOVE current price.`);
+        rangeHigh = price;
+      } else if (price < rangeLow) {
+        parts.push(`⚠️ LIVE PRICE ($${price.toFixed(2)}) HAS BROKEN BELOW the H4 range low ($${rangeLow.toFixed(2)}) by $${(rangeLow - price).toFixed(2)} — this is a BREAKDOWN. Do NOT report old support as current support. Actual support is BELOW current price.`);
+        rangeLow = price;
+      }
       const pctFromHigh = ((rangeHigh - price) / (rangeHigh - rangeLow)) * 100;
       const pctFromLow = ((price - rangeLow) / (rangeHigh - rangeLow)) * 100;
       parts.push(`Price position: ${pctFromLow.toFixed(0)}% from low, ${pctFromHigh.toFixed(0)}% from high`);

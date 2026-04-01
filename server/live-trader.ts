@@ -2,7 +2,7 @@ import { EventEmitter } from "events";
 import { CTraderAPI, ProtoOATrendbarPeriod, type SpotPrice, type TradeSignal, type Position } from "./ctrader-api";
 import { calcATR, calcEMA, calcBBWidth, classifyRegime, type EnrichedCandle } from "./regime-engine";
 import type { Candle, RegimeState } from "../shared/schema";
-import { getCachedData } from "./data-fetcher";
+import { getCachedData, appendLiveH1Bar, updateLiveH1Tip, updateLiveH4Tip, appendLiveH4Bar } from "./data-fetcher";
 import { getLockedParams, getDefaultLockedParams } from "./locked-params";
 import { inSession as sharedInSession } from "./filters";
 import { storage } from "./storage";
@@ -482,6 +482,8 @@ export class LiveTrader extends EventEmitter {
       if (this.priceHistory.length > LiveTrader.MAX_PRICE_HISTORY) {
         this.priceHistory.shift();
       }
+      updateLiveH1Tip(this.currentPrice);
+      updateLiveH4Tip(this.currentPrice);
     }
     this.emit("priceUpdate", this.currentPrice);
   }
@@ -581,6 +583,7 @@ export class LiveTrader extends EventEmitter {
         };
         this.h1Bars.push(newBar);
         if (this.h1Bars.length > 500) this.h1Bars = this.h1Bars.slice(-300);
+        appendLiveH1Bar(newBar);
 
         this.h1BarOpen = this.currentPrice;
         this.h1BarHigh = this.currentPrice;
@@ -601,7 +604,12 @@ export class LiveTrader extends EventEmitter {
     try {
       const cached = getCachedData();
       if (cached) {
-        if (cached.h4 && cached.h4.length > 0) this.h4Bars = cached.h4;
+        if (cached.h4 && cached.h4.length > 0) {
+          this.h4Bars = cached.h4;
+          if (this.currentPrice > 0) {
+            updateLiveH4Tip(this.currentPrice);
+          }
+        }
         if (cached.daily && cached.daily.length > 0) this.dailyBars = cached.daily;
         this.log("info", `Refreshed H4: ${this.h4Bars.length}, Daily: ${this.dailyBars.length} bars from cache`);
       }

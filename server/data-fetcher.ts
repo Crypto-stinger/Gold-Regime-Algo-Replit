@@ -471,6 +471,42 @@ export function getCachedData() {
   };
 }
 
+export function appendLiveH1Bar(bar: Candle) {
+  if (cachedH1.length > 0) {
+    const lastTs = new Date(cachedH1[cachedH1.length - 1].timestamp).getTime();
+    const newTs = new Date(bar.timestamp).getTime();
+    if (newTs <= lastTs) return;
+  }
+  cachedH1.push(bar);
+  if (cachedH1.length > 1000) cachedH1.splice(0, cachedH1.length - 500);
+}
+
+export function updateLiveH1Tip(price: number) {
+  if (cachedH1.length === 0 || price <= 0) return;
+  const tip = cachedH1[cachedH1.length - 1];
+  tip.close = price;
+  tip.high = Math.max(tip.high, price);
+  tip.low = Math.min(tip.low, price);
+}
+
+export function updateLiveH4Tip(price: number) {
+  if (cachedH4.length === 0 || price <= 0) return;
+  const tip = cachedH4[cachedH4.length - 1];
+  tip.close = price;
+  tip.high = Math.max(tip.high, price);
+  tip.low = Math.min(tip.low, price);
+}
+
+export function appendLiveH4Bar(bar: Candle) {
+  if (cachedH4.length > 0) {
+    const lastTs = new Date(cachedH4[cachedH4.length - 1].timestamp).getTime();
+    const newTs = new Date(bar.timestamp).getTime();
+    if (newTs <= lastTs) return;
+  }
+  cachedH4.push(bar);
+  if (cachedH4.length > 500) cachedH4.splice(0, cachedH4.length - 300);
+}
+
 let ensureDataPromise: Promise<void> | null = null;
 
 export async function ensureDataReady(): Promise<{ loaded: boolean; refreshed: boolean; errors: string[] }> {
