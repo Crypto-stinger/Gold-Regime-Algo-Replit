@@ -237,6 +237,42 @@ export function calcADX(candles: Candle[], period = 14) {
   return { plusDI, minusDI, adx };
 }
 
+export function calcOBV(candles: Candle[]): number[] {
+  const obv: number[] = new Array(candles.length).fill(0);
+  if (candles.length === 0) return obv;
+  obv[0] = candles[0].volume ?? 0;
+  for (let i = 1; i < candles.length; i++) {
+    const vol = candles[i].volume ?? 0;
+    if (candles[i].close > candles[i - 1].close) {
+      obv[i] = obv[i - 1] + vol;
+    } else if (candles[i].close < candles[i - 1].close) {
+      obv[i] = obv[i - 1] - vol;
+    } else {
+      obv[i] = obv[i - 1];
+    }
+  }
+  return obv;
+}
+
+export function calcVWAP(candles: Candle[]): number[] {
+  const vwap: number[] = new Array(candles.length).fill(NaN);
+  let cumVol = 0;
+  let cumTPVol = 0;
+  for (let i = 0; i < candles.length; i++) {
+    const tp = (candles[i].high + candles[i].low + candles[i].close) / 3;
+    const vol = candles[i].volume ?? 0;
+    cumVol += vol;
+    cumTPVol += tp * vol;
+    vwap[i] = cumVol > 0 ? cumTPVol / cumVol : tp;
+  }
+  return vwap;
+}
+
+export function calcVolumeSMA(candles: Candle[], period: number): number[] {
+  const vols = candles.map(c => c.volume ?? 0);
+  return calcSMA(vols, period);
+}
+
 export function classifyRegime(
   row: EnrichedCandle,
   avgAtrH4: number,

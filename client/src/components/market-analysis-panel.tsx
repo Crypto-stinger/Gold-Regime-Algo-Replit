@@ -6,7 +6,7 @@ import {
   TrendingUp, TrendingDown, Shield, AlertTriangle, Globe, Newspaper,
   Bot, User, ChevronRight, X, Loader2, Target, Clock, Zap, Eye,
   ArrowUpRight, ArrowDownRight, Minus, Play, ImageIcon, TriangleAlert,
-  Activity, BarChart3,
+  Activity, BarChart3, Volume2,
 } from "lucide-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
@@ -142,6 +142,16 @@ export function MarketAnalysisPanel({ onClose }: { onClose: () => void }) {
       dmi: { adx: number | null; plusDI: number | null; minusDI: number | null; trendStrength: string; bullish: boolean };
       atr: number | null;
       rsi: number | null;
+      volume: {
+        current: number;
+        sma20: number | null;
+        ratio: number | null;
+        status: string;
+        obv: number;
+        obvTrend: string;
+        vwap: number | null;
+        priceAboveVWAP: boolean;
+      } | null;
     } | null;
   }>({
     queryKey: ["/api/technical-indicators"],
@@ -345,7 +355,7 @@ export function MarketAnalysisPanel({ onClose }: { onClose: () => void }) {
                     </CardTitle>
                   </CardHeader>
                   <CardContent>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                       <div className="space-y-2" data-testid="indicator-sma">
                         <div className="flex items-center gap-2 mb-1">
                           <BarChart3 className="w-3.5 h-3.5 text-blue-500" />
@@ -459,6 +469,59 @@ export function MarketAnalysisPanel({ onClose }: { onClose: () => void }) {
                             </Badge>
                           </div>
                         </div>
+                      </div>
+
+                      <div className="space-y-2" data-testid="indicator-volume">
+                        <div className="flex items-center gap-2 mb-1">
+                          <Volume2 className="w-3.5 h-3.5 text-cyan-500" />
+                          <span className="text-xs font-semibold text-muted-foreground">VOLUME</span>
+                        </div>
+                        {techIndicators.indicators.volume ? (
+                          <div className="space-y-1.5 text-xs">
+                            <div className="flex justify-between items-center">
+                              <span>Current</span>
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-mono">{techIndicators.indicators.volume.current.toLocaleString()}</span>
+                                <Badge variant="outline" className={`text-[10px] ${
+                                  techIndicators.indicators.volume.status === 'High' ? "text-emerald-600 border-emerald-500/30" :
+                                  techIndicators.indicators.volume.status === 'Above Avg' ? "text-blue-500 border-blue-500/30" :
+                                  techIndicators.indicators.volume.status === 'Low' ? "text-red-500 border-red-500/30" :
+                                  "border-muted-foreground/30"
+                                }`}>
+                                  {techIndicators.indicators.volume.status}
+                                </Badge>
+                              </div>
+                            </div>
+                            {techIndicators.indicators.volume.sma20 !== null && (
+                              <div className="flex justify-between">
+                                <span>SMA(20)</span>
+                                <span className="font-mono">{techIndicators.indicators.volume.sma20.toLocaleString()}</span>
+                              </div>
+                            )}
+                            <div className="flex justify-between items-center">
+                              <span>OBV</span>
+                              <div className="flex items-center gap-1.5">
+                                <span className={`font-mono text-[10px] ${techIndicators.indicators.volume.obvTrend === 'Rising' ? "text-emerald-600" : techIndicators.indicators.volume.obvTrend === 'Falling' ? "text-red-500" : ""}`}>
+                                  {techIndicators.indicators.volume.obvTrend === 'Rising' ? '▲' : techIndicators.indicators.volume.obvTrend === 'Falling' ? '▼' : '—'}
+                                </span>
+                                <span className="font-mono text-[10px]">{techIndicators.indicators.volume.obvTrend}</span>
+                              </div>
+                            </div>
+                            {techIndicators.indicators.volume.vwap !== null && (
+                              <div className="flex justify-between items-center pt-1 border-t border-dashed">
+                                <span>VWAP</span>
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-mono">${techIndicators.indicators.volume.vwap.toFixed(2)}</span>
+                                  <span className={techIndicators.indicators.volume.priceAboveVWAP ? "text-emerald-500" : "text-red-500"}>
+                                    {techIndicators.indicators.volume.priceAboveVWAP ? "▲" : "▼"}
+                                  </span>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="text-[10px] text-muted-foreground italic">Volume data not yet available. Will populate on next data refresh.</p>
+                        )}
                       </div>
                     </div>
 

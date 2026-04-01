@@ -6,7 +6,7 @@ import type { AsianMarketSnapshot, EconomicEvent } from "./data-fetcher";
 import { runBacktest } from "./backtest";
 import { getCachedData, getDataFreshness, fetchLivePrice, ensureDataReady } from "./data-fetcher";
 import { storage, type JournalEntry } from "./storage";
-import { calcATR, calcBBWidth, calcEMA, calcSMA, calcMACD, calcADX } from "./regime-engine";
+import { calcATR, calcBBWidth, calcEMA, calcSMA, calcMACD, calcADX, calcOBV, calcVWAP, calcVolumeSMA } from "./regime-engine";
 import crypto from "crypto";
 
 const openai = replit_openai;
@@ -697,6 +697,30 @@ export async function getMarketSnapshot(): Promise<string> {
   if (!isNaN(lastMinusDI)) parts.push(`-DI: ${lastMinusDI.toFixed(1)}`);
   if (!isNaN(lastPlusDI) && !isNaN(lastMinusDI)) {
     parts.push(`Direction: ${lastPlusDI > lastMinusDI ? 'BULLISH (+DI > -DI)' : 'BEARISH (-DI > +DI)'}`);
+  }
+
+  const hasVolume = h1.some(c => (c.volume ?? 0) > 0);
+  if (hasVolume) {
+    const lastVol = h1[h1.length - 1].volume ?? 0;
+    const volSma20 = calcVolumeSMA(h1, 20);
+    const lastVolSma = volSma20[volSma20.length - 1];
+    const obv = calcOBV(h1);
+    const lastOBV = obv[obv.length - 1];
+    const prevOBV = obv.length > 1 ? obv[obv.length - 2] : lastOBV;
+    const vwap = calcVWAP(h1.slice(-50));
+    const lastVWAP = vwap[vwap.length - 1];
+
+    parts.push(`\n=== VOLUME ANALYSIS (H1) ===`);
+    parts.push(`Current volume: ${lastVol.toLocaleString()}`);
+    if (!isNaN(lastVolSma)) {
+      const volRatio = lastVol / lastVolSma;
+      parts.push(`Volume SMA(20): ${lastVolSma.toLocaleString()} | Ratio: ${volRatio.toFixed(2)}x`);
+      parts.push(`Volume status: ${volRatio > 1.5 ? 'HIGH VOLUME (confirmation)' : volRatio > 1.0 ? 'ABOVE AVERAGE' : volRatio > 0.5 ? 'BELOW AVERAGE' : 'LOW VOLUME (caution)'}`);
+    }
+    parts.push(`OBV: ${lastOBV.toLocaleString()} — ${lastOBV > prevOBV ? 'RISING (accumulation)' : lastOBV < prevOBV ? 'FALLING (distribution)' : 'FLAT'}`);
+    if (!isNaN(lastVWAP)) {
+      parts.push(`VWAP (50-bar): $${lastVWAP.toFixed(2)} — price ${price > lastVWAP ? 'ABOVE (bullish)' : 'BELOW (bearish)'}`);
+    }
   }
 
   if (h4.length > 0) {

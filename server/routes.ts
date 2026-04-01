@@ -839,7 +839,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   app.get("/api/technical-indicators", async (req, res) => {
     try {
-      const { calcSMA, calcMACD, calcADX, calcATR, calcRSI } = await import("./regime-engine");
+      const { calcSMA, calcMACD, calcADX, calcATR, calcRSI, calcOBV, calcVWAP, calcVolumeSMA } = await import("./regime-engine");
       const { getCachedData, fetchLivePrice } = await import("./data-fetcher");
       const cached = getCachedData();
       const h1 = cached.h1;
@@ -900,6 +900,30 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           },
           atr: isNaN(atr) ? null : Number(atr.toFixed(2)),
           rsi: isNaN(rsi) ? null : Number(rsi.toFixed(1)),
+          volume: (() => {
+            const hasVol = h1.some((c: any) => (c.volume ?? 0) > 0);
+            if (!hasVol) return null;
+            const lastVol = h1[h1.length - 1].volume ?? 0;
+            const volSmaArr = calcVolumeSMA(h1, 20);
+            const volSma20 = volSmaArr[volSmaArr.length - 1];
+            const obv = calcOBV(h1);
+            const lastOBV = obv[obv.length - 1];
+            const prevOBV = obv.length > 1 ? obv[obv.length - 2] : lastOBV;
+            const vwapArr = calcVWAP(h1.slice(-50));
+            const vwapVal = vwapArr[vwapArr.length - 1];
+            return {
+              current: Math.round(lastVol),
+              sma20: !isNaN(volSma20) ? Math.round(volSma20) : null,
+              ratio: !isNaN(volSma20) && volSma20 > 0 ? Number((lastVol / volSma20).toFixed(2)) : null,
+              status: !isNaN(volSma20) && volSma20 > 0
+                ? (lastVol / volSma20 > 1.5 ? 'High' : lastVol / volSma20 > 1.0 ? 'Above Avg' : lastVol / volSma20 > 0.5 ? 'Below Avg' : 'Low')
+                : 'N/A',
+              obv: Math.round(lastOBV),
+              obvTrend: lastOBV > prevOBV ? 'Rising' : lastOBV < prevOBV ? 'Falling' : 'Flat',
+              vwap: !isNaN(vwapVal) ? Number(vwapVal.toFixed(2)) : null,
+              priceAboveVWAP: !isNaN(vwapVal) && currentPrice > vwapVal,
+            };
+          })(),
         },
       });
     } catch (err: any) {

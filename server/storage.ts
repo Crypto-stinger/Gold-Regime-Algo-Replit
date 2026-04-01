@@ -84,8 +84,15 @@ const priceTableReady = (async () => {
       high NUMERIC NOT NULL,
       low NUMERIC NOT NULL,
       close NUMERIC NOT NULL,
+      volume NUMERIC DEFAULT 0,
       UNIQUE (timeframe, timestamp)
     )
+  `);
+  await pool.query(`
+    DO $$ BEGIN
+      ALTER TABLE price_data ADD COLUMN IF NOT EXISTS volume NUMERIC DEFAULT 0;
+    EXCEPTION WHEN duplicate_column THEN NULL;
+    END $$;
   `);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS saved_strategies (
@@ -235,16 +242,16 @@ export class DatabaseStorage implements IStorage {
       const values: any[] = [];
       const placeholders: string[] = [];
       batch.forEach((c, idx) => {
-        const offset = idx * 6;
+        const offset = idx * 7;
         placeholders.push(
-          `($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5}, $${offset + 6})`
+          `($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5}, $${offset + 6}, $${offset + 7})`
         );
-        values.push(timeframe, c.timestamp, c.open, c.high, c.low, c.close);
+        values.push(timeframe, c.timestamp, c.open, c.high, c.low, c.close, c.volume ?? 0);
       });
       const result = await pool.query(
-        `INSERT INTO price_data (timeframe, timestamp, open, high, low, close)
+        `INSERT INTO price_data (timeframe, timestamp, open, high, low, close, volume)
          VALUES ${placeholders.join(", ")}
-         ON CONFLICT (timeframe, timestamp) DO NOTHING`,
+         ON CONFLICT (timeframe, timestamp) DO UPDATE SET volume = EXCLUDED.volume WHERE price_data.volume = 0 AND EXCLUDED.volume > 0`,
         values
       );
       inserted += result.rowCount ?? 0;
@@ -255,7 +262,7 @@ export class DatabaseStorage implements IStorage {
   async getCandles(timeframe: string): Promise<Candle[]> {
     await priceTableReady;
     const { rows } = await pool.query(
-      `SELECT timestamp, open, high, low, close FROM price_data
+      `SELECT timestamp, open, high, low, close, COALESCE(volume, 0) AS volume FROM price_data
        WHERE timeframe = $1 ORDER BY timestamp ASC`,
       [timeframe]
     );
@@ -265,6 +272,7 @@ export class DatabaseStorage implements IStorage {
       high: Number(r.high),
       low: Number(r.low),
       close: Number(r.close),
+      volume: Number(r.volume) || 0,
     }));
   }
 

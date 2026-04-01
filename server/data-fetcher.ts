@@ -46,6 +46,7 @@ function parseTwelveDataCandles(data: any): Candle[] {
       high: parseFloat(v.high),
       low: parseFloat(v.low),
       close: parseFloat(v.close),
+      volume: v.volume ? parseFloat(v.volume) : 0,
     }))
     .filter((c: Candle) => !isNaN(c.open) && !isNaN(c.high) && !isNaN(c.low) && !isNaN(c.close))
     .reverse();
