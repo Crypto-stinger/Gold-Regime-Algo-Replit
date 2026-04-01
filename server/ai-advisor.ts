@@ -291,6 +291,8 @@ const BACKTEST_TOOL_DEFINITION = {
         spreadPoints: { type: "number", description: "Bid/Ask spread in price points for XAUUSD (0-5, default 0.30). Set this to match your broker's typical spread for realistic results." },
         slippagePoints: { type: "number", description: "Execution slippage in price points (0-5, default 0.10)" },
         commissionPerLot: { type: "number", description: "Per-lot commission in dollars (0-50, default 0)" },
+        startDate: { type: "string", description: "Start date for backtest in YYYY-MM-DD format (e.g., '2026-01-01'). If omitted, uses all available data." },
+        endDate: { type: "string", description: "End date for backtest in YYYY-MM-DD format (e.g., '2026-03-31'). If omitted, uses latest available data." },
       },
       required: [],
     },

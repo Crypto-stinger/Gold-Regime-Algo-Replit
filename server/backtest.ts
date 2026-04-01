@@ -775,9 +775,17 @@ export function runBacktest(
     }))
     .sort((a, b) => a.day - b.day);
 
+  const effectiveConfig = { ...config };
+  if (!effectiveConfig.startDate && data.length > startIdx) {
+    effectiveConfig.startDate = data[startIdx].timestamp.substring(0, 10);
+  }
+  if (!effectiveConfig.endDate && data.length > 0) {
+    effectiveConfig.endDate = data[data.length - 1].timestamp.substring(0, 10);
+  }
+
   return {
     id: randomUUID(),
-    config,
+    config: effectiveConfig,
     trades,
     stats,
     equityCurve,
