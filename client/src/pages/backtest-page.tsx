@@ -144,8 +144,8 @@ export default function BacktestPage() {
       maxTradesPerDay: 8,
       newsBeforeMin: 30,
       newsAfterMin: 30,
-      startDate: undefined,
-      endDate: undefined,
+      startDate: localStorage.getItem("backtestStartDate") || undefined,
+      endDate: localStorage.getItem("backtestEndDate") || undefined,
       gapFilterEnabled: true,
       gapThresholdAtr: 0.5,
       gapCooldownBars: 2,
@@ -204,8 +204,9 @@ export default function BacktestPage() {
         const suggested = JSON.parse(stored);
         const currentValues = form.getValues();
         const merged = { ...currentValues };
+        const skipKeys = new Set(["startDate", "endDate"]);
         for (const [key, value] of Object.entries(suggested)) {
-          if (key in merged && value !== undefined && value !== null) {
+          if (key in merged && value !== undefined && value !== null && !skipKeys.has(key)) {
             (merged as any)[key] = value;
           }
         }
@@ -355,6 +356,10 @@ export default function BacktestPage() {
       toast({ title: "Missing data", description: "Upload H1, H4, and Daily CSV files", variant: "destructive" });
       return;
     }
+    if (config.startDate) localStorage.setItem("backtestStartDate", config.startDate);
+    else localStorage.removeItem("backtestStartDate");
+    if (config.endDate) localStorage.setItem("backtestEndDate", config.endDate);
+    else localStorage.removeItem("backtestEndDate");
     backtestMutation.mutate(config);
   };
 
@@ -1661,7 +1666,8 @@ export default function BacktestPage() {
                           const best = displayIterations.reduce((a, b) =>
                             a.stats.returnDDRatio > b.stats.returnDDRatio ? a : b
                           );
-                          form.reset(best.config);
+                          const { startDate, endDate, ...bestParams } = best.config as any;
+                          form.reset({ ...form.getValues(), ...bestParams });
                           toast({ title: "Best config applied", description: `Iteration #${best.iteration} — ${best.stats.returnPct}% return, ${best.stats.maxDrawdownPct}% DD` });
                         }}
                         data-testid="button-apply-best-config"
