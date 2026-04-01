@@ -395,7 +395,8 @@ export default function AdvisorPage() {
   });
 
   const handleImplementConfig = (params: Record<string, any>) => {
-    localStorage.setItem("advisorSuggestedConfig", JSON.stringify(params));
+    const { startDate, endDate, ...safeParams } = params;
+    localStorage.setItem("advisorSuggestedConfig", JSON.stringify(safeParams));
     navigate("/backtest");
     toast({ title: "Settings applied", description: "Backtest form has been pre-filled with the AI's suggested settings." });
   };

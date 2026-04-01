@@ -563,7 +563,8 @@ export default function DashboardPage() {
   });
 
   const handleImplement = (config: Record<string, any>) => {
-    localStorage.setItem("advisorSuggestedConfig", JSON.stringify(config));
+    const { startDate, endDate, ...params } = config;
+    localStorage.setItem("advisorSuggestedConfig", JSON.stringify(params));
     navigate("/backtest");
     toast({ title: "Strategy loaded", description: "Backtest form has been pre-filled with this strategy's parameters. Run a backtest to verify." });
   };
