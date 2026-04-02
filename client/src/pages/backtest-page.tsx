@@ -204,7 +204,8 @@ export default function BacktestPage() {
         const suggested = JSON.parse(stored);
         const currentValues = form.getValues();
         const merged = { ...currentValues };
-        const skipKeys = new Set(["startDate", "endDate"]);
+        const hasDates = suggested.startDate && suggested.endDate;
+        const skipKeys = hasDates ? new Set<string>() : new Set(["startDate", "endDate"]);
         for (const [key, value] of Object.entries(suggested)) {
           if (key in merged && value !== undefined && value !== null && !skipKeys.has(key)) {
             (merged as any)[key] = value;

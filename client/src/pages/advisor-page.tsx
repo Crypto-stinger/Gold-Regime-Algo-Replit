@@ -13,7 +13,7 @@ import {
   MessageSquare, Send, Loader2, RefreshCw, ChevronRight,
   Database, Download, CheckCircle2, XCircle, Trash2, User,
   Play, ArrowRight, Bookmark, ChevronDown, ChevronUp, X,
-  Trophy, Crown, Medal, Zap, Shield, Copy,
+  Trophy, Crown, Medal, Zap, Shield, Copy, CalendarDays,
 } from "lucide-react";
 import type { BacktestResult, SavedStrategy } from "@shared/schema";
 
@@ -394,11 +394,15 @@ export default function AdvisorPage() {
     },
   });
 
-  const handleImplementConfig = (params: Record<string, any>) => {
-    const { startDate, endDate, ...safeParams } = params;
-    localStorage.setItem("advisorSuggestedConfig", JSON.stringify(safeParams));
+  const handleImplementConfig = (params: Record<string, any>, preserveDates = false) => {
+    if (preserveDates && params.startDate && params.endDate) {
+      localStorage.setItem("advisorSuggestedConfig", JSON.stringify(params));
+    } else {
+      const { startDate, endDate, ...safeParams } = params;
+      localStorage.setItem("advisorSuggestedConfig", JSON.stringify(safeParams));
+    }
     navigate("/backtest");
-    toast({ title: "Settings applied", description: "Backtest form has been pre-filled with the AI's suggested settings." });
+    toast({ title: "Settings applied", description: preserveDates ? "Backtest form pre-filled with original settings and date range." : "Backtest form has been pre-filled with the AI's suggested settings." });
   };
 
   const handleAnalyze = () => {
@@ -547,6 +551,18 @@ export default function AdvisorPage() {
                                 <ArrowRight className="w-3 h-3 mr-1" />
                                 Implement
                               </Button>
+                              {strat.config.startDate && strat.config.endDate && (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  className="h-7 text-xs px-2"
+                                  onClick={() => handleImplementConfig(strat.config as any, true)}
+                                  data-testid={`button-implement-with-dates-${strat.id}`}
+                                  title={`Use original dates: ${strat.config.startDate} → ${strat.config.endDate}`}
+                                >
+                                  <CalendarDays className="w-3 h-3" />
+                                </Button>
+                              )}
                               <Button
                                 size="sm"
                                 variant="outline"

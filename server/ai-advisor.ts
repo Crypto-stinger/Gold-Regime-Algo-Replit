@@ -1291,15 +1291,23 @@ export async function getChatResponse(
   const actions: Array<{ type: string; params: Record<string, any>; result: string }> = [];
   let finalReply = "";
 
+  const isAutonomousOptimization = /keep going|don'?t stop|find.*(perfect|best|optimal)|optimize|auto.?tune|iterate|without.*(input|me|further)|on your own|autonomous/i.test(message);
+  const MIN_AUTONOMOUS_RUNS = isAutonomousOptimization ? 5 : 1;
+  let backtestRunCount = 0;
+
   for (let iteration = 0; iteration < MAX_TOOL_ITERATIONS + 1; iteration++) {
     onProgress?.({ type: "thinking", message: iteration === 0 ? "Thinking..." : `Analyzing results (step ${iteration + 1})...` });
+
+    const forceStop = iteration >= MAX_TOOL_ITERATIONS;
+    const forceContinue = isAutonomousOptimization && backtestRunCount < MIN_AUTONOMOUS_RUNS && !forceStop;
+
     const response = await callOpenAIWithRetry({
       model: AI_MODEL,
       messages,
       temperature: 0.15,
       max_tokens: 4096,
       tools: [BACKTEST_TOOL_DEFINITION, SAVE_STRATEGY_TOOL_DEFINITION, LIST_STRATEGIES_TOOL_DEFINITION, GET_MARKET_SNAPSHOT_TOOL_DEFINITION, PROPOSE_LOCKED_PARAMS_TOOL_DEFINITION, APPLY_LOCKED_PARAMS_TOOL_DEFINITION],
-      tool_choice: iteration >= MAX_TOOL_ITERATIONS ? "none" : "auto",
+      tool_choice: forceStop ? "none" : (forceContinue ? { type: "function", function: { name: "run_backtest" } } : "auto"),
     });
 
     const choice = response.choices[0];
@@ -1317,8 +1325,10 @@ export async function getChatResponse(
 
         if (toolCall.function.name === "run_backtest") {
           console.log(`[AI Chat] Running backtest iteration ${iteration + 1} with params:`, JSON.stringify(params));
-          onProgress?.({ type: "tool_call", message: `Running backtest ${actions.filter(a => a.type === "run_backtest").length + 1}...` });
+          onProgress?.({ type: "tool_call", message: `Running backtest ${backtestRunCount + 1}${isAutonomousOptimization ? ` of ${MIN_AUTONOMOUS_RUNS}+` : ''}...` });
           const toolResult = await executeBacktest(params);
+
+          if (toolResult.success) backtestRunCount++;
 
           const resultText = toolResult.success
             ? toolResult.result!
@@ -1530,6 +1540,16 @@ export async function getChatResponse(
           }
         }
       }
+      continue;
+    }
+
+    if (isAutonomousOptimization && backtestRunCount < MIN_AUTONOMOUS_RUNS && iteration < MAX_TOOL_ITERATIONS - 1) {
+      messages.push(choice.message);
+      messages.push({
+        role: "user",
+        content: `You've only run ${backtestRunCount} backtest(s) so far. The user asked you to keep iterating autonomously. Continue experimenting — change 1-2 parameters based on your analysis of the previous results and run another backtest. Don't stop until you've tried at least ${MIN_AUTONOMOUS_RUNS} variations. Keep going.`,
+      });
+      onProgress?.({ type: "thinking", message: `Continuing optimization (${backtestRunCount}/${MIN_AUTONOMOUS_RUNS} runs)...` });
       continue;
     }
 

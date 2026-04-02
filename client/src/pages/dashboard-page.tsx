@@ -8,7 +8,7 @@ import {
   Area, AreaChart, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend, BarChart, Bar,
 } from "recharts";
-import { TrendingUp, TrendingDown, Target, Activity, BarChart3, FlaskConical, ArrowRight, Trophy, Ban, Globe, Search, Trash2, Clock, Eye, Circle, Wifi, WifiOff, RefreshCw, ChevronDown, Newspaper, ExternalLink, Play, Save, Rocket, Zap } from "lucide-react";
+import { TrendingUp, TrendingDown, Target, Activity, BarChart3, FlaskConical, ArrowRight, Trophy, Ban, Globe, Search, Trash2, Clock, Eye, Circle, Wifi, WifiOff, RefreshCw, ChevronDown, Newspaper, ExternalLink, Play, Save, Rocket, Zap, CalendarDays } from "lucide-react";
 import { useState, useEffect, useMemo } from "react";
 import { ExportMenu } from "@/components/export-menu";
 import { MarketAnalysisPanel } from "@/components/market-analysis-panel";
@@ -562,11 +562,15 @@ export default function DashboardPage() {
     },
   });
 
-  const handleImplement = (config: Record<string, any>) => {
-    const { startDate, endDate, ...params } = config;
-    localStorage.setItem("advisorSuggestedConfig", JSON.stringify(params));
+  const handleImplement = (config: Record<string, any>, preserveDates = false) => {
+    if (preserveDates && config.startDate && config.endDate) {
+      localStorage.setItem("advisorSuggestedConfig", JSON.stringify(config));
+    } else {
+      const { startDate, endDate, ...params } = config;
+      localStorage.setItem("advisorSuggestedConfig", JSON.stringify(params));
+    }
     navigate("/backtest");
-    toast({ title: "Strategy loaded", description: "Backtest form has been pre-filled with this strategy's parameters. Run a backtest to verify." });
+    toast({ title: "Strategy loaded", description: preserveDates ? "Pre-filled with original settings and date range." : "Backtest form has been pre-filled with this strategy's parameters. Run a backtest to verify." });
   };
 
   const { data: asianMarkets } = useQuery<AsianMarketSnapshot[]>({
@@ -1013,6 +1017,21 @@ export default function DashboardPage() {
                                 >
                                   <Rocket className="w-3.5 h-3.5" />
                                 </Button>
+                                {bt.config.startDate && bt.config.endDate && (
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-6 w-6 p-0 text-muted-foreground hover:text-amber-500"
+                                    title={`Implement with original dates: ${bt.config.startDate} → ${bt.config.endDate}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleImplement(bt.config as any, true);
+                                    }}
+                                    data-testid={`button-implement-dates-${bt.id.slice(0, 8)}`}
+                                  >
+                                    <CalendarDays className="w-3.5 h-3.5" />
+                                  </Button>
+                                )}
                                 <Button
                                   variant="ghost"
                                   size="sm"
