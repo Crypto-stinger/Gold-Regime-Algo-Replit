@@ -413,13 +413,6 @@ export class LiveTrader extends EventEmitter {
       await this.loadHistoricalData();
       this.log("info", `Loaded ${this.h1Bars.length} H1, ${this.h4Bars.length} H4, ${this.dailyBars.length} Daily bars`);
 
-      if (this.api.symbolId) {
-        await this.api.subscribeSpots(this.api.symbolId);
-        this.log("info", this.api.spotsSubscribed ? "Spot subscription active" : "Subscribed to XAUUSD spot prices");
-        await this.api.subscribeTrendbars(this.api.symbolId, ProtoOATrendbarPeriod.H1);
-        this.log("info", "Trendbar subscription active");
-      }
-
       this.api.on("spot", (spot: SpotPrice) => this.onSpot(spot));
       this.api.on("execution", (event: any) => this.onExecution(event));
       this.api.on("trendbar", (event: any) => this.onTrendbar(event));
@@ -428,6 +421,18 @@ export class LiveTrader extends EventEmitter {
         this.log("info", "cTrader reconnected — price feed and positions restored");
         this.refreshHigherTimeframes();
       });
+
+      if (this.api.symbolId) {
+        await this.api.subscribeSpots(this.api.symbolId);
+        this.log("info", this.api.spotsSubscribed ? "Spot subscription active" : "Subscribed to XAUUSD spot prices");
+        await this.api.subscribeTrendbars(this.api.symbolId, ProtoOATrendbarPeriod.H1);
+        this.log("info", "Trendbar subscription active");
+      }
+
+      if (this.currentPrice === 0 && this.api.currentSpot) {
+        this.onSpot(this.api.currentSpot);
+        this.log("info", `Seeded price from last cached spot: $${this.currentPrice.toFixed(2)}`);
+      }
 
       await this.api.reconcilePositions();
       this.log("info", `Reconciled ${this.api.currentPositions.length} open positions`);

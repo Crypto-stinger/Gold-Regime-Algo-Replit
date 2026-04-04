@@ -158,6 +158,18 @@ app.get("/healthz", (_req, res) => {
             log(`Auto-connect failed: ${err.message}`, "startup");
           }
           startGoldviewfxScheduler();
+
+          const DATA_REFRESH_INTERVAL = 60 * 60 * 1000;
+          setInterval(async () => {
+            try {
+              const refreshed = await autoRefreshIfStale();
+              if (refreshed) {
+                log("Periodic data refresh complete — candle data updated", "auto-refresh");
+              }
+            } catch (err: any) {
+              log(`Periodic data refresh failed: ${err.message}`, "auto-refresh");
+            }
+          }, DATA_REFRESH_INTERVAL);
         });
 
       if (process.env.NODE_ENV === "production") {
