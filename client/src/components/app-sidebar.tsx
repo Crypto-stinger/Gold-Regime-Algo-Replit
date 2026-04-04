@@ -11,7 +11,9 @@ import {
   SidebarMenuItem,
   SidebarFooter,
 } from "@/components/ui/sidebar";
-import { BarChart3, FlaskConical, List, BookOpen, TrendingUp, Brain, Radio, ExternalLink, Eye, DatabaseBackup, Settings, ScrollText } from "lucide-react";
+import { BarChart3, FlaskConical, List, BookOpen, TrendingUp, Brain, Radio, ExternalLink, Eye, DatabaseBackup, Settings, ScrollText, LogOut } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 
 const navItems = [
   { title: "Dashboard", url: "/", icon: BarChart3 },
@@ -28,6 +30,7 @@ const navItems = [
 
 export function AppSidebar() {
   const [location] = useLocation();
+  const { user } = useAuth();
 
   return (
     <Sidebar>
@@ -89,6 +92,27 @@ export function AppSidebar() {
             <div>ATR period = 14</div>
           </div>
         </div>
+        {user && (
+          <div className="flex items-center gap-2 pt-2 border-t border-border/50">
+            <Avatar className="w-7 h-7">
+              <AvatarImage src={user.profileImageUrl || undefined} />
+              <AvatarFallback className="text-[10px] bg-primary/20 text-primary">
+                {(user.firstName?.[0] || user.email?.[0] || "U").toUpperCase()}
+              </AvatarFallback>
+            </Avatar>
+            <div className="flex-1 min-w-0">
+              <div className="text-xs font-medium truncate">{user.firstName || user.email || "User"}</div>
+            </div>
+            <a
+              href="/api/logout"
+              className="p-1.5 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
+              data-testid="button-logout"
+              title="Sign out"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </a>
+          </div>
+        )}
       </SidebarFooter>
     </Sidebar>
   );

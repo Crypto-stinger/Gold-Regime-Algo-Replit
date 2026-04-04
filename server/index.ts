@@ -6,6 +6,8 @@ import https from "https";
 import { loadCachedDataFromDB, autoRefreshIfStale } from "./data-fetcher";
 import { autoConnectAndTrade } from "./routes";
 import { startGoldviewfxScheduler } from "./goldviewfx-fetcher";
+import { setupAuth, registerAuthRoutes, isAuthenticated } from "./replit_integrations/auth";
+import { startWatchdog } from "./system-watchdog";
 
 const app = express();
 const httpServer = createServer(app);
@@ -77,6 +79,17 @@ app.get("/healthz", (_req, res) => {
 });
 
 (async () => {
+  await setupAuth(app);
+  registerAuthRoutes(app);
+
+  const authExemptPaths = ["/api/login", "/api/logout", "/api/callback", "/api/auth/user", "/healthz"];
+  app.use((req, res, next) => {
+    if (!req.path.startsWith("/api") || authExemptPaths.includes(req.path)) {
+      return next();
+    }
+    return isAuthenticated(req, res, next);
+  });
+
   await registerRoutes(httpServer, app);
 
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
@@ -158,6 +171,7 @@ app.get("/healthz", (_req, res) => {
             log(`Auto-connect failed: ${err.message}`, "startup");
           }
           startGoldviewfxScheduler();
+          startWatchdog();
 
           const DATA_REFRESH_INTERVAL = 60 * 60 * 1000;
           setInterval(async () => {

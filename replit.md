@@ -47,6 +47,14 @@ The application employs a decoupled frontend-backend architecture.
 -   **OpenAI API**: Used by the AI Advisor for natural language processing, strategy analysis, and tool-calling (specifically `gpt-4o`).
 -   **cTrader Open API**: For cloud live trading, utilizing WebSocket communication with a binary Protobuf protocol.
 
+## Authentication
+-   **Replit Auth**: OpenID Connect authentication via Replit. All `/api/*` endpoints (except `/api/login`, `/api/logout`, `/api/callback`, `/api/auth/user`) require authentication. Unauthenticated requests return 401. Frontend shows a login page when not authenticated, with sidebar user info and logout button when logged in.
+-   **Auth Files**: `server/replit_integrations/auth/` (replitAuth.ts, storage.ts, routes.ts), `shared/models/auth.ts` (users/sessions tables), `client/src/hooks/use-auth.ts`, `client/src/pages/auth-page.tsx`.
+-   **DB Tables**: `users` (id, email, first_name, last_name, profile_image_url) and `sessions` (sid, sess, expire) — mandatory for auth, do not drop.
+
+## System Health Watchdog
+-   **`server/system-watchdog.ts`**: Runs every 2 minutes, checking: cTrader connection, live trader state/price, market data freshness, memory usage, uptime. Auto-fixes: reconnects cTrader if disconnected (up to 5 attempts), seeds price from cached spot if stuck at $0, triggers data refresh if stale >48h. Status available at `/api/system/health`.
+
 ## Critical Implementation Notes
 -   **cTrader Market Orders**: Market orders MUST use `relativeStopLoss` and `relativeTakeProfit` (in pips, field 9 and 10 of ProtoOANewOrderReq) — absolute `stopLoss`/`takeProfit` fields are only valid for LIMIT/STOP/STOP_LIMIT orders. For XAUUSD (pipPosition=2), distance in pips = |price_diff| × 100.
 -   **Protobuf Fallback Decoder**: cTrader uses deprecated proto "group" wire type (4) in some messages. A manual byte-level partial decoder extracts errorCode and description when the standard protobuf decode fails.

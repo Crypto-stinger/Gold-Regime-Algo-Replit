@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export * from "./models/auth";
+
 export type RegimeState = "range" | "trend" | "no_trade";
 
 export type StrategyMode = "regime" | "rsi_bot";

@@ -42,7 +42,7 @@ waitForPort = 5000
 defaultBucketID = "replit-objstore-0ee432ca-1b87-499c-bd45-caf6b4efee19"
 
 [agent]
-integrations = ["javascript_openai_ai_integrations:2.0.0"]
+integrations = ["javascript_openai_ai_integrations:2.0.0", "javascript_log_in_with_replit:2.0.0"]
 
 [userenv]
 

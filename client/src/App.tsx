@@ -5,6 +5,8 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
+import { useAuth } from "@/hooks/use-auth";
+import { Loader2 } from "lucide-react";
 import DashboardPage from "@/pages/dashboard-page";
 import BacktestPage from "@/pages/backtest-page";
 import TradesPage from "@/pages/trades-page";
@@ -15,6 +17,7 @@ import StrategyMindPage from "@/pages/strategy-mind-page";
 import AdminSyncPage from "@/pages/admin-sync-page";
 import SettingsPage from "@/pages/settings-page";
 import LogsPage from "@/pages/logs-page";
+import AuthPage from "@/pages/auth-page";
 import NotFound from "@/pages/not-found";
 
 function Router() {
@@ -58,11 +61,29 @@ function AppLayout() {
   );
 }
 
+function AuthGate() {
+  const { user, isLoading } = useAuth();
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <Loader2 className="w-8 h-8 animate-spin text-amber-500" />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthPage />;
+  }
+
+  return <AppLayout />;
+}
+
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <AppLayout />
+        <AuthGate />
         <Toaster />
       </TooltipProvider>
     </QueryClientProvider>

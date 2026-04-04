@@ -14,6 +14,7 @@ import { compileCTraderBot, isCompilerAvailable } from "./ctrader-compiler";
 import { CTraderAPI, type CTraderConfig } from "./ctrader-api";
 import { LiveTrader } from "./live-trader";
 import { getLockedParams, updateLockedParams, invalidateLockedParamsCache } from "./locked-params";
+import { getWatchdogStatus } from "./system-watchdog";
 
 let activeCTraderAPI: CTraderAPI | null = null;
 let activeLiveTrader: LiveTrader | null = null;
@@ -110,6 +111,11 @@ function setupLiveTraderReconnect(api: CTraderAPI, trader: LiveTrader) {
 }
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
+
+  // ─── System Watchdog ─────────────────────────────────────────────
+  app.get("/api/system/health", async (req, res) => {
+    res.json(getWatchdogStatus());
+  });
 
   // ─── Market Data Endpoints ────────────────────────────────────────
   app.get("/api/market/status", async (req, res) => {
