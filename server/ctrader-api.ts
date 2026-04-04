@@ -304,10 +304,15 @@ function buildProtoRoot(): protobuf.Root {
     .add(new protobuf.Field("volume", 6, "int64"))
     .add(new protobuf.Field("limitPrice", 7, "double"))
     .add(new protobuf.Field("stopPrice", 8, "double"))
+    .add(new protobuf.Field("relativeStopLoss", 9, "int64"))
+    .add(new protobuf.Field("relativeTakeProfit", 10, "int64"))
     .add(new protobuf.Field("stopLoss", 12, "double"))
     .add(new protobuf.Field("takeProfit", 13, "double"))
+    .add(new protobuf.Field("trailingStopLoss", 14, "bool"))
     .add(new protobuf.Field("label", 17, "string"))
     .add(new protobuf.Field("comment", 26, "string"))
+    .add(new protobuf.Field("guaranteedStopLoss", 31, "bool"))
+    .add(new protobuf.Field("stopTriggerMethod", 32, "int32"))
   );
 
   root.add(new protobuf.Type("ProtoOAClosePositionReq")
@@ -354,8 +359,10 @@ function buildProtoRoot(): protobuf.Root {
   root.add(new protobuf.Type("ProtoOAOrderErrorEvent")
     .add(new protobuf.Field("payloadType", 1, "uint32"))
     .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
+    .add(new protobuf.Field("orderType", 3, "int32"))
+    .add(new protobuf.Field("tradeSide", 4, "int32"))
     .add(new protobuf.Field("errorCode", 5, "string"))
-    .add(new protobuf.Field("orderId", 6, "int64"))
+    .add(new protobuf.Field("orderId", 6, "fixed64"))
     .add(new protobuf.Field("positionId", 7, "int64"))
     .add(new protobuf.Field("description", 8, "string"))
   );
@@ -467,15 +474,59 @@ export class CTraderAPI extends EventEmitter {
         if (msgName) {
           try {
             const InnerType = this.root.lookupType(msgName);
-            const rawDecoded = InnerType.decode(protoMsg.payload);
+            const reader = protobuf.Reader.create(protoMsg.payload);
+            const rawDecoded = InnerType.decode(reader, protoMsg.payload.length);
             decoded = InnerType.toObject(rawDecoded, {
               longs: Number,
               enums: Number,
               defaults: true,
             });
           } catch (decErr: any) {
-            console.error(`[cTrader] Failed to decode ${msgName}:`, decErr.message);
-            decoded = { rawPayload: true, payloadBytes: protoMsg.payload.length };
+            try {
+              const partial: any = {};
+              const buf = protoMsg.payload;
+              let pos = 0;
+              const readVarint = () => {
+                let val = 0, shift = 0;
+                while (pos < buf.length) {
+                  const b = buf[pos++];
+                  val |= (b & 0x7f) << shift;
+                  shift += 7;
+                  if (!(b & 0x80)) break;
+                }
+                return val;
+              };
+              while (pos < buf.length) {
+                const tag = readVarint();
+                const fieldNum = tag >>> 3;
+                const wireType = tag & 0x7;
+                if (wireType === 0) {
+                  partial[`field_${fieldNum}`] = readVarint();
+                } else if (wireType === 1) {
+                  pos += 8;
+                } else if (wireType === 2) {
+                  const len = readVarint();
+                  const strBytes = buf.slice(pos, pos + len);
+                  try {
+                    partial[`field_${fieldNum}`] = strBytes.toString("utf8");
+                  } catch { /* skip non-utf8 */ }
+                  pos += len;
+                } else if (wireType === 3 || wireType === 4) {
+                  continue;
+                } else if (wireType === 5) {
+                  pos += 4;
+                } else {
+                  break;
+                }
+              }
+              const errorCode = partial.field_5 || partial.field_3;
+              const description = partial.field_8 || partial.field_7 || partial.field_6;
+              decoded = { ...partial, errorCode, description };
+              console.warn(`[cTrader] Partial decode of ${msgName}: errorCode=${errorCode}, description=${description}`);
+            } catch {
+              console.error(`[cTrader] Failed to decode ${msgName}:`, decErr.message);
+              decoded = { rawPayload: true, payloadBytes: protoMsg.payload.length, error: decErr.message };
+            }
           }
         }
       }
@@ -974,10 +1025,20 @@ export class CTraderAPI extends EventEmitter {
       label: signal.label,
     };
 
-    if (signal.stopLoss > 0) fields.stopLoss = Math.round(signal.stopLoss * 100) / 100;
-    if (signal.takeProfit > 0) fields.takeProfit = Math.round(signal.takeProfit * 100) / 100;
+    const currentPrice = signal.side === "buy"
+      ? (this.lastSpot?.ask || signal.stopLoss + 100)
+      : (this.lastSpot?.bid || signal.takeProfit + 100);
 
-    console.log(`[cTrader] Placing ${signal.side} order: vol=${signal.volume} SL=${signal.stopLoss} TP=${signal.takeProfit}`);
+    if (signal.stopLoss > 0) {
+      const slDistancePips = Math.abs(currentPrice - signal.stopLoss) * 100;
+      fields.relativeStopLoss = Math.round(slDistancePips);
+    }
+    if (signal.takeProfit > 0) {
+      const tpDistancePips = Math.abs(signal.takeProfit - currentPrice) * 100;
+      fields.relativeTakeProfit = Math.round(tpDistancePips);
+    }
+
+    console.log(`[cTrader] Placing ${signal.side} order: vol=${signal.volume} SL=${signal.stopLoss} (rel=${fields.relativeStopLoss}pips) TP=${signal.takeProfit} (rel=${fields.relativeTakeProfit}pips) price=${currentPrice}`);
 
     return new Promise((resolve, reject) => {
       let settled = false;

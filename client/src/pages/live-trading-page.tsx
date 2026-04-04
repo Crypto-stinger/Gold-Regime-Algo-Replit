@@ -12,7 +12,7 @@ import {
   AlertTriangle, CheckCircle, Loader2, ArrowUpDown, Shield,
   Activity, DollarSign, BarChart3, Clock, Zap, Target,
   ChevronDown, ChevronUp, Eye, EyeOff, Calendar,
-  CircleDot, Radio, Gauge
+  CircleDot, Radio, Gauge, FlaskConical
 } from "lucide-react";
 
 interface TradeLog {
@@ -274,6 +274,27 @@ export default function LiveTradingPage() {
     },
   });
 
+  const [testTradeResult, setTestTradeResult] = useState<{ success: boolean; logs: string[] } | null>(null);
+
+  const testTradeMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/live-trading/test-trade");
+      return res.json();
+    },
+    onSuccess: (data) => {
+      setTestTradeResult(data);
+      queryClient.invalidateQueries({ queryKey: ["/api/live-trading/status"] });
+      toast({
+        title: data.success ? "Test trade pipeline verified" : "Test trade failed",
+        description: data.logs?.[data.logs.length - 1] || "Check logs for details",
+        variant: data.success ? "default" : "destructive",
+      });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Test trade failed", description: err.message, variant: "destructive" });
+    },
+  });
+
   const isConnected = status?.connected || false;
   const isRunning = status?.trader?.running || false;
 
@@ -469,7 +490,35 @@ export default function LiveTradingPage() {
               disabled={disconnectMutation.isPending} className="lt-btn-outline">
               <WifiOff className="w-4 h-4 mr-2" /> Disconnect
             </Button>
+            {isRunning && (
+              <Button
+                data-testid="button-test-trade"
+                variant="outline"
+                onClick={() => testTradeMutation.mutate()}
+                disabled={testTradeMutation.isPending}
+                className="lt-btn-outline border-amber-500/50 hover:border-amber-500 text-amber-400 hover:text-amber-300"
+              >
+                {testTradeMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <FlaskConical className="w-4 h-4 mr-2" />}
+                Test Trade
+              </Button>
+            )}
           </div>
+
+          {testTradeResult && (
+            <div className={`rounded-lg border p-3 text-xs font-mono space-y-1 ${testTradeResult.success ? 'border-green-500/30 bg-green-500/5' : 'border-red-500/30 bg-red-500/5'}`}>
+              <div className="flex items-center justify-between mb-2">
+                <span className={`font-bold ${testTradeResult.success ? 'text-green-400' : 'text-red-400'}`}>
+                  {testTradeResult.success ? '✓ Pipeline Verified' : '✗ Pipeline Failed'}
+                </span>
+                <Button variant="ghost" size="sm" className="h-5 text-[10px] px-1.5" onClick={() => setTestTradeResult(null)}>
+                  Dismiss
+                </Button>
+              </div>
+              {testTradeResult.logs.map((log, i) => (
+                <div key={i} className="text-muted-foreground">{log}</div>
+              ))}
+            </div>
+          )}
 
           <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
             <div className="lt-card col-span-2 flex items-center gap-5 transition-all duration-500" data-testid="card-regime"

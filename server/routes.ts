@@ -1996,6 +1996,18 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  app.post("/api/live-trading/test-trade", async (req, res) => {
+    try {
+      if (!activeLiveTrader || !activeLiveTrader.isRunning) {
+        return res.status(400).json({ error: "Live trader not running. Connect and start trading first." });
+      }
+      const result = await activeLiveTrader.testTrade();
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   app.get("/api/live-trading/logs", async (req, res) => {
     try {
       if (!activeLiveTrader) {

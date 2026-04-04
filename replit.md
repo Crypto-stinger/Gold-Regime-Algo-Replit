@@ -46,3 +46,8 @@ The application employs a decoupled frontend-backend architecture.
 -   **PostgreSQL**: Primary database for all persistent data (market data, backtest results, strategies, locked parameters, analyst ideas).
 -   **OpenAI API**: Used by the AI Advisor for natural language processing, strategy analysis, and tool-calling (specifically `gpt-4o`).
 -   **cTrader Open API**: For cloud live trading, utilizing WebSocket communication with a binary Protobuf protocol.
+
+## Critical Implementation Notes
+-   **cTrader Market Orders**: Market orders MUST use `relativeStopLoss` and `relativeTakeProfit` (in pips, field 9 and 10 of ProtoOANewOrderReq) — absolute `stopLoss`/`takeProfit` fields are only valid for LIMIT/STOP/STOP_LIMIT orders. For XAUUSD (pipPosition=2), distance in pips = |price_diff| × 100.
+-   **Protobuf Fallback Decoder**: cTrader uses deprecated proto "group" wire type (4) in some messages. A manual byte-level partial decoder extracts errorCode and description when the standard protobuf decode fails.
+-   **Test Trade Pipeline**: `testTrade()` in live-trader.ts sends a minimum-volume BUY order bypassing all filters. "Market closed" rejection on weekends is treated as pipeline success. Auto-closes if accidentally filled.
