@@ -6,6 +6,7 @@ import { getCachedData, appendLiveH1Bar, updateLiveH1Tip, updateLiveH4Tip, appen
 import { getLockedParams, getDefaultLockedParams } from "./locked-params";
 import { inSession as sharedInSession } from "./filters";
 import { storage } from "./storage";
+import { reportError } from "./system-watchdog";
 
 let LOCKED_PARAMS = getDefaultLockedParams();
 
@@ -1187,6 +1188,7 @@ export class LiveTrader extends EventEmitter {
         this.tradesToday++;
       } else {
         this.log("warning", `Order sent but no open position found after reconcile — order may have been rejected`);
+        reportError("live-trader", "Order sent but no position confirmed — possible silent rejection");
       }
 
       const balance = this.accountBalance + this.totalPnl;
@@ -1194,6 +1196,7 @@ export class LiveTrader extends EventEmitter {
 
     } catch (err: any) {
       this.log("error", `Order failed: ${err.message}`);
+      reportError("live-trader", `Order execution failed: ${err.message}`);
     }
   }
 }

@@ -1,6 +1,7 @@
 import WebSocket from "ws";
 import { EventEmitter } from "events";
 import protobuf from "protobufjs";
+import { reportError } from "./system-watchdog";
 
 const DEMO_HOST = "demo.ctraderapi.com";
 const LIVE_HOST = "live.ctraderapi.com";
@@ -666,6 +667,7 @@ export class CTraderAPI extends EventEmitter {
 
       this.ws.on("error", (err) => {
         console.error("[cTrader] WebSocket error:", err.message);
+        reportError("ctrader", `WebSocket error: ${err.message}`);
         this.emit("error", err);
         if (!this.connected) {
           clearTimeout(connectTimeout);
@@ -782,12 +784,14 @@ export class CTraderAPI extends EventEmitter {
 
       case ProtoOAPayloadType.ORDER_ERROR_EVENT:
         console.error("[cTrader] Order error:", payload?.errorCode, payload?.description);
+        reportError("ctrader", `Order error: ${payload?.errorCode} ${payload?.description || ""}`);
         this.emit("orderError", payload);
         break;
 
       case ProtoOAPayloadType.OA_ERROR_RES:
       case ProtoOAPayloadType.ERROR_RES:
         console.error("[cTrader] Error:", payload?.errorCode, payload?.description);
+        reportError("ctrader", `API error: ${payload?.errorCode} ${payload?.description || ""}`);
         this.emit("apiError", payload);
         break;
 

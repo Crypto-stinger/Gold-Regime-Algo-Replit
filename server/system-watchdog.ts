@@ -1,5 +1,5 @@
 import { getActiveCTraderAPI, getActiveLiveTrader, autoConnectAndTrade } from "./routes";
-import { autoRefreshIfStale, getCachedData } from "./data-fetcher";
+import { autoRefreshIfStale, getCachedData, getDataFreshness } from "./data-fetcher";
 
 interface HealthCheck {
   name: string;
@@ -8,33 +8,77 @@ interface HealthCheck {
   lastChecked: Date;
 }
 
+interface SystemEvent {
+  timestamp: Date;
+  source: string;
+  severity: "info" | "warn" | "error";
+  message: string;
+  autoFixed?: boolean;
+}
+
 interface WatchdogState {
   running: boolean;
   lastCycle: Date | null;
   checks: HealthCheck[];
+  events: SystemEvent[];
   fixes: { timestamp: Date; action: string; result: string }[];
   reconnectAttempts: number;
+  dataRefreshAttempts: number;
 }
 
 const state: WatchdogState = {
   running: false,
   lastCycle: null,
   checks: [],
+  events: [],
   fixes: [],
   reconnectAttempts: 0,
+  dataRefreshAttempts: 0,
 };
 
-const MAX_FIXES_LOG = 50;
+const MAX_EVENTS = 100;
+const MAX_FIXES = 50;
 const MAX_RECONNECT_ATTEMPTS = 5;
+const MAX_DATA_REFRESH_ATTEMPTS = 3;
 const WATCHDOG_INTERVAL = 2 * 60 * 1000;
 
 let watchdogTimer: NodeJS.Timeout | null = null;
+let pendingErrors: SystemEvent[] = [];
+
+export function reportError(source: string, message: string) {
+  const event: SystemEvent = {
+    timestamp: new Date(),
+    source,
+    severity: "error",
+    message,
+  };
+  pendingErrors.push(event);
+  addEvent(event);
+  console.error(`[Watchdog] Error reported by ${source}: ${message}`);
+}
+
+export function reportWarning(source: string, message: string) {
+  const event: SystemEvent = {
+    timestamp: new Date(),
+    source,
+    severity: "warn",
+    message,
+  };
+  addEvent(event);
+}
+
+function addEvent(event: SystemEvent) {
+  state.events.push(event);
+  if (state.events.length > MAX_EVENTS) {
+    state.events = state.events.slice(-MAX_EVENTS);
+  }
+}
 
 function logFix(action: string, result: string) {
-  console.log(`[Watchdog] ${action}: ${result}`);
+  console.log(`[Watchdog] FIX ${action}: ${result}`);
   state.fixes.push({ timestamp: new Date(), action, result });
-  if (state.fixes.length > MAX_FIXES_LOG) {
-    state.fixes = state.fixes.slice(-MAX_FIXES_LOG);
+  if (state.fixes.length > MAX_FIXES) {
+    state.fixes = state.fixes.slice(-MAX_FIXES);
   }
 }
 
@@ -75,18 +119,32 @@ async function checkDataFreshness(): Promise<HealthCheck> {
     return { name: "Market Data", status: "error", message: "No H1 candle data loaded", lastChecked: new Date() };
   }
 
-  const lastH1 = data.h1[data.h1.length - 1];
-  const ageMinutes = (Date.now() - lastH1.timestamp) / 60000;
+  const freshness = getDataFreshness();
 
-  if (ageMinutes > 48 * 60) {
-    return { name: "Market Data", status: "error", message: `H1 data ${Math.round(ageMinutes / 60)}h stale`, lastChecked: new Date() };
+  const recentDataErrors = state.events.filter(
+    e => e.source === "data-fetch" && e.severity === "error" &&
+    (Date.now() - e.timestamp.getTime()) < 30 * 60 * 1000
+  );
+
+  if (freshness.isStale) {
+    const extra = recentDataErrors.length > 0 ? ` + ${recentDataErrors.length} fetch error(s)` : "";
+    return { name: "Market Data", status: "error", message: `H1 data ${freshness.ageMinutes}min stale${extra}`, lastChecked: new Date() };
   }
 
-  if (ageMinutes > 24 * 60) {
-    return { name: "Market Data", status: "warn", message: `H1 data ${Math.round(ageMinutes / 60)}h old`, lastChecked: new Date() };
+  if (recentDataErrors.length > 0) {
+    return {
+      name: "Market Data",
+      status: "warn",
+      message: `${data.h1.length} H1 bars, ${Math.round(freshness.ageMinutes / 60)}h old — ${recentDataErrors.length} fetch error(s)`,
+      lastChecked: new Date(),
+    };
   }
 
-  return { name: "Market Data", status: "ok", message: `${data.h1.length} H1 bars, ${Math.round(ageMinutes / 60)}h old`, lastChecked: new Date() };
+  if (freshness.ageMinutes > 24 * 60) {
+    return { name: "Market Data", status: "warn", message: `H1 data ${Math.round(freshness.ageMinutes / 60)}h old`, lastChecked: new Date() };
+  }
+
+  return { name: "Market Data", status: "ok", message: `${data.h1.length} H1 bars, ${Math.round(freshness.ageMinutes / 60)}h old`, lastChecked: new Date() };
 }
 
 async function checkMemoryUsage(): Promise<HealthCheck> {
@@ -97,22 +155,24 @@ async function checkMemoryUsage(): Promise<HealthCheck> {
   if (rssMB > 900) {
     return { name: "Memory", status: "error", message: `RSS ${rssMB}MB — near limit`, lastChecked: new Date() };
   }
-
   if (rssMB > 600) {
     return { name: "Memory", status: "warn", message: `RSS ${rssMB}MB, heap ${heapMB}MB`, lastChecked: new Date() };
   }
-
   return { name: "Memory", status: "ok", message: `RSS ${rssMB}MB, heap ${heapMB}MB`, lastChecked: new Date() };
 }
 
-async function checkUptime(): Promise<HealthCheck> {
-  const uptimeHours = process.uptime() / 3600;
-  return {
-    name: "Uptime",
-    status: "ok",
-    message: `${uptimeHours.toFixed(1)}h`,
-    lastChecked: new Date(),
-  };
+async function checkRecentErrors(): Promise<HealthCheck> {
+  const recentErrors = state.events.filter(
+    e => e.severity === "error" && (Date.now() - e.timestamp.getTime()) < 10 * 60 * 1000
+  );
+
+  if (recentErrors.length >= 5) {
+    return { name: "Error Rate", status: "error", message: `${recentErrors.length} errors in last 10min`, lastChecked: new Date() };
+  }
+  if (recentErrors.length > 0) {
+    return { name: "Error Rate", status: "warn", message: `${recentErrors.length} error(s) in last 10min: ${recentErrors[recentErrors.length - 1].source}`, lastChecked: new Date() };
+  }
+  return { name: "Error Rate", status: "ok", message: "No recent errors", lastChecked: new Date() };
 }
 
 async function autoFix() {
@@ -160,20 +220,31 @@ async function autoFix() {
     }
   }
 
-  const data = getCachedData();
-  if (data && data.h1.length > 0) {
-    const lastH1 = data.h1[data.h1.length - 1];
-    const ageHours = (Date.now() - lastH1.timestamp) / 3600000;
-    if (ageHours > 48) {
-      logFix("Data refresh", "Data is stale, triggering refresh");
-      try {
-        const refreshed = await autoRefreshIfStale();
-        logFix("Data refresh", refreshed ? "Refreshed successfully" : "No refresh needed");
-      } catch (err: any) {
-        logFix("Data refresh", `Failed: ${err.message}`);
+  const freshness = getDataFreshness();
+  if (freshness.isStale && state.dataRefreshAttempts < MAX_DATA_REFRESH_ATTEMPTS) {
+    state.dataRefreshAttempts++;
+    logFix("Data refresh", `Data is stale (${freshness.ageMinutes}min), attempt ${state.dataRefreshAttempts}/${MAX_DATA_REFRESH_ATTEMPTS}`);
+    try {
+      const refreshed = await autoRefreshIfStale();
+      if (refreshed) {
+        state.dataRefreshAttempts = 0;
+        logFix("Data refresh", "Refreshed successfully");
+      } else {
+        logFix("Data refresh", "autoRefreshIfStale returned false — may still be stale");
       }
+    } catch (err: any) {
+      logFix("Data refresh", `Failed: ${err.message}`);
     }
+  } else if (!freshness.isStale) {
+    state.dataRefreshAttempts = 0;
   }
+
+  const dataFetchErrors = pendingErrors.filter(e => e.source === "data-fetch");
+  if (dataFetchErrors.length > 0) {
+    logFix("Data fetch errors", `${dataFetchErrors.length} fetch error(s) detected, retrying stale timeframes on next refresh cycle`);
+  }
+
+  pendingErrors = [];
 }
 
 async function runWatchdogCycle() {
@@ -183,15 +254,20 @@ async function runWatchdogCycle() {
       checkLiveTrader(),
       checkDataFreshness(),
       checkMemoryUsage(),
-      checkUptime(),
+      checkRecentErrors(),
     ]);
 
     state.checks = checks;
     state.lastCycle = new Date();
 
+    const issues = checks.filter(c => c.status === "error" || c.status === "warn");
     const errors = checks.filter(c => c.status === "error");
-    if (errors.length > 0) {
-      console.log(`[Watchdog] ${errors.length} issue(s) detected: ${errors.map(e => `${e.name}: ${e.message}`).join(", ")}`);
+
+    if (issues.length > 0) {
+      console.log(`[Watchdog] ${issues.length} issue(s): ${issues.map(e => `[${e.status.toUpperCase()}] ${e.name}: ${e.message}`).join(" | ")}`);
+    }
+
+    if (errors.length > 0 || pendingErrors.length > 0) {
       await autoFix();
     }
   } catch (err: any) {
@@ -203,7 +279,7 @@ export function startWatchdog() {
   if (state.running) return;
   state.running = true;
 
-  runWatchdogCycle();
+  setTimeout(() => runWatchdogCycle(), 10_000);
 
   watchdogTimer = setInterval(runWatchdogCycle, WATCHDOG_INTERVAL);
   console.log(`[Watchdog] Started — checking system health every ${WATCHDOG_INTERVAL / 1000}s`);
@@ -223,7 +299,9 @@ export function getWatchdogStatus() {
     running: state.running,
     lastCycle: state.lastCycle,
     checks: state.checks,
-    recentFixes: state.fixes.slice(-10),
+    recentEvents: state.events.slice(-20),
+    recentFixes: state.fixes.slice(-15),
     reconnectAttempts: state.reconnectAttempts,
+    dataRefreshAttempts: state.dataRefreshAttempts,
   };
 }

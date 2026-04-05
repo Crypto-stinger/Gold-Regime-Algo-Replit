@@ -182,6 +182,7 @@ export default function LiveTradingPage() {
   const { toast } = useToast();
   const logsEndRef = useRef<HTMLDivElement>(null);
   const [showParams, setShowParams] = useState(false);
+  const [showHealth, setShowHealth] = useState(false);
   const [credentials, setCredentials] = useState({
     clientId: "",
     clientSecret: "",
@@ -213,6 +214,19 @@ export default function LiveTradingPage() {
     queryKey: ["/api/live-trading/status"],
     refetchInterval: 5000,
     refetchIntervalInBackground: false,
+  });
+
+  const { data: healthData } = useQuery<{
+    running: boolean;
+    lastCycle: string | null;
+    checks: { name: string; status: "ok" | "warn" | "error"; message: string; lastChecked: string }[];
+    recentEvents: { timestamp: string; source: string; severity: string; message: string }[];
+    recentFixes: { timestamp: string; action: string; result: string }[];
+    reconnectAttempts: number;
+    dataRefreshAttempts: number;
+  }>({
+    queryKey: ["/api/system/health"],
+    refetchInterval: 30000,
   });
 
   const prevLogsLen = useRef(0);
@@ -734,16 +748,137 @@ export default function LiveTradingPage() {
                   </div>
                 )}
               </div>
+
+              <div className="lt-card" data-testid="card-system-health">
+                <button className="w-full flex items-center justify-between" onClick={() => setShowHealth(!showHealth)} data-testid="button-toggle-health">
+                  <div className="flex items-center gap-2">
+                    <Activity className="w-4 h-4 text-[#00e5ff]" />
+                    <span className="text-sm font-bold text-white uppercase tracking-wider">System Health</span>
+                    {healthData && (() => {
+                      const errCount = healthData.checks?.filter(c => c.status === "error").length || 0;
+                      const warnCount = healthData.checks?.filter(c => c.status === "warn").length || 0;
+                      if (errCount > 0) return <GlowDot color="#ff4466" pulse />;
+                      if (warnCount > 0) return <GlowDot color="#ffaa00" pulse />;
+                      return <GlowDot color="#00ff88" />;
+                    })()}
+                  </div>
+                  {showHealth ? <ChevronUp className="w-4 h-4 text-[#556677]" /> : <ChevronDown className="w-4 h-4 text-[#556677]" />}
+                </button>
+                {showHealth && healthData && (
+                  <div className="mt-3 pt-3 space-y-3" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+                    {healthData.checks?.map((check) => (
+                      <div key={check.name} className="flex items-start gap-2" data-testid={`health-check-${check.name.toLowerCase().replace(/\s+/g, "-")}`}>
+                        <span className="mt-0.5">
+                          {check.status === "ok" && <CheckCircle className="w-3.5 h-3.5 text-[#00ff88]" />}
+                          {check.status === "warn" && <AlertTriangle className="w-3.5 h-3.5 text-[#ffaa00]" />}
+                          {check.status === "error" && <AlertTriangle className="w-3.5 h-3.5 text-[#ff4466]" />}
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          <div className="text-xs font-mono text-[#8899aa]">{check.name}</div>
+                          <div className="text-[10px] font-mono text-[#556677] truncate">{check.message}</div>
+                        </div>
+                      </div>
+                    ))}
+
+                    {healthData.recentEvents && healthData.recentEvents.length > 0 && (
+                      <div className="mt-2 pt-2" style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
+                        <div className="text-[10px] uppercase tracking-wider text-[#556677] mb-2">Recent Events</div>
+                        <div className="space-y-1 max-h-32 overflow-y-auto">
+                          {healthData.recentEvents.slice(-5).reverse().map((ev, i) => (
+                            <div key={i} className="text-[10px] font-mono flex items-start gap-1.5">
+                              <span className={ev.severity === "error" ? "text-[#ff4466]" : ev.severity === "warn" ? "text-[#ffaa00]" : "text-[#334455]"}>
+                                {ev.severity === "error" ? "ERR" : ev.severity === "warn" ? "WRN" : "INF"}
+                              </span>
+                              <span className="text-[#556677] shrink-0">{new Date(ev.timestamp).toLocaleTimeString("en-US", { hour12: false })}</span>
+                              <span className="text-[#778899] truncate">{ev.source}: {ev.message}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {healthData.recentFixes && healthData.recentFixes.length > 0 && (
+                      <div className="mt-2 pt-2" style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
+                        <div className="text-[10px] uppercase tracking-wider text-[#556677] mb-2">Auto-Fixes</div>
+                        <div className="space-y-1 max-h-24 overflow-y-auto">
+                          {healthData.recentFixes.slice(-3).reverse().map((fix, i) => (
+                            <div key={i} className="text-[10px] font-mono flex items-start gap-1.5">
+                              <Zap className="w-2.5 h-2.5 text-[#00e5ff] mt-0.5 shrink-0" />
+                              <span className="text-[#778899] truncate">{fix.action}: {fix.result}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="text-[10px] text-[#334455] font-mono text-right">
+                      {healthData.lastCycle ? `Updated ${new Date(healthData.lastCycle).toLocaleTimeString("en-US", { hour12: false })}` : "—"}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>
 
         {!isConnected && (
-          <div className="text-center py-16">
-            <div className="w-20 h-20 rounded-2xl mx-auto mb-4 flex items-center justify-center" style={{ background: "rgba(0,229,255,0.05)", border: "1px solid rgba(0,229,255,0.1)" }}>
-              <Activity className="w-10 h-10 text-[#223344]" />
+          <div className="space-y-4">
+            <div className="text-center py-16">
+              <div className="w-20 h-20 rounded-2xl mx-auto mb-4 flex items-center justify-center" style={{ background: "rgba(0,229,255,0.05)", border: "1px solid rgba(0,229,255,0.1)" }}>
+                <Activity className="w-10 h-10 text-[#223344]" />
+              </div>
+              <p className="text-[#445566] font-mono text-sm">Connect to cTrader to begin live monitoring</p>
             </div>
-            <p className="text-[#445566] font-mono text-sm">Connect to cTrader to begin live monitoring</p>
+
+            <div className="lt-card" data-testid="card-system-health-disconnected">
+              <button className="w-full flex items-center justify-between" onClick={() => setShowHealth(!showHealth)} data-testid="button-toggle-health-disconnected">
+                <div className="flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-[#00e5ff]" />
+                  <span className="text-sm font-bold text-white uppercase tracking-wider">System Health</span>
+                  {healthData && (() => {
+                    const errCount = healthData.checks?.filter(c => c.status === "error").length || 0;
+                    const warnCount = healthData.checks?.filter(c => c.status === "warn").length || 0;
+                    if (errCount > 0) return <GlowDot color="#ff4466" pulse />;
+                    if (warnCount > 0) return <GlowDot color="#ffaa00" pulse />;
+                    return <GlowDot color="#00ff88" />;
+                  })()}
+                </div>
+                {showHealth ? <ChevronUp className="w-4 h-4 text-[#556677]" /> : <ChevronDown className="w-4 h-4 text-[#556677]" />}
+              </button>
+              {showHealth && healthData && (
+                <div className="mt-3 pt-3 space-y-3" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+                  {healthData.checks?.map((check) => (
+                    <div key={check.name} className="flex items-start gap-2">
+                      <span className="mt-0.5">
+                        {check.status === "ok" && <CheckCircle className="w-3.5 h-3.5 text-[#00ff88]" />}
+                        {check.status === "warn" && <AlertTriangle className="w-3.5 h-3.5 text-[#ffaa00]" />}
+                        {check.status === "error" && <AlertTriangle className="w-3.5 h-3.5 text-[#ff4466]" />}
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-xs font-mono text-[#8899aa]">{check.name}</div>
+                        <div className="text-[10px] font-mono text-[#556677] truncate">{check.message}</div>
+                      </div>
+                    </div>
+                  ))}
+                  {healthData.recentEvents && healthData.recentEvents.length > 0 && (
+                    <div className="mt-2 pt-2" style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
+                      <div className="text-[10px] uppercase tracking-wider text-[#556677] mb-2">Recent Events</div>
+                      <div className="space-y-1 max-h-32 overflow-y-auto">
+                        {healthData.recentEvents.slice(-5).reverse().map((ev, i) => (
+                          <div key={i} className="text-[10px] font-mono flex items-start gap-1.5">
+                            <span className={ev.severity === "error" ? "text-[#ff4466]" : ev.severity === "warn" ? "text-[#ffaa00]" : "text-[#334455]"}>
+                              {ev.severity === "error" ? "ERR" : ev.severity === "warn" ? "WRN" : "INF"}
+                            </span>
+                            <span className="text-[#556677] shrink-0">{new Date(ev.timestamp).toLocaleTimeString("en-US", { hour12: false })}</span>
+                            <span className="text-[#778899] truncate">{ev.source}: {ev.message}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>

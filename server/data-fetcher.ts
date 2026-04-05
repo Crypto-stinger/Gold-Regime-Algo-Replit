@@ -1,6 +1,26 @@
 import type { Candle } from "../shared/schema";
 import { storage } from "./storage";
 
+let _watchdog: { reportError: (s: string, m: string) => void; reportWarning: (s: string, m: string) => void } | null = null;
+
+function getWatchdog() {
+  if (!_watchdog) {
+    try {
+      const mod = require("./system-watchdog");
+      _watchdog = { reportError: mod.reportError, reportWarning: mod.reportWarning };
+    } catch { /* watchdog not yet loaded */ }
+  }
+  return _watchdog;
+}
+
+function reportError(source: string, message: string) {
+  getWatchdog()?.reportError(source, message);
+}
+
+function reportWarning(source: string, message: string) {
+  getWatchdog()?.reportWarning(source, message);
+}
+
 const TWELVE_DATA_BASE = "https://api.twelvedata.com";
 
 export type AsianMarketSnapshot = {
@@ -202,6 +222,7 @@ export async function fetchAllTimeframes(apiKey: string, forceAll = false): Prom
     } catch (err: any) {
       errors.push(`${step.interval}: ${err.message}`);
       console.error(`Failed to fetch ${step.interval}:`, err.message);
+      reportError("data-fetch", `${step.interval}: ${err.message}`);
       counts[step.countKey] = getCacheForKey(step.dbKey).length;
       needsDelay = true;
     }
@@ -628,15 +649,18 @@ export async function autoRefreshIfStale(): Promise<boolean> {
     console.log(`[auto-refresh] Fetched: M1=${result.m1}, M15=${result.m15}, H1=${result.h1}, H4=${result.h4}, Daily=${result.daily}`);
     if (result.errors.length > 0) {
       console.warn(`[auto-refresh] Partial failure (${result.errors.length} timeframe(s)):`, result.errors);
+      reportWarning("data-fetch", `Auto-refresh partial failure: ${result.errors.join("; ")}`);
     }
     const postRefresh = getDataFreshness();
     if (postRefresh.isStale) {
       console.warn(`[auto-refresh] Data still stale after refresh (${postRefresh.ageMinutes} min old). Check API key or connectivity.`);
+      reportError("data-fetch", `Data still stale after refresh (${postRefresh.ageMinutes}min). Check API key.`);
       return false;
     }
     return true;
   } catch (err: any) {
     console.error(`[auto-refresh] Failed to refresh data:`, err.message);
+    reportError("data-fetch", `Auto-refresh failed: ${err.message}`);
     return false;
   }
 }
