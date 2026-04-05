@@ -291,6 +291,8 @@ const BACKTEST_TOOL_DEFINITION = {
         spreadPoints: { type: "number", description: "Bid/Ask spread in price points for XAUUSD (0-5, default 0.30). Set this to match your broker's typical spread for realistic results." },
         slippagePoints: { type: "number", description: "Execution slippage in price points (0-5, default 0.10)" },
         commissionPerLot: { type: "number", description: "Per-lot commission in dollars (0-50, default 0)" },
+        startDate: { type: "string", description: "Backtest start date in YYYY-MM-DD format. IMPORTANT: Always set this to match what the user requested. If user says 'from Jan 2026', use '2026-01-01'. If not specified by the user, default to 6 months ago." },
+        endDate: { type: "string", description: "Backtest end date in YYYY-MM-DD format. IMPORTANT: Always set this to match what the user requested. If not specified, use today's date." },
       },
       required: [],
     },
@@ -970,10 +972,22 @@ async function executeBacktest(params: Record<string, any>): Promise<{ success: 
 
     const defaults = backtestConfigSchema.parse({});
     const config: any = { ...defaults };
+    const schemaKeys = new Set(Object.keys(backtestConfigSchema.shape));
     for (const [key, value] of Object.entries(params)) {
-      if (key in config) {
+      if (schemaKeys.has(key)) {
         config[key] = value;
       }
+    }
+
+    if (!config.endDate) {
+      config.endDate = new Date().toISOString().substring(0, 10);
+    }
+    if (!config.startDate) {
+      config.startDate = new Date(Date.now() - 180 * 86400000).toISOString().substring(0, 10);
+    }
+
+    if (config.startDate && config.endDate && config.startDate > config.endDate) {
+      return { success: false, error: `Invalid date range: startDate (${config.startDate}) is after endDate (${config.endDate})` };
     }
 
     const parsed = backtestConfigSchema.safeParse(config);
@@ -998,6 +1012,7 @@ async function executeBacktest(params: Record<string, any>): Promise<{ success: 
 
     const summary = [
       `BACKTEST RESULTS (ID: ${result.id})`,
+      `Date Range: ${result.config.startDate || 'all data'} → ${result.config.endDate || 'latest'}`,
       `Config: RR=${parsed.data.rewardRatio}, risk=${parsed.data.riskPerTradePct}%, lev=${parsed.data.leverage}x, ATR stop=${parsed.data.atrStopMultiplier}, expansion=${parsed.data.expansionThreshold}, execTF=${parsed.data.executionTimeframe ?? '1h'}, session=${parsed.data.sessionMode}${parsed.data.entryWindowBars > 0 ? `, entryWindow=${parsed.data.entryWindowBars}h` : ''}`,
       `Risk controls: maxDD=${parsed.data.maxDrawdownPct}%, dailyLoss=${parsed.data.maxDailyLossPct}%, consecLimit=${parsed.data.maxConsecutiveLosses}, cooldown=${parsed.data.postLossCooldownBars}, reduceAfterLoss=${parsed.data.reduceSizeAfterLoss}`,
       ``,
@@ -1123,6 +1138,13 @@ KEY PARAMETERS (with ranges):
 Entry/Structure: rewardRatio(1-20), atrStopMultiplier(0.5-5), compressionThreshold(0.001-0.1), expansionThreshold(1.01-3), rangeWidthBars(5-50), midpointBandPct(0.01-0.5), retestBuffer(0.5-50), wickRatio(0.3-5), executionTimeframe(1h|15min|1min — execution candle size; H4 always used for regime), sessionMode(London+NewYork|London|NewYork|Asian|Asian+London|Asian+London+NewYork|All), entryWindowBars(0-12, 0=disabled — limits entries to first N hours after session open), maxTradesPerDay(1-10)
 Risk: riskPerTradePct(0.1-10), leverage(1-200), maxDrawdownPct(5-100), maxDailyLossPct(0.5-20), maxConsecutiveLosses(1-20), postLossCooldownBars(0-20), reduceSizeAfterLoss(bool), reducedRiskPerTradePct(0.1-10), atrRiskScaleEnabled(bool), atrRiskScaleThreshold(1.01-5), atrRiskScaleFactor(0.1-1), secondTradeRiskFactor(0.1-1)
 Trading Costs (for cTrader realism): spreadPoints(0-5, default 0.30 — XAUUSD typical spread), slippagePoints(0-5, default 0.10), commissionPerLot(0-50, default 0)
+
+IMPORTANT — BACKTEST DATE RANGE:
+- ALWAYS set startDate and endDate when running backtests. Today is ${new Date().toISOString().substring(0, 10)}.
+- If the user specifies a date range (e.g., "from Jan 2026" or "last 3 months"), use EXACTLY those dates.
+- If the user does NOT specify dates, default to the last 6 months: startDate="${new Date(Date.now() - 180 * 86400000).toISOString().substring(0, 10)}", endDate="${new Date().toISOString().substring(0, 10)}".
+- NEVER run a backtest without setting startDate and endDate. Without them, the backtest uses ALL available data which may go back years and distort results.
+- When iterating/optimizing across multiple runs, keep the SAME date range for fair comparison.
 
 IMPORTANT — REALISTIC BACKTESTING:
 - ALWAYS include spreadPoints and slippagePoints in your backtests. The default spread of $0.30 and slippage of $0.10 models real cTrader execution.
