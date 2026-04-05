@@ -235,10 +235,19 @@ export class DatabaseStorage implements IStorage {
   async upsertCandles(timeframe: string, candles: Candle[]): Promise<number> {
     await priceTableReady;
     if (candles.length === 0) return 0;
+
+    const seen = new Set<string>();
+    const deduped = candles.filter(c => {
+      const key = String(c.timestamp);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+
     const batchSize = 500;
     let inserted = 0;
-    for (let i = 0; i < candles.length; i += batchSize) {
-      const batch = candles.slice(i, i + batchSize);
+    for (let i = 0; i < deduped.length; i += batchSize) {
+      const batch = deduped.slice(i, i + batchSize);
       const values: any[] = [];
       const placeholders: string[] = [];
       batch.forEach((c, idx) => {
