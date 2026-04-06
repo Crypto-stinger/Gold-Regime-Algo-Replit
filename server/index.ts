@@ -78,6 +78,7 @@ app.get("/healthz", (_req, res) => {
   res.status(200).json({ status: "ok", uptime: process.uptime() });
 });
 
+
 (async () => {
   await setupAuth(app);
   registerAuthRoutes(app);

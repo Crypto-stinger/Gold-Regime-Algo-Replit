@@ -305,15 +305,21 @@ function buildProtoRoot(): protobuf.Root {
     .add(new protobuf.Field("volume", 6, "int64"))
     .add(new protobuf.Field("limitPrice", 7, "double"))
     .add(new protobuf.Field("stopPrice", 8, "double"))
-    .add(new protobuf.Field("relativeStopLoss", 9, "int64"))
-    .add(new protobuf.Field("relativeTakeProfit", 10, "int64"))
-    .add(new protobuf.Field("stopLoss", 12, "double"))
-    .add(new protobuf.Field("takeProfit", 13, "double"))
-    .add(new protobuf.Field("trailingStopLoss", 14, "bool"))
-    .add(new protobuf.Field("label", 17, "string"))
-    .add(new protobuf.Field("comment", 26, "string"))
-    .add(new protobuf.Field("guaranteedStopLoss", 31, "bool"))
-    .add(new protobuf.Field("stopTriggerMethod", 32, "int32"))
+    .add(new protobuf.Field("timeInForce", 9, "int32"))
+    .add(new protobuf.Field("expirationTimestamp", 10, "int64"))
+    .add(new protobuf.Field("stopLoss", 11, "double"))
+    .add(new protobuf.Field("takeProfit", 12, "double"))
+    .add(new protobuf.Field("comment", 13, "string"))
+    .add(new protobuf.Field("baseSlippagePrice", 14, "double"))
+    .add(new protobuf.Field("slippageInPoints", 15, "int32"))
+    .add(new protobuf.Field("label", 16, "string"))
+    .add(new protobuf.Field("positionId", 17, "int64"))
+    .add(new protobuf.Field("clientOrderId", 18, "string"))
+    .add(new protobuf.Field("relativeStopLoss", 19, "int64"))
+    .add(new protobuf.Field("relativeTakeProfit", 20, "int64"))
+    .add(new protobuf.Field("guaranteedStopLoss", 21, "bool"))
+    .add(new protobuf.Field("trailingStopLoss", 22, "bool"))
+    .add(new protobuf.Field("stopTriggerMethod", 23, "int32"))
   );
 
   root.add(new protobuf.Type("ProtoOAClosePositionReq")
@@ -1034,15 +1040,15 @@ export class CTraderAPI extends EventEmitter {
       : (this.lastSpot?.bid || signal.takeProfit + 100);
 
     if (signal.stopLoss > 0) {
-      const slDistancePips = Math.abs(currentPrice - signal.stopLoss) * 100;
-      fields.relativeStopLoss = Math.round(slDistancePips);
+      const slDistance = Math.abs(currentPrice - signal.stopLoss);
+      fields.relativeStopLoss = Math.round(slDistance * 100000);
     }
     if (signal.takeProfit > 0) {
-      const tpDistancePips = Math.abs(signal.takeProfit - currentPrice) * 100;
-      fields.relativeTakeProfit = Math.round(tpDistancePips);
+      const tpDistance = Math.abs(signal.takeProfit - currentPrice);
+      fields.relativeTakeProfit = Math.round(tpDistance * 100000);
     }
 
-    console.log(`[cTrader] Placing ${signal.side} order: vol=${signal.volume} SL=${signal.stopLoss} (rel=${fields.relativeStopLoss}pips) TP=${signal.takeProfit} (rel=${fields.relativeTakeProfit}pips) price=${currentPrice}`);
+    console.log(`[cTrader] Placing ${signal.side} order: vol=${signal.volume} SL=${signal.stopLoss} (rel=${fields.relativeStopLoss} units) TP=${signal.takeProfit} (rel=${fields.relativeTakeProfit} units) price=${currentPrice}`);
 
     return new Promise((resolve, reject) => {
       let settled = false;
