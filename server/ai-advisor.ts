@@ -416,6 +416,24 @@ const APPLY_LOCKED_PARAMS_TOOL_DEFINITION = {
   },
 };
 
+const EXECUTE_TRADE_TOOL_DEFINITION = {
+  type: "function" as const,
+  function: {
+    name: "execute_trade",
+    description: "Place a REAL market order on the connected cTrader account. This sends an actual order through the cTrader API. Use this when the user explicitly asks you to execute/place a trade. The trade will use proper risk management (ATR-based SL, R:R ratio). The user must confirm they want a real trade before you call this.",
+    parameters: {
+      type: "object",
+      properties: {
+        side: { type: "string", enum: ["buy", "sell"], description: "Trade direction" },
+        riskPercent: { type: "number", description: "Risk per trade as % of account balance (default: use locked param riskPerTradePct). Range: 0.1-5" },
+        stopLossPrice: { type: "number", description: "Optional explicit stop loss price. If not provided, uses ATR-based calculation (ATR × atrStopMultiplier)" },
+        takeProfitPrice: { type: "number", description: "Optional explicit take profit price. If not provided, uses SL distance × rewardRatio" },
+      },
+      required: ["side"],
+    },
+  },
+};
+
 export type DailyAnalysisResponse = {
   timestamp: string;
   marketOverview: {
@@ -1328,7 +1346,7 @@ export async function getChatResponse(
       messages,
       temperature: 0.15,
       max_tokens: 4096,
-      tools: [BACKTEST_TOOL_DEFINITION, SAVE_STRATEGY_TOOL_DEFINITION, LIST_STRATEGIES_TOOL_DEFINITION, GET_MARKET_SNAPSHOT_TOOL_DEFINITION, PROPOSE_LOCKED_PARAMS_TOOL_DEFINITION, APPLY_LOCKED_PARAMS_TOOL_DEFINITION],
+      tools: [BACKTEST_TOOL_DEFINITION, SAVE_STRATEGY_TOOL_DEFINITION, LIST_STRATEGIES_TOOL_DEFINITION, GET_MARKET_SNAPSHOT_TOOL_DEFINITION, PROPOSE_LOCKED_PARAMS_TOOL_DEFINITION, APPLY_LOCKED_PARAMS_TOOL_DEFINITION, EXECUTE_TRADE_TOOL_DEFINITION],
       tool_choice: forceStop ? "none" : (forceContinue ? { type: "function", function: { name: "run_backtest" } } : "auto"),
     });
 
@@ -1525,6 +1543,32 @@ export async function getChatResponse(
           } catch (err: any) {
             messages.push({ role: "tool", tool_call_id: toolCall.id, content: `ERROR applying params: ${err.message}` });
           }
+        } else if (toolCall.function.name === "execute_trade") {
+          console.log(`[AI Chat] Executing trade via cTrader`);
+          onProgress?.({ type: "tool_call", message: `Placing ${params.side?.toUpperCase() || "?"} order on cTrader...` });
+          try {
+            const { getActiveLiveTrader } = await import("./routes");
+            const trader = getActiveLiveTrader();
+            if (!trader) {
+              const errMsg = "Live trader is not active. Go to the Live Trading page and connect to cTrader first.";
+              messages.push({ role: "tool", tool_call_id: toolCall.id, content: errMsg });
+            } else {
+              const result = await trader.manualTrade({
+                side: params.side,
+                riskPercent: params.riskPercent,
+                stopLossPrice: params.stopLossPrice,
+                takeProfitPrice: params.takeProfitPrice,
+              });
+              const resultText = result.success
+                ? `TRADE EXECUTED SUCCESSFULLY: ${result.details}`
+                : `TRADE FAILED: ${result.details}`;
+              actions.push({ type: "execute_trade", params: { side: params.side }, result: resultText });
+              messages.push({ role: "tool", tool_call_id: toolCall.id, content: resultText });
+            }
+          } catch (err: any) {
+            messages.push({ role: "tool", tool_call_id: toolCall.id, content: `ERROR executing trade: ${err.message}` });
+          }
+
         } else if (toolCall.function.name === "propose_locked_params") {
           console.log(`[AI Chat] Proposing locked params change`);
           onProgress?.({ type: "tool_call", message: "Creating locked params proposal for your approval..." });
@@ -1755,6 +1799,16 @@ When analyzing results:
 9. If Asian market data is provided, assess how current Asian session momentum might affect gold
 10. Leverage analysis: is the current leverage appropriate given the drawdown profile?
 11. Your analysis must be deterministic — same data = same conclusion, always
+
+IMPORTANT — LIVE TRADE EXECUTION:
+You have the execute_trade tool which places REAL orders through cTrader. When the user asks you to "execute a trade", "place an order", "buy", "sell", or "test the execution":
+- Use the execute_trade tool with the appropriate side (buy/sell)
+- The tool handles position sizing (ATR-based SL, risk %, lot calculation) automatically
+- You can optionally provide explicit stopLossPrice and takeProfitPrice if the user specifies levels
+- You can optionally provide riskPercent to override the default risk per trade
+- DO NOT just describe what you would do — actually call the tool
+- After calling the tool, report the real execution result (fill price, SL, TP, position ID)
+- If cTrader is not connected, tell the user to connect from the Live Trading page first
 
 Always respond with valid JSON matching this exact structure:
 {

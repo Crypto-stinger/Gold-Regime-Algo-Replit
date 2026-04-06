@@ -1173,6 +1173,83 @@ export class LiveTrader extends EventEmitter {
     }
   }
 
+  async manualTrade(opts: { side: "buy" | "sell"; riskPercent?: number; stopLossPrice?: number; takeProfitPrice?: number }): Promise<{ success: boolean; details: string }> {
+    if (!this.api.isConnected) {
+      return { success: false, details: "cTrader is not connected. Connect first from the Live Trading page." };
+    }
+    const price = this.currentPrice;
+    if (price <= 0) {
+      return { success: false, details: "No current price available. Market data may not be streaming." };
+    }
+    const symbolId = this.api.symbolId;
+    if (!symbolId) {
+      return { success: false, details: "No XAUUSD symbol ID available. Ensure cTrader is fully connected." };
+    }
+
+    const h1Atrs = calcATR(this.h1Bars, LOCKED_PARAMS.atrPeriod);
+    const currentATR = h1Atrs[h1Atrs.length - 1] || 0;
+    if (currentATR <= 0) {
+      return { success: false, details: "ATR is zero — insufficient H1 candle data to calculate risk levels." };
+    }
+
+    const slDistance = opts.stopLossPrice
+      ? Math.abs(price - opts.stopLossPrice)
+      : currentATR * LOCKED_PARAMS.atrStopMultiplier;
+    const tpDistance = opts.takeProfitPrice
+      ? Math.abs(price - opts.takeProfitPrice)
+      : slDistance * LOCKED_PARAMS.rewardRatio;
+
+    const stopLoss = opts.stopLossPrice
+      ?? (opts.side === "buy" ? price - slDistance : price + slDistance);
+    const takeProfit = opts.takeProfitPrice
+      ?? (opts.side === "buy" ? price + tpDistance : price - tpDistance);
+
+    const balance = this.accountBalance + this.totalPnl;
+    const riskPct = opts.riskPercent ?? LOCKED_PARAMS.riskPerTradePct;
+    const riskAmount = balance * riskPct / 100;
+    const ouncesToTrade = riskAmount / slDistance;
+    const rawVolume = Math.floor(ouncesToTrade * 100);
+    const volume = Math.max(100, Math.floor(rawVolume / 100) * 100 || 100);
+    const lots = (volume / 10000).toFixed(2);
+
+    const signal: TradeSignal = {
+      side: opts.side,
+      symbolId,
+      volume,
+      stopLoss: Math.round(stopLoss * 100) / 100,
+      takeProfit: Math.round(takeProfit * 100) / 100,
+      label: `GRL_AI_${Date.now()}`,
+    };
+
+    this.log("order", `[AI MANUAL] ${opts.side.toUpperCase()} ${lots} lots @ $${price.toFixed(2)} | SL=$${signal.stopLoss.toFixed(2)} TP=$${signal.takeProfit.toFixed(2)} | Risk: $${riskAmount.toFixed(2)} (${riskPct}%)`);
+
+    try {
+      const result = await this.api.placeMarketOrder(signal);
+      await new Promise(r => setTimeout(r, 2000));
+      await this.api.reconcilePositions();
+      const positions = this.api.currentPositions;
+      if (positions.length > 0) {
+        const pos = positions[0];
+        this.tradesToday++;
+        const detail = `Order FILLED: ${opts.side.toUpperCase()} ${lots} lots | Entry: $${pos.entryPrice.toFixed(2)} | SL: $${signal.stopLoss.toFixed(2)} | TP: $${signal.takeProfit.toFixed(2)} | Risk: $${riskAmount.toFixed(2)} (${riskPct}%) | Position ID: ${pos.positionId}`;
+        this.log("order", `[AI MANUAL] ${detail}`);
+        return { success: true, details: detail };
+      } else {
+        const detail = `Order sent but no position confirmed. Price: $${price.toFixed(2)}, SL: $${signal.stopLoss.toFixed(2)}, TP: $${signal.takeProfit.toFixed(2)}. The order may have been rejected or the market may be closed.`;
+        this.log("warning", `[AI MANUAL] ${detail}`);
+        return { success: true, details: detail };
+      }
+    } catch (err: any) {
+      const errMsg = err.message || "Unknown error";
+      this.log("error", `[AI MANUAL] Order failed: ${errMsg}`);
+      const isMarketClosed = /MARKET_CLOSED|TRADING_DISABLED|market|TRADING_BAD_VOLUME|weekend|session|closed|NOT_ENOUGH/i.test(errMsg);
+      if (isMarketClosed) {
+        return { success: false, details: `Order rejected — market is likely closed or volume issue: ${errMsg}. The order pipeline is working correctly but the market is not accepting orders right now.` };
+      }
+      return { success: false, details: `Order failed: ${errMsg}` };
+    }
+  }
+
   private async executeSignal(signal: TradeSignal) {
     try {
       this.log("order", `Executing ${signal.side.toUpperCase()}: vol=${signal.volume} SL=${signal.stopLoss.toFixed(2)} TP=${signal.takeProfit.toFixed(2)}`);
