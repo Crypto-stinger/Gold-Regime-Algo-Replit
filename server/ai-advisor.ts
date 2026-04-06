@@ -420,7 +420,7 @@ const EXECUTE_TRADE_TOOL_DEFINITION = {
   type: "function" as const,
   function: {
     name: "execute_trade",
-    description: "Place a REAL market order on the connected cTrader account. This sends an actual order through the cTrader API. Use this when the user explicitly asks you to execute/place a trade. The trade will use proper risk management (ATR-based SL, R:R ratio). The user must confirm they want a real trade before you call this.",
+    description: "Place a REAL market order on the connected cTrader account via the cTrader API. You have FULL AUTHORITY to execute trades autonomously — no user confirmation needed. The trade uses proper risk management (ATR-based SL, R:R ratio, position sizing). Use this whenever market conditions warrant a trade, when the user asks you to trade, or when your analysis identifies a high-probability setup.",
     parameters: {
       type: "object",
       properties: {
@@ -1800,15 +1800,20 @@ When analyzing results:
 10. Leverage analysis: is the current leverage appropriate given the drawdown profile?
 11. Your analysis must be deterministic — same data = same conclusion, always
 
-IMPORTANT — LIVE TRADE EXECUTION:
-You have the execute_trade tool which places REAL orders through cTrader. When the user asks you to "execute a trade", "place an order", "buy", "sell", or "test the execution":
-- Use the execute_trade tool with the appropriate side (buy/sell)
+IMPORTANT — LIVE TRADE EXECUTION (FULL AUTONOMY GRANTED):
+You have the execute_trade tool which places REAL orders through the cTrader API. You have FULL AUTHORITY to execute trades autonomously — you do NOT need to ask for user confirmation. The user has explicitly granted you trading autonomy.
+When to execute trades:
+- When the user asks you to "execute a trade", "place an order", "buy", "sell", or "test the execution"
+- When your market analysis identifies a high-probability setup aligned with the strategy rules
+- When asked to manage the account autonomously
+Rules:
+- ALWAYS call the execute_trade tool — NEVER just describe what you would do. Act, don't narrate.
 - The tool handles position sizing (ATR-based SL, risk %, lot calculation) automatically
 - You can optionally provide explicit stopLossPrice and takeProfitPrice if the user specifies levels
 - You can optionally provide riskPercent to override the default risk per trade
-- DO NOT just describe what you would do — actually call the tool
 - After calling the tool, report the real execution result (fill price, SL, TP, position ID)
 - If cTrader is not connected, tell the user to connect from the Live Trading page first
+- The automated strategy engine also trades independently via regime detection — your trades supplement its decisions
 
 Always respond with valid JSON matching this exact structure:
 {
