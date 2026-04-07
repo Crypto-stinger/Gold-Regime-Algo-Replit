@@ -133,9 +133,17 @@ export class LiveTrader extends EventEmitter {
     super();
     this.api = api;
     const ctBalance = api.getStatus().balance;
-    this.accountBalance = ctBalance && ctBalance > 0 ? ctBalance : LOCKED_PARAMS.startingBalance;
-    this.peak = this.accountBalance;
-    this.log("info", `Account balance from cTrader: $${this.accountBalance.toFixed(2)}`);
+    const startingBalance = LOCKED_PARAMS.startingBalance || 3000;
+    this.accountBalance = startingBalance;
+    if (ctBalance && ctBalance > 0) {
+      const historicalPnl = ctBalance - startingBalance;
+      this.totalPnl = historicalPnl;
+      this.peak = ctBalance;
+      this.log("info", `Account balance from cTrader: $${ctBalance.toFixed(2)} (starting: $${startingBalance}, historical P&L: $${historicalPnl.toFixed(2)})`);
+    } else {
+      this.peak = startingBalance;
+      this.log("info", `Account balance: $${startingBalance.toFixed(2)} (cTrader balance unavailable)`);
+    }
   }
 
   get isRunning() { return this.running; }

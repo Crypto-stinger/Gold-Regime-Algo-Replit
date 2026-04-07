@@ -1,6 +1,7 @@
 import { getActiveCTraderAPI, getActiveLiveTrader, autoConnectAndTrade } from "./routes";
 import { autoRefreshIfStale, getCachedData, getDataFreshness } from "./data-fetcher";
 
+
 interface HealthCheck {
   name: string;
   status: "ok" | "warn" | "error";
@@ -44,6 +45,15 @@ const WATCHDOG_INTERVAL = 2 * 60 * 1000;
 
 let watchdogTimer: NodeJS.Timeout | null = null;
 let pendingErrors: SystemEvent[] = [];
+let stderrBuffer: string[] = [];
+const MAX_STDERR_BUFFER = 50;
+const KNOWN_HARMLESS = [
+  "UNSUPPORTED_MESSAGE",
+  "ProtoOASymbolCategoryListRes",
+  "ExperimentalWarning",
+  "DeprecationWarning",
+  "punycode",
+];
 
 export function reportError(source: string, message: string) {
   const event: SystemEvent = {
@@ -249,6 +259,8 @@ async function autoFix() {
 
 async function runWatchdogCycle() {
   try {
+    processStderrBuffer();
+
     const checks = await Promise.all([
       checkCTraderConnection(),
       checkLiveTrader(),
@@ -275,14 +287,79 @@ async function runWatchdogCycle() {
   }
 }
 
+function installStderrInterceptor() {
+  const origWrite = process.stderr.write.bind(process.stderr);
+  process.stderr.write = function (chunk: any, ...args: any[]) {
+    const msg = typeof chunk === "string" ? chunk : chunk.toString();
+    const trimmed = msg.trim();
+    if (trimmed.length > 0) {
+      const isHarmless = KNOWN_HARMLESS.some(h => trimmed.includes(h));
+      if (!isHarmless && !trimmed.startsWith("[Watchdog]")) {
+        stderrBuffer.push(trimmed);
+        if (stderrBuffer.length > MAX_STDERR_BUFFER) {
+          stderrBuffer = stderrBuffer.slice(-MAX_STDERR_BUFFER);
+        }
+      }
+    }
+    return origWrite(chunk, ...args as any);
+  } as any;
+}
+
+function processStderrBuffer() {
+  if (stderrBuffer.length === 0) return;
+
+  const errors = [...stderrBuffer];
+  stderrBuffer = [];
+
+  const grouped = new Map<string, number>();
+  for (const err of errors) {
+    const key = err.substring(0, 120);
+    grouped.set(key, (grouped.get(key) || 0) + 1);
+  }
+
+  for (const [msg, count] of grouped) {
+    const suffix = count > 1 ? ` (x${count})` : "";
+    const source = extractSource(msg);
+    addEvent({
+      timestamp: new Date(),
+      source,
+      severity: "error",
+      message: msg.substring(0, 200) + suffix,
+    });
+    console.log(`[Watchdog] Captured stderr: [${source}] ${msg.substring(0, 150)}${suffix}`);
+  }
+}
+
+function extractSource(msg: string): string {
+  const bracketMatch = msg.match(/^\[([^\]]+)\]/);
+  if (bracketMatch) return bracketMatch[1].toLowerCase();
+  if (msg.includes("cTrader") || msg.includes("ctrader")) return "ctrader";
+  if (msg.includes("ECONNREFUSED") || msg.includes("ECONNRESET") || msg.includes("ETIMEDOUT")) return "network";
+  if (msg.includes("database") || msg.includes("postgres") || msg.includes("pg_")) return "database";
+  if (msg.includes("TypeError") || msg.includes("ReferenceError") || msg.includes("SyntaxError")) return "runtime";
+  return "stderr";
+}
+
 export function startWatchdog() {
   if (state.running) return;
   state.running = true;
 
+  installStderrInterceptor();
+
+  process.on("uncaughtException", (err) => {
+    reportError("uncaught-exception", `${err.name}: ${err.message}`);
+    console.error("[Watchdog] Uncaught exception:", err);
+  });
+
+  process.on("unhandledRejection", (reason) => {
+    const msg = reason instanceof Error ? `${reason.name}: ${reason.message}` : String(reason);
+    reportError("unhandled-rejection", msg);
+  });
+
   setTimeout(() => runWatchdogCycle(), 10_000);
 
   watchdogTimer = setInterval(runWatchdogCycle, WATCHDOG_INTERVAL);
-  console.log(`[Watchdog] Started — checking system health every ${WATCHDOG_INTERVAL / 1000}s`);
+  console.log(`[Watchdog] Started — checking system health every ${WATCHDOG_INTERVAL / 1000}s with log self-monitoring`);
 }
 
 export function stopWatchdog() {

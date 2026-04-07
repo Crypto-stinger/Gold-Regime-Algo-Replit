@@ -3,6 +3,7 @@ import { storage } from "./storage";
 import { getCachedData, getDataFreshness } from "./data-fetcher";
 import { getLockedParams } from "./locked-params";
 import { calcATR, calcBBWidth } from "./regime-engine";
+import { getWatchdogStatus } from "./system-watchdog";
 import type { LiveTrader } from "./live-trader";
 
 const openai = replit_openai;
@@ -100,7 +101,23 @@ async function runHourlyReview() {
       return `[${l.category}] (conf=${Number(l.confidence).toFixed(1)}, seen=${l.times_reinforced}x): ${l.insight}`;
     }).join('\n');
 
+    const watchdog = getWatchdogStatus();
+    const recentWatchdogErrors = watchdog.recentEvents
+      .filter((e: any) => e.severity === "error" && (Date.now() - new Date(e.timestamp).getTime()) < 60 * 60 * 1000)
+      .map((e: any) => `${new Date(e.timestamp).toISOString().substring(11, 16)} UTC | [${e.source}] ${e.message}`)
+      .join('\n');
+    const healthSummary = watchdog.checks
+      .filter((c: any) => c.status !== "ok")
+      .map((c: any) => `[${c.status.toUpperCase()}] ${c.name}: ${c.message}`)
+      .join('\n');
+
     const prompt = `You are the AI brain of a XAUUSD algorithmic trading system running on a live demo account (treated as real money). Your role is to continuously learn from real market behavior and improve over time.
+
+## SYSTEM HEALTH
+${healthSummary || 'All systems healthy'}
+
+## RECENT SYSTEM ERRORS (last hour)
+${recentWatchdogErrors || 'No errors'}
 
 ## CURRENT STATE
 - Price: $${state.currentPrice.toFixed(2)}
@@ -147,6 +164,7 @@ Respond with a JSON object:
     }
   ],
   "concerns": ["Any immediate risk concerns"],
+  "systemHealthNotes": "If you see any system errors above, note what they mean and whether they need attention. Otherwise null.",
   "suggestion": "One concrete suggestion for the next review cycle, or null"
 }
 
@@ -155,7 +173,8 @@ RULES:
 - Each learning must be specific to what you actually see in the data.
 - If you see a pattern repeating, increase confidence. If contradicted, note it.
 - Max 3 learnings per cycle. Quality over quantity.
-- If market is quiet and nothing notable happened, return empty learnings array — don't force insights.`;
+- If market is quiet and nothing notable happened, return empty learnings array — don't force insights.
+- If there are system errors, always mention them in systemHealthNotes — they may affect trading reliability.`;
 
     const response = await openai.chat.completions.create({
       model: AI_MODEL,
@@ -192,6 +211,10 @@ RULES:
 
     if (result.concerns && result.concerns.length > 0) {
       console.log(`[AI Monitor] Concerns: ${result.concerns.join('; ')}`);
+    }
+
+    if (result.systemHealthNotes && result.systemHealthNotes !== "null") {
+      console.log(`[AI Monitor] System Health: ${result.systemHealthNotes}`);
     }
 
   } catch (err: any) {
