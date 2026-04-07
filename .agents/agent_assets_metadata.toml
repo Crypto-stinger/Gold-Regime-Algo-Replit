@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "iLCygUzPGpeh_mQWm0oKa"
+uri = "file://xauusd-trading-platform.tar.gz"
+type = "unspecified"
+title = "XAUUSD Trading Platform - Complete Source"
