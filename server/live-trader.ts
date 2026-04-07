@@ -10,6 +10,17 @@ import { reportError } from "./system-watchdog";
 
 let LOCKED_PARAMS = getDefaultLockedParams();
 
+let _activeTraderInstance: LiveTrader | null = null;
+
+export function registerLiveTrader(trader: LiveTrader | null) {
+  _activeTraderInstance = trader;
+}
+
+export function getLiveTraderState(): LiveTraderState | null {
+  if (!_activeTraderInstance) return null;
+  return _activeTraderInstance.getState();
+}
+
 export interface ConditionCheck {
   name: string;
   met: boolean;

@@ -12,7 +12,7 @@ import { generateStrategyPDF } from "./pdf-export";
 import { validateStrategy, getRiskRating } from "./risk-validator";
 import { compileCTraderBot, isCompilerAvailable } from "./ctrader-compiler";
 import { CTraderAPI, type CTraderConfig } from "./ctrader-api";
-import { LiveTrader } from "./live-trader";
+import { LiveTrader, registerLiveTrader } from "./live-trader";
 import { getLockedParams, updateLockedParams, invalidateLockedParamsCache } from "./locked-params";
 import { getWatchdogStatus } from "./system-watchdog";
 
@@ -73,6 +73,7 @@ export async function autoConnectAndTrade(): Promise<void> {
 
     console.log("[auto-connect] Starting live trader...");
     activeLiveTrader = new LiveTrader(activeCTraderAPI);
+    registerLiveTrader(activeLiveTrader);
     setupLiveTraderReconnect(activeCTraderAPI, activeLiveTrader);
     await activeLiveTrader.start();
     console.log("[auto-connect] Live trader started successfully — trading is now active");
@@ -85,6 +86,7 @@ export async function autoConnectAndTrade(): Promise<void> {
     if (activeLiveTrader) {
       try { activeLiveTrader.stop(); } catch {}
       activeLiveTrader = null;
+      registerLiveTrader(null);
     }
     if (activeCTraderAPI) {
       try { activeCTraderAPI.disconnect(); } catch {}
@@ -1899,6 +1901,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       if (activeLiveTrader?.isRunning) {
         activeLiveTrader.stop();
         activeLiveTrader = null;
+        registerLiveTrader(null);
       }
       if (activeCTraderAPI) {
         activeCTraderAPI.disconnect();
@@ -1921,6 +1924,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       }
 
       activeLiveTrader = new LiveTrader(activeCTraderAPI);
+      registerLiveTrader(activeLiveTrader);
       setupLiveTraderReconnect(activeCTraderAPI, activeLiveTrader);
       await activeLiveTrader.start();
 
@@ -1936,6 +1940,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         activeLiveTrader.stop();
         const state = activeLiveTrader.getState();
         activeLiveTrader = null;
+        registerLiveTrader(null);
         res.json({ success: true, state });
       } else {
         res.json({ success: true, message: "No trader running" });
@@ -2127,6 +2132,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       if (activeLiveTrader?.isRunning) {
         activeLiveTrader.stop();
         activeLiveTrader = null;
+        registerLiveTrader(null);
       }
       if (activeCTraderAPI?.isConnected) {
         activeCTraderAPI.disconnect();
@@ -2158,6 +2164,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       await activeCTraderAPI.subscribeSpots();
 
       activeLiveTrader = new LiveTrader(activeCTraderAPI);
+      registerLiveTrader(activeLiveTrader);
       await activeLiveTrader.start();
 
       res.json({

@@ -977,6 +977,30 @@ export async function getMarketSnapshot(): Promise<string> {
       });
   }
 
+  try {
+    const { getLiveTraderState } = await import("./live-trader");
+    const state = getLiveTraderState();
+    if (state) {
+      parts.push(`\n=== LIVE TRADING STATUS ===`);
+      parts.push(`Engine: ${state.running ? 'RUNNING' : 'STOPPED'} | Connected: ${state.connected ? 'YES' : 'NO'}`);
+      parts.push(`Regime: ${state.regime || 'unknown'} | Daily P&L: $${state.dailyPnl?.toFixed(2) || '0.00'} | Total P&L: $${state.totalPnl?.toFixed(2) || '0.00'}`);
+      if (state.positions && state.positions.length > 0) {
+        parts.push(`OPEN POSITIONS (${state.positions.length}):`);
+        for (const pos of state.positions) {
+          const side = pos.tradeSide === 1 ? 'BUY' : 'SELL';
+          const vol = (pos.volume / 100).toFixed(2);
+          const currentPx = livePrice?.price ?? latestH1.close;
+          const unrealized = pos.tradeSide === 1
+            ? (currentPx - (pos.entryPrice || 0)) * (pos.volume / 100)
+            : ((pos.entryPrice || 0) - currentPx) * (pos.volume / 100);
+          parts.push(`  #${pos.positionId}: ${side} ${vol} lots @ $${pos.entryPrice?.toFixed(2) || 'N/A'} | SL: $${pos.stopLoss?.toFixed(2) || 'none'} | TP: $${pos.takeProfit?.toFixed(2) || 'none'} | Unrealized: $${unrealized.toFixed(2)}`);
+        }
+      } else {
+        parts.push(`Open Positions: NONE`);
+      }
+    }
+  } catch { }
+
   return parts.join('\n');
 }
 
@@ -1311,13 +1335,42 @@ export async function getChatResponse(
       }
     }
   } catch { }
+  let liveStatusContext = '';
+  try {
+    const { getLiveTraderState } = await import("./live-trader");
+    const state = getLiveTraderState();
+    if (state) {
+      const parts: string[] = [];
+      parts.push(`\n\n## LIVE TRADING STATUS (real-time)`);
+      parts.push(`Trading Engine: ${state.running ? 'RUNNING' : 'STOPPED'}`);
+      parts.push(`Connection: ${state.connected ? 'CONNECTED' : 'DISCONNECTED'}`);
+      parts.push(`Current Regime: ${state.regime || 'unknown'}`);
+      parts.push(`Current Price: $${state.currentPrice?.toFixed(2) || 'N/A'}`);
+      parts.push(`Daily P&L: $${state.dailyPnl?.toFixed(2) || '0.00'}`);
+      parts.push(`Total P&L: $${state.totalPnl?.toFixed(2) || '0.00'}`);
+      parts.push(`Trades Today: ${state.tradestoday || 0}`);
+      parts.push(`Consecutive Losses: ${state.consecutiveLosses || 0}`);
+      if (state.positions && state.positions.length > 0) {
+        parts.push(`\n### OPEN POSITIONS (${state.positions.length}):`);
+        for (const pos of state.positions) {
+          const side = pos.tradeSide === 1 ? 'BUY' : 'SELL';
+          const vol = (pos.volume / 100).toFixed(2);
+          parts.push(`  Position #${pos.positionId}: ${side} ${vol} lots @ $${pos.entryPrice?.toFixed(2) || 'N/A'} | SL: $${pos.stopLoss?.toFixed(2) || 'none'} | TP: $${pos.takeProfit?.toFixed(2) || 'none'}`);
+        }
+      } else {
+        parts.push(`Open Positions: NONE`);
+      }
+      liveStatusContext = parts.join('\n');
+    }
+  } catch { }
   const messages: Array<any> = [
     { role: "system", content: buildChatSystemPrompt() },
   ];
 
-  if (contextData || savedStrategiesSummary || journalContext || lockedParamsContext || analystContext || liveLearningsContext || liveDecisionContext) {
-    messages.push({ role: "user", content: `[CONTEXT — current backtest data and history]\n${contextData}${savedStrategiesSummary}${journalContext}${lockedParamsContext}${analystContext}${liveLearningsContext}${liveDecisionContext}` });
-    messages.push({ role: "assistant", content: "I have the backtest context and optimization journal loaded. I can see what changes previously worked or didn't. I can run backtests, analyze results, and optimize parameters. What would you like me to do?" });
+  const hasContext = contextData || savedStrategiesSummary || journalContext || lockedParamsContext || analystContext || liveLearningsContext || liveDecisionContext || liveStatusContext;
+  if (hasContext) {
+    messages.push({ role: "user", content: `[CONTEXT — current state and history]\n${contextData}${savedStrategiesSummary}${journalContext}${lockedParamsContext}${analystContext}${liveLearningsContext}${liveDecisionContext}${liveStatusContext}` });
+    messages.push({ role: "assistant", content: "I have the full context loaded including live trading status, backtest history, and optimization journal. I can see open positions, current regime, and what changes previously worked or didn't. What would you like me to do?" });
   }
 
   for (const msg of chatHistory) {
