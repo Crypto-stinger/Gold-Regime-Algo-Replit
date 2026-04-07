@@ -4,7 +4,7 @@ import type { BacktestResult, BacktestConfig, BacktestStats, Trade } from "../sh
 import { backtestConfigSchema } from "../shared/schema";
 import type { AsianMarketSnapshot, EconomicEvent } from "./data-fetcher";
 import { runBacktest } from "./backtest";
-import { getCachedData, getDataFreshness, fetchLivePrice, ensureDataReady } from "./data-fetcher";
+import { getCachedData, getDataFreshness, fetchLivePrice, ensureDataReady, getLatestGVZ, getGVZPercentileForValue } from "./data-fetcher";
 import { storage, type JournalEntry } from "./storage";
 import { calcATR, calcBBWidth, calcEMA, calcSMA, calcMACD, calcADX, calcOBV, calcVWAP, calcVolumeSMA } from "./regime-engine";
 import crypto from "crypto";
@@ -505,6 +505,13 @@ ${JSON.stringify(lockedParams, null, 2)}
 AI LEARNINGS FROM RECENT TRADING:
 ${learnings.length > 0 ? learnings.map(l => `- [${l.category}] ${l.insight} (confidence: ${l.confidence})`).join('\n') : 'No learnings yet.'}
 
+GVZ REGIME FILTER CONTEXT:
+The bot uses GVZ (CBOE Gold Volatility Index) percentile rank to confirm regime classification:
+- GVZ percentile <25 = low implied vol → confirms RANGE regime (mean-reversion conditions)
+- GVZ percentile >75 = high implied vol → confirms TREND regime (breakout/momentum conditions)
+- When GVZ and technical indicators disagree, the bot enters NO_TRADE to avoid false signals
+When assessing regime and volatility, incorporate the GVZ data from the market snapshot. If GVZ is elevated (P>60), bias toward TREND/ELEVATED readings. If low (P<40), bias toward RANGE/LOW.
+
 Return ONLY valid JSON matching this exact structure:
 {
   "marketOverview": {
@@ -715,6 +722,21 @@ export async function getMarketSnapshot(): Promise<string> {
   if (!isNaN(lastMinusDI)) parts.push(`-DI: ${lastMinusDI.toFixed(1)}`);
   if (!isNaN(lastPlusDI) && !isNaN(lastMinusDI)) {
     parts.push(`Direction: ${lastPlusDI > lastMinusDI ? 'BULLISH (+DI > -DI)' : 'BEARISH (-DI > +DI)'}`);
+  }
+
+  const gvzData = getLatestGVZ();
+  if (gvzData) {
+    const gvzVal = Number(gvzData.value);
+    const gvzPct = gvzData.percentile;
+    const gvzInterpretation = gvzPct > 75 ? 'HIGH VOLATILITY — confirms trend environment, expect large moves'
+      : gvzPct < 25 ? 'LOW VOLATILITY — confirms range environment, expect mean-reversion'
+      : gvzPct > 50 ? 'ABOVE AVERAGE — leaning toward trend conditions'
+      : 'BELOW AVERAGE — leaning toward range conditions';
+    parts.push(`\n=== GVZ (GOLD VOLATILITY INDEX) ===`);
+    parts.push(`GVZ Value: ${gvzVal.toFixed(1)} (date: ${gvzData.date})`);
+    parts.push(`GVZ Percentile (252-day): P${gvzPct}`);
+    parts.push(`Interpretation: ${gvzInterpretation}`);
+    parts.push(`Regime signal: ${gvzPct > 75 ? 'TREND CONFIRMED' : gvzPct < 25 ? 'RANGE CONFIRMED' : 'NEUTRAL — no strong regime signal from GVZ'}`);
   }
 
   const hasVolume = h1.some(c => (c.volume ?? 0) > 0);
@@ -1175,11 +1197,13 @@ STRATEGY OVERVIEW:
 - 10 risk management controls (drawdown circuit breaker, daily loss cap, consecutive loss pause, etc.)
 - 19 diagnostics counters tracking filter activity
 - lotSize is auto-calculated from riskPerTradePct — do NOT set lotSize directly
+- GVZ (Gold Volatility Index) integration: CBOE GVZ percentile rank (252-day) confirms regime classification. GVZ P<25 = low vol confirms RANGE, P>75 = high vol confirms TREND. When BB width and GVZ disagree, regime defaults to NO_TRADE. Controlled by gvzEnabled, gvzRangeThreshold (default 25), gvzTrendThreshold (default 75).
 
 KEY PARAMETERS (with ranges):
 Entry/Structure: rewardRatio(1-20), atrStopMultiplier(0.5-5), compressionThreshold(0.001-0.1), expansionThreshold(1.01-3), rangeWidthBars(5-50), midpointBandPct(0.01-0.5), retestBuffer(0.5-50), wickRatio(0.3-5), executionTimeframe(1h|15min|1min — execution candle size; H4 always used for regime), sessionMode(London+NewYork|London|NewYork|Asian|Asian+London|Asian+London+NewYork|All), entryWindowBars(0-12, 0=disabled — limits entries to first N hours after session open), maxTradesPerDay(1-10)
 Risk: riskPerTradePct(0.1-10), leverage(1-200), maxDrawdownPct(5-100), maxDailyLossPct(0.5-20), maxConsecutiveLosses(1-20), postLossCooldownBars(0-20), reduceSizeAfterLoss(bool), reducedRiskPerTradePct(0.1-10), atrRiskScaleEnabled(bool), atrRiskScaleThreshold(1.01-5), atrRiskScaleFactor(0.1-1), secondTradeRiskFactor(0.1-1)
 Trading Costs (for cTrader realism): spreadPoints(0-5, default 0.30 — XAUUSD typical spread), slippagePoints(0-5, default 0.10), commissionPerLot(0-50, default 0)
+GVZ Regime Filter: gvzEnabled(bool, default true — uses CBOE Gold Volatility Index to confirm regimes), gvzRangeThreshold(5-50, default 25 — GVZ percentile below this confirms range), gvzTrendThreshold(50-95, default 75 — GVZ percentile above this confirms trend)
 
 IMPORTANT — BACKTEST DATE RANGE:
 - ALWAYS set startDate and endDate when running backtests. Today is ${new Date().toISOString().substring(0, 10)}.
@@ -1773,6 +1797,7 @@ The strategy uses:
 - No-trade filter: midpoint dead zone, news blackouts, session filters
 - Gap detection: blocks entries after large open-vs-prev-close gaps
 - Session Opening Range Bias (ORB): first H1 candle of session sets directional filter
+- GVZ (Gold Volatility Index) regime confirmation: CBOE GVZ percentile (252-day rolling) confirms regime — P<25 confirms range, P>75 confirms trend. When technical signals and GVZ disagree, regime defaults to no_trade to avoid false signals
 
 Key configurable parameters:
 Entry/Structure:

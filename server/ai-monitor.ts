@@ -150,6 +150,16 @@ ${upcomingEvents.map((e: any) => `${e.timestamp || e.date} | ${e.title || e.even
 ## LOCKED PARAMETERS
 ATR Stop: ${params.atrStopMultiplier}x | RR: ${params.rewardRatio}:1 | Risk: ${params.riskPerTradePct}%
 Session: ${params.sessionMode} | Compression: ${params.compressionThreshold} | Expansion: ${params.expansionThreshold}
+GVZ Filter: ${params.gvzEnabled !== false ? 'ENABLED' : 'DISABLED'} | Range threshold: P${params.gvzRangeThreshold ?? 25} | Trend threshold: P${params.gvzTrendThreshold ?? 75}
+
+## GVZ INTERPRETATION GUIDE
+The GVZ (Gold Volatility Index) is the CBOE's implied volatility index for gold options — it measures how much the market EXPECTS gold to move.
+- GVZ Percentile is a 252-day (1 trading year) rolling rank of the current GVZ value vs history.
+- P<25 = LOW implied volatility → market expects calm, mean-reverting price action → CONFIRMS RANGE regime. Best for range-bound entries at support/resistance.
+- P>75 = HIGH implied volatility → market expects large moves → CONFIRMS TREND regime. Best for breakout/momentum entries.
+- P25-P75 = NEUTRAL — GVZ neither confirms nor denies the technical regime signal. The system relies purely on BB width, ADX, and ATR.
+- DISAGREEMENT: When technical indicators say "range" but GVZ says "high vol" (or vice versa), the system blocks trades (no_trade). This is a SAFETY feature — learn when these disagreements happen and what follows.
+- Track whether GVZ-filtered trades have better outcomes than non-filtered ones. Note when GVZ transitions predict regime changes.
 
 ## YOUR TASK
 Analyze the current market state and your recent performance. Generate NEW learnings or reinforce existing ones.
@@ -159,7 +169,7 @@ Respond with a JSON object:
   "marketAssessment": "Brief current market read (2-3 sentences)",
   "learnings": [
     {
-      "category": "one of: regime_behavior, entry_timing, risk_management, market_structure, spread_patterns, news_impact, session_patterns, price_action",
+      "category": "one of: regime_behavior, entry_timing, risk_management, market_structure, spread_patterns, news_impact, session_patterns, price_action, gvz_volatility",
       "insight": "A specific, actionable observation (one sentence). Must be concrete, not generic.",
       "confidence": 0.3-0.9
     }
