@@ -725,7 +725,7 @@ export class DatabaseStorage implements IStorage {
     return rows;
   }
 
-  async getTradeDecisionStats(): Promise<{ total: number; entries: number; skips: number; wins: number; losses: number; totalPnl: number }> {
+  async getTradeDecisionStats(): Promise<{ total: number; entries: number; skips: number; wins: number; losses: number; totalPnl: number; total_pnl: number }> {
     await priceTableReady;
     const { rows } = await pool.query(`
       SELECT
@@ -738,6 +738,24 @@ export class DatabaseStorage implements IStorage {
       FROM trade_decisions
     `);
     return rows[0];
+  }
+
+  async getTradeCountsByPeriod(): Promise<{ today: number; thisWeek: number; thisMonth: number; allTime: number }> {
+    await priceTableReady;
+    const { rows } = await pool.query(`
+      SELECT
+        COUNT(*) FILTER (WHERE decision = 'entry' AND timestamp >= CURRENT_DATE)::int as today,
+        COUNT(*) FILTER (WHERE decision = 'entry' AND timestamp >= date_trunc('week', CURRENT_DATE))::int as this_week,
+        COUNT(*) FILTER (WHERE decision = 'entry' AND timestamp >= date_trunc('month', CURRENT_DATE))::int as this_month,
+        COUNT(*) FILTER (WHERE decision = 'entry')::int as all_time
+      FROM trade_decisions
+    `);
+    return {
+      today: rows[0]?.today || 0,
+      thisWeek: rows[0]?.this_week || 0,
+      thisMonth: rows[0]?.this_month || 0,
+      allTime: rows[0]?.all_time || 0,
+    };
   }
 
   async saveLearning(category: string, insight: string, confidence = 0.5, sourceData?: Record<string, any>): Promise<void> {

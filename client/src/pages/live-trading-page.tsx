@@ -322,7 +322,10 @@ export default function LiveTradingPage() {
     const leverage = status?.connection?.leverage || 0;
     const dailyPnl = status?.trader?.dailyPnl || 0;
     const totalPnl = status?.trader?.totalPnl || 0;
-    const tradesToday = status?.trader?.tradestoday || 0;
+    const tradesToday = status?.tradeCounts?.today || status?.trader?.tradestoday || 0;
+    const tradesThisWeek = status?.tradeCounts?.thisWeek || tradesToday;
+    const tradesThisMonth = status?.tradeCounts?.thisMonth || tradesToday;
+    const tradesAllTime = status?.tradeCounts?.allTime || tradesToday;
     const consecutiveLosses = status?.trader?.consecutiveLosses || 0;
     const bid = status?.connection?.lastSpot?.bid || currentPrice;
     const ask = status?.connection?.lastSpot?.ask || currentPrice;
@@ -337,7 +340,8 @@ export default function LiveTradingPage() {
 
     return {
       regime, currentPrice, positions, logs, params, dailyPnl, totalPnl,
-      tradesToday, consecutiveLosses, bid, ask, spread, rc, maxDD,
+      tradesToday, tradesThisWeek, tradesThisMonth, tradesAllTime,
+      consecutiveLosses, bid, ask, spread, rc, maxDD,
       currentDD, ddPercent, maxDailyLoss, dailyLossPercent, lastUpdate,
       balance, leverage,
     };
@@ -345,7 +349,8 @@ export default function LiveTradingPage() {
 
   const {
     regime, positions, logs, params, dailyPnl, totalPnl,
-    tradesToday, consecutiveLosses, bid, ask, spread, rc, maxDD,
+    tradesToday, tradesThisWeek, tradesThisMonth, tradesAllTime,
+    consecutiveLosses, bid, ask, spread, rc, maxDD,
     currentDD, ddPercent, maxDailyLoss, dailyLossPercent, lastUpdate,
     balance, leverage,
   } = derived;
@@ -584,9 +589,9 @@ export default function LiveTradingPage() {
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <PnlPeriodCard label="Today" value={dailyPnl} trades={tradesToday} testId="card-pnl-daily" />
-            <PnlPeriodCard label="This Week" value={totalPnl} trades={tradesToday} testId="card-pnl-weekly" />
-            <PnlPeriodCard label="This Month" value={totalPnl} trades={tradesToday} testId="card-pnl-monthly" />
-            <PnlPeriodCard label="All Time" value={totalPnl} trades={tradesToday} testId="card-pnl-yearly" />
+            <PnlPeriodCard label="This Week" value={totalPnl} trades={tradesThisWeek} testId="card-pnl-weekly" />
+            <PnlPeriodCard label="This Month" value={totalPnl} trades={tradesThisMonth} testId="card-pnl-monthly" />
+            <PnlPeriodCard label="All Time" value={totalPnl} trades={tradesAllTime} testId="card-pnl-yearly" />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">

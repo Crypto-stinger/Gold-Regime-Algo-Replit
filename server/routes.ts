@@ -1954,11 +1954,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       const connectionStatus = activeCTraderAPI ? activeCTraderAPI.getStatus() : null;
       const traderState = activeLiveTrader ? activeLiveTrader.getState() : null;
+      const tradeCounts = await storage.getTradeCountsByPeriod();
 
       res.json({
         connected: activeCTraderAPI?.isConnected || false,
         connection: connectionStatus,
         trader: traderState,
+        tradeCounts,
       });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
