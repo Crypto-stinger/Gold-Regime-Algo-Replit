@@ -31,14 +31,14 @@ export const backtestConfigSchema = z.object({
   entryWindowBars: z.number().min(0).max(12).default(0),
   maxTradesPerDay: z.number().min(1).max(10).default(5),
   newsBeforeMin: z.number().min(0).max(240).default(30),
-  newsAfterMin: z.number().min(0).max(240).default(30),
+  newsAfterMin: z.number().min(0).max(240).default(90),
   startDate: z.string().optional(),
   endDate: z.string().optional(),
   gapFilterEnabled: z.boolean().default(true),
   gapThresholdAtr: z.number().min(0.1).max(5).default(0.5),
   gapCooldownBars: z.number().min(1).max(12).default(2),
   sessionORBEnabled: z.boolean().default(true),
-  trailingStopEnabled: z.boolean().default(false),
+  trailingStopEnabled: z.boolean().default(true),
   trailingStopTriggerR: z.number().min(0.5).max(10).default(1.0),
   riskPerTradePct: z.number().min(0.1).max(10).default(0.75),
   leverage: z.number().min(1).max(200).default(1),
@@ -52,6 +52,11 @@ export const backtestConfigSchema = z.object({
   atrRiskScaleThreshold: z.number().min(1.01).max(5).default(1.25),
   atrRiskScaleFactor: z.number().min(0.1).max(1).default(0.65),
   secondTradeRiskFactor: z.number().min(0.1).max(1).default(0.75),
+  regimeAdaptiveSizing: z.boolean().default(true),
+  regimeAdaptiveSizingCap: z.number().min(1).max(3).default(1.25),
+  regimeAdaptiveAtrLookback: z.number().min(10).max(200).default(60),
+  atrStopPeriod: z.number().min(3).max(50).default(10),
+  ema200FilterEnabled: z.boolean().default(true),
   spreadPoints: z.number().min(0).max(5).default(0.30),
   slippagePoints: z.number().min(0).max(5).default(0.10),
   commissionPerLot: z.number().min(0).max(50).default(0),
@@ -72,8 +77,11 @@ export type EnrichedCandle = Candle & {
   atr_h1: number;
   atr_h4: number;
   ema_daily: number;
+  ema_daily_200: number;
   daily_close: number;
   bb_width_h4: number;
+  bb_width_percentile: number;
+  adx_h4: number;
 };
 
 export type Trade = {

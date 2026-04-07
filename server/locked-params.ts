@@ -3,6 +3,7 @@ import { storage } from "./storage";
 const DEFAULT_LOCKED_PARAMS: Record<string, any> = {
   lotSize: 1,
   atrPeriod: 14,
+  atrStopPeriod: 10,
   atrStopMultiplier: 2.75,
   rewardRatio: 4,
   compressionThreshold: 0.022,
@@ -19,7 +20,7 @@ const DEFAULT_LOCKED_PARAMS: Record<string, any> = {
   maxDailyLossPct: 2,
   maxConsecutiveLosses: 2,
   maxTradesPerDay: 5,
-  trailingStopEnabled: false,
+  trailingStopEnabled: true,
   trailingStopTriggerR: 1,
   startingBalance: 3000,
   retestBuffer: 12,
@@ -34,9 +35,13 @@ const DEFAULT_LOCKED_PARAMS: Record<string, any> = {
   atrRiskScaleEnabled: true,
   atrRiskScaleFactor: 0.5,
   atrRiskScaleThreshold: 1.25,
+  regimeAdaptiveSizing: true,
+  regimeAdaptiveSizingCap: 1.25,
+  regimeAdaptiveAtrLookback: 60,
   secondTradeRiskFactor: 0.75,
   newsBeforeMin: 30,
-  newsAfterMin: 30,
+  newsAfterMin: 90,
+  ema200FilterEnabled: true,
   spreadPoints: 0.30,
   slippagePoints: 0.10,
   commissionPerLot: 0,
@@ -44,13 +49,41 @@ const DEFAULT_LOCKED_PARAMS: Record<string, any> = {
 
 let cachedParams: Record<string, any> | null = null;
 
+const V2_UPGRADES: Record<string, any> = {
+  trailingStopEnabled: true,
+  newsAfterMin: 90,
+  atrStopPeriod: 10,
+  regimeAdaptiveSizing: true,
+  regimeAdaptiveSizingCap: 1.25,
+  regimeAdaptiveAtrLookback: 60,
+  ema200FilterEnabled: true,
+};
+
 export async function getLockedParams(): Promise<Record<string, any>> {
   if (cachedParams) return { ...cachedParams };
   const dbParams = await storage.getLockedParams();
   if (dbParams) {
-    cachedParams = { ...DEFAULT_LOCKED_PARAMS, ...dbParams };
+    let needsSave = false;
+    const merged = { ...DEFAULT_LOCKED_PARAMS, ...dbParams };
+    for (const [key, val] of Object.entries(V2_UPGRADES)) {
+      if (!(key in dbParams)) {
+        merged[key] = val;
+        needsSave = true;
+      }
+    }
+    if (!dbParams._v2Applied) {
+      for (const [key, val] of Object.entries(V2_UPGRADES)) {
+        merged[key] = val;
+      }
+      merged._v2Applied = true;
+      needsSave = true;
+    }
+    cachedParams = merged;
+    if (needsSave) {
+      await storage.setLockedParams(cachedParams);
+    }
   } else {
-    cachedParams = { ...DEFAULT_LOCKED_PARAMS };
+    cachedParams = { ...DEFAULT_LOCKED_PARAMS, _v2Applied: true };
     await storage.setLockedParams(cachedParams);
   }
   return { ...cachedParams };

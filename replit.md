@@ -59,3 +59,14 @@ The application employs a decoupled frontend-backend architecture.
 -   **cTrader Market Orders**: Market orders MUST use `relativeStopLoss` and `relativeTakeProfit` (in pips, field 9 and 10 of ProtoOANewOrderReq) — absolute `stopLoss`/`takeProfit` fields are only valid for LIMIT/STOP/STOP_LIMIT orders. For XAUUSD (pipPosition=2), distance in pips = |price_diff| × 100.
 -   **Protobuf Fallback Decoder**: cTrader uses deprecated proto "group" wire type (4) in some messages. A manual byte-level partial decoder extracts errorCode and description when the standard protobuf decode fails.
 -   **Test Trade Pipeline**: `testTrade()` in live-trader.ts sends a minimum-volume BUY order bypassing all filters. "Market closed" rejection on weekends is treated as pipeline success. Auto-closes if accidentally filled.
+
+## V2 Strategy Improvements (Opus Analysis)
+All immediate-tier improvements implemented and active:
+1. **Percentile-based BB width**: `classifyRegime()` uses rolling 20th percentile of last 100 H4 BB width values alongside the fixed compression threshold (0.022). If BB width is below either criterion, the market is considered compressed → range regime.
+2. **ADX(14) trend filter**: Trend regime now requires ADX > 25 in addition to ATR expansion. If ADX is unavailable (NaN), the filter passes through for backward compatibility.
+3. **D1 EMA200 trend filter**: `ema200FilterEnabled=true`. Both range and trend trades require daily close above EMA200 for longs and below for shorts, in addition to the existing EMA50 bias.
+4. **Regime-adaptive position sizing**: `regimeAdaptiveSizing=true`. Risk % scales by `avgATR(60) / currentATR`, capped at `regimeAdaptiveSizingCap=1.25`. When ATR spikes, position size shrinks; when ATR contracts, it expands (up to 1.25x).
+5. **Breakeven stop at 1R**: `trailingStopEnabled=true`, `trailingStopTriggerR=1`. Stop moves to breakeven when unrealized profit reaches 1R.
+6. **ATR(10) for stops**: `atrStopPeriod=10` (separate from `atrPeriod=14` used for H4 regime classification). Shorter ATR period gives more responsive stop placement.
+7. **Extended news blackout**: `newsAfterMin=90` (was 30). Keeps traders out for 90 minutes after high-impact news events. `newsBeforeMin` stays at 30.
+8. **V2 migration**: New defaults are auto-applied via `_v2Applied` flag in `locked-params.ts`. Once applied, user can customize via Settings page.

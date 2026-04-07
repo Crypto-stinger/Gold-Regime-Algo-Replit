@@ -1,6 +1,6 @@
 import { EventEmitter } from "events";
 import { CTraderAPI, ProtoOATrendbarPeriod, type SpotPrice, type TradeSignal, type Position } from "./ctrader-api";
-import { calcATR, calcEMA, calcBBWidth, classifyRegime, type EnrichedCandle } from "./regime-engine";
+import { calcATR, calcEMA, calcBBWidth, calcBBWidthPercentile, calcADX, classifyRegime, type EnrichedCandle } from "./regime-engine";
 import type { Candle, RegimeState } from "../shared/schema";
 import { getCachedData, appendLiveH1Bar, updateLiveH1Tip, updateLiveH4Tip, appendLiveH4Bar } from "./data-fetcher";
 import { getLockedParams, getDefaultLockedParams } from "./locked-params";
@@ -699,11 +699,16 @@ export class LiveTrader extends EventEmitter {
       return;
     }
 
+    const bbPct = calcBBWidthPercentile(h4BBWidths, lastH4Idx, 100);
+    const h4ADXResult = calcADX(this.h4Bars, 14);
+    const adxVal = h4ADXResult.adx[lastH4Idx] ?? NaN;
+
     const enrichedRow = {
       timestamp: new Date().toISOString(),
       open: price, high: price, low: price, close: price, volume: 0,
-      atr_h1: 0, atr_h4: currentAtrH4, ema_daily: 0, daily_close: 0,
-      bb_width_h4: currentBBWidth,
+      atr_h1: 0, atr_h4: currentAtrH4, ema_daily: 0, ema_daily_200: 0,
+      daily_close: 0, bb_width_h4: currentBBWidth,
+      bb_width_percentile: bbPct, adx_h4: adxVal,
     } as EnrichedCandle;
 
     const newRegime = classifyRegime(
@@ -966,14 +971,19 @@ export class LiveTrader extends EventEmitter {
       rangeLow = Math.min(rangeLow, this.h4Bars[j].low);
     }
 
+    const atrStopPeriod = LOCKED_PARAMS.atrStopPeriod ?? 10;
+    const h1StopAtrs = calcATR(this.h1Bars, atrStopPeriod);
+    const stopATR = h1StopAtrs[h1StopAtrs.length - 1] || 0;
+
     const h1Atrs = calcATR(this.h1Bars, LOCKED_PARAMS.atrPeriod);
     const currentATR = h1Atrs[h1Atrs.length - 1] || 0;
-    if (currentATR <= 0 || isNaN(currentATR)) {
+    if ((stopATR <= 0 || isNaN(stopATR)) && (currentATR <= 0 || isNaN(currentATR))) {
       this.log("info", "No signal: ATR is zero or NaN");
       return null;
     }
 
-    const slDistance = currentATR * LOCKED_PARAMS.atrStopMultiplier;
+    const effectiveStopATR = (stopATR > 0 && !isNaN(stopATR)) ? stopATR : currentATR;
+    const slDistance = effectiveStopATR * LOCKED_PARAMS.atrStopMultiplier;
     const tpDistance = slDistance * LOCKED_PARAMS.rewardRatio;
 
     const lastBar = this.h1Bars[this.h1Bars.length - 1];
@@ -993,17 +1003,30 @@ export class LiveTrader extends EventEmitter {
       this.log("info", `Gap filter bypassed (startup grace: ${this.liveBarCount}/3 live bars)`);
     }
 
+    const h4Atrs = calcATR(this.h4Bars, LOCKED_PARAMS.atrPeriod);
+    const lookback = LOCKED_PARAMS.regimeAdaptiveAtrLookback ?? 60;
+    const recentH4Atrs = h4Atrs.slice(-lookback).filter((v: number) => !isNaN(v) && v > 0);
+    const avgAtrH4 = recentH4Atrs.length > 0 ? recentH4Atrs.reduce((a: number, b: number) => a + b, 0) / recentH4Atrs.length : 0;
+    const currentAtrH4 = h4Atrs[h4Atrs.length - 1] || 0;
+
     const balance = this.accountBalance + this.totalPnl;
     let riskPct = LOCKED_PARAMS.riskPerTradePct;
     if (LOCKED_PARAMS.reduceSizeAfterLoss && this.consecutiveLosses > 0) {
       riskPct = LOCKED_PARAMS.reducedRiskPerTradePct;
     }
+
+    if (LOCKED_PARAMS.regimeAdaptiveSizing && avgAtrH4 > 0 && currentAtrH4 > 0) {
+      const adaptiveScale = Math.min(LOCKED_PARAMS.regimeAdaptiveSizingCap ?? 1.25, avgAtrH4 / currentAtrH4);
+      riskPct *= adaptiveScale;
+      this.log("info", `Regime-adaptive sizing: scale=${adaptiveScale.toFixed(3)}, effective risk=${riskPct.toFixed(3)}%`);
+    }
+
     const riskAmount = balance * riskPct / 100;
     const ouncesToTrade = riskAmount / slDistance;
     const rawVolume = Math.floor(ouncesToTrade * 100);
     const volume = Math.max(100, Math.floor(rawVolume / 100) * 100 || 100);
     const lots = (volume / 10000).toFixed(2);
-    this.log("info", `Risk: $${riskAmount.toFixed(2)} | SL dist: $${slDistance.toFixed(2)} | Oz: ${ouncesToTrade.toFixed(3)} | Vol: ${volume} (${lots} lots)`);
+    this.log("info", `Risk: $${riskAmount.toFixed(2)} | SL dist(ATR${atrStopPeriod}): $${slDistance.toFixed(2)} | Oz: ${ouncesToTrade.toFixed(3)} | Vol: ${volume} (${lots} lots)`);
 
     let side: "buy" | "sell" | null = null;
 
@@ -1052,20 +1075,28 @@ export class LiveTrader extends EventEmitter {
 
       const dailyBars = getCachedData()?.daily || [];
       const lastDaily = dailyBars.length > 0 ? dailyBars[dailyBars.length - 1] : null;
-      const emaPeriod = 50;
-      let emaDaily = 0;
-      if (dailyBars.length >= emaPeriod) {
-        const closes = dailyBars.map((b: any) => Number(b.close));
-        const k = 2 / (emaPeriod + 1);
+      const closes = dailyBars.map((b: any) => Number(b.close));
+      let emaDaily50 = 0, emaDaily200 = 0;
+      if (closes.length >= 50) {
+        const k50 = 2 / 51;
         let ema = closes[0];
-        for (let i = 1; i < closes.length; i++) {
-          ema = closes[i] * k + ema * (1 - k);
-        }
-        emaDaily = ema;
+        for (let i = 1; i < closes.length; i++) ema = closes[i] * k50 + ema * (1 - k50);
+        emaDaily50 = ema;
+      }
+      if (closes.length >= 200) {
+        const k200 = 2 / 201;
+        let ema = closes[0];
+        for (let i = 1; i < closes.length; i++) ema = closes[i] * k200 + ema * (1 - k200);
+        emaDaily200 = ema;
       }
       const dailyClose = lastDaily ? Number(lastDaily.close) : price;
-      const bullishBias = emaDaily > 0 ? dailyClose > emaDaily : true;
-      const bearishBias = emaDaily > 0 ? dailyClose < emaDaily : true;
+      const useEma200 = LOCKED_PARAMS.ema200FilterEnabled !== false;
+      const bullishBias50 = emaDaily50 > 0 ? dailyClose > emaDaily50 : true;
+      const bearishBias50 = emaDaily50 > 0 ? dailyClose < emaDaily50 : true;
+      const bullishBias200 = emaDaily200 > 0 ? dailyClose > emaDaily200 : true;
+      const bearishBias200 = emaDaily200 > 0 ? dailyClose < emaDaily200 : true;
+      const bullishBias = useEma200 ? (bullishBias50 && bullishBias200) : bullishBias50;
+      const bearishBias = useEma200 ? (bearishBias50 && bearishBias200) : bearishBias50;
 
       if (priceAboveRange && (bullishBias || strongBreakout)) {
         const accepted = lastBar.low >= rangeHigh - LOCKED_PARAMS.retestBuffer;

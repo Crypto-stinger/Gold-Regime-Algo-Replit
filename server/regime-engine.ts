@@ -66,6 +66,16 @@ export function calcBBWidth(closes: number[], period: number): number[] {
   return widths;
 }
 
+export function calcBBWidthPercentile(bbWidths: number[], index: number, lookback: number = 100): number {
+  const start = Math.max(0, index - lookback + 1);
+  const window = bbWidths.slice(start, index + 1).filter(v => !isNaN(v));
+  if (window.length < 10) return 50;
+  const currentVal = bbWidths[index];
+  if (isNaN(currentVal)) return 50;
+  const belowCount = window.filter(v => v < currentVal).length;
+  return (belowCount / window.length) * 100;
+}
+
 export function addFeatures(
   h1: Candle[],
   h4: Candle[],
@@ -78,7 +88,9 @@ export function addFeatures(
   const h4Closes = h4.map((c) => c.close);
   const h4BBWidths = calcBBWidth(h4Closes, 20);
   const dailyCloses = daily.map((c) => c.close);
-  const dailyEmas = calcEMA(dailyCloses, dailyEmaPeriod);
+  const dailyEmas50 = calcEMA(dailyCloses, dailyEmaPeriod);
+  const dailyEmas200 = calcEMA(dailyCloses, 200);
+  const h4ADX = calcADX(h4, 14);
 
   const enriched: EnrichedCandle[] = [];
 
@@ -87,20 +99,26 @@ export function addFeatures(
 
     let atrH4 = NaN;
     let bbWidthH4 = NaN;
+    let bbPctH4 = 50;
+    let adxH4 = NaN;
     for (let j = h4.length - 1; j >= 0; j--) {
       if (new Date(h4[j].timestamp).getTime() <= h1Time) {
         atrH4 = h4Atrs[j];
         bbWidthH4 = h4BBWidths[j];
+        bbPctH4 = calcBBWidthPercentile(h4BBWidths, j, 100);
+        adxH4 = h4ADX.adx[j];
         break;
       }
     }
 
     let dailyClose = NaN;
     let emaDailyVal = NaN;
+    let emaDaily200Val = NaN;
     for (let j = daily.length - 1; j >= 0; j--) {
       if (new Date(daily[j].timestamp).getTime() <= h1Time) {
         dailyClose = daily[j].close;
-        emaDailyVal = dailyEmas[j];
+        emaDailyVal = dailyEmas50[j];
+        emaDaily200Val = dailyEmas200[j];
         break;
       }
     }
@@ -110,8 +128,11 @@ export function addFeatures(
       atr_h1: h1Atrs[i],
       atr_h4: atrH4,
       ema_daily: emaDailyVal,
+      ema_daily_200: emaDaily200Val,
       daily_close: dailyClose,
       bb_width_h4: bbWidthH4,
+      bb_width_percentile: bbPctH4,
+      adx_h4: adxH4,
     });
   }
 
@@ -285,6 +306,8 @@ export function classifyRegime(
   const price = row.close;
   const atrH4 = row.atr_h4;
   const bbWidth = row.bb_width_h4;
+  const bbPercentile = row.bb_width_percentile ?? 50;
+  const adxH4 = row.adx_h4;
   const rangeWidth = rangeHigh - rangeLow;
 
   if (isNaN(atrH4) || isNaN(avgAtrH4) || avgAtrH4 <= 0 || rangeWidth <= 0) {
@@ -299,7 +322,9 @@ export function classifyRegime(
   const priceAboveRange = price > rangeHigh;
   const priceBelowRange = price < rangeLow;
 
-  if (atrExpanding && (priceAboveRange || priceBelowRange)) {
+  const adxConfirmsTrend = isNaN(adxH4) || adxH4 > 25;
+
+  if (atrExpanding && (priceAboveRange || priceBelowRange) && adxConfirmsTrend) {
     return "trend";
   }
 
@@ -307,7 +332,9 @@ export function classifyRegime(
     return "no_trade";
   }
 
-  const compressed = !isNaN(bbWidth) && bbWidth < compressionThreshold;
+  const compressedByPercentile = bbPercentile < 20;
+  const compressedByThreshold = !isNaN(bbWidth) && bbWidth < compressionThreshold;
+  const compressed = compressedByPercentile || compressedByThreshold;
   const atrFlat = !atrExpanding;
   const priceInsideRange = price >= rangeLow && price <= rangeHigh;
 

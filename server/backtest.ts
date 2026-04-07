@@ -4,7 +4,7 @@ import type {
   Candle, EquityPoint, Trade, UploadedData,
   HourlyPerformance, DayOfWeekPerformance,
 } from "../shared/schema";
-import { addFeatures, classifyRegime } from "./regime-engine";
+import { addFeatures, classifyRegime, calcATR } from "./regime-engine";
 import { inSession, inEntryWindow, eventBlackout, midpointBlock, isBearishRejection, isBullishRejection, isGapBar, isSessionOpenCandle, buildORB, orbAligns, type SessionORB } from "./filters";
 
 function getParentH1Timestamp(ts: string): string {
@@ -40,8 +40,11 @@ function buildMultiTFData(
       atr_h1: features.atr_h1,
       atr_h4: features.atr_h4,
       ema_daily: features.ema_daily,
+      ema_daily_200: features.ema_daily_200,
       daily_close: features.daily_close,
       bb_width_h4: features.bb_width_h4,
+      bb_width_percentile: features.bb_width_percentile,
+      adx_h4: features.adx_h4,
     });
   }
   return result;
@@ -90,6 +93,13 @@ export function runBacktest(
   const execTF = config.executionTimeframe ?? "1h";
 
   const h1Enriched = addFeatures(h1, fullH4, fullDaily, config.atrPeriod, 50);
+
+  const atrStopPeriod = config.atrStopPeriod ?? 10;
+  const h1AtrForStops = calcATR(h1, atrStopPeriod);
+  const h1StopAtrMap = new Map<string, number>();
+  for (let i = 0; i < h1.length; i++) {
+    h1StopAtrMap.set(h1[i].timestamp, h1AtrForStops[i]);
+  }
 
   let data: import("../shared/schema").EnrichedCandle[];
   if (execTF === "15min" && m15.length > 0) {
@@ -406,7 +416,9 @@ export function runBacktest(
       continue;
     }
 
-    const stopDistance = row.atr_h1 * config.atrStopMultiplier;
+    const parentH1Ts = getParentH1Timestamp(ts);
+    const stopAtr = h1StopAtrMap.get(parentH1Ts) ?? row.atr_h1;
+    const stopDistance = (isNaN(stopAtr) ? row.atr_h1 : stopAtr) * config.atrStopMultiplier;
     if (stopDistance <= 0) continue;
 
     let effectiveRiskPct = config.riskPerTradePct;
@@ -430,6 +442,11 @@ export function runBacktest(
       }
     }
 
+    if (config.regimeAdaptiveSizing && avgAtrH4 > 0 && row.atr_h4 > 0) {
+      const adaptiveScale = Math.min(config.regimeAdaptiveSizingCap ?? 1.25, avgAtrH4 / row.atr_h4);
+      effectiveRiskPct *= adaptiveScale;
+    }
+
     const leverageMultiplier = config.leverage ?? 1;
     const riskDollarsPerTrade = balance * (effectiveRiskPct / 100);
     const tradeLotSize = stopDistance > 0 ? Math.max(0.01, +((riskDollarsPerTrade / stopDistance) * leverageMultiplier).toFixed(2)) : config.lotSize;
@@ -439,8 +456,14 @@ export function runBacktest(
       continue;
     }
 
-    const bullishBias = row.daily_close > row.ema_daily;
-    const bearishBias = row.daily_close < row.ema_daily;
+    const bullishBias50 = row.daily_close > row.ema_daily;
+    const bearishBias50 = row.daily_close < row.ema_daily;
+    const ema200Valid = !isNaN(row.ema_daily_200) && row.ema_daily_200 > 0;
+    const bullishBias200 = ema200Valid ? row.daily_close > row.ema_daily_200 : true;
+    const bearishBias200 = ema200Valid ? row.daily_close < row.ema_daily_200 : true;
+    const useEma200 = config.ema200FilterEnabled !== false;
+    const bullishBias = useEma200 ? (bullishBias50 && bullishBias200) : bullishBias50;
+    const bearishBias = useEma200 ? (bearishBias50 && bearishBias200) : bearishBias50;
     const prevClose = data[i - 1].close;
     const curr = row;
 
