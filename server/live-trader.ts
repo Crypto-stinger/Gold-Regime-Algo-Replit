@@ -141,14 +141,23 @@ export class LiveTrader extends EventEmitter {
   get isRunning() { return this.running; }
 
   getState(): LiveTraderState {
+    const price = this.currentPrice;
+    const positionsWithPnl = this.api.currentPositions.map(pos => {
+      const isBuy = pos.tradeSide === 1;
+      const priceDiff = isBuy ? (price - pos.entryPrice) : (pos.entryPrice - price);
+      const unrealizedPnl = price > 0 ? priceDiff * pos.volume / 100 : 0;
+      return { ...pos, unrealizedPnl };
+    });
+    const totalUnrealizedPnl = positionsWithPnl.reduce((sum, p) => sum + p.unrealizedPnl, 0);
+
     return {
       running: this.running,
       connected: this.api.isConnected,
       regime: this.regime,
-      currentPrice: this.currentPrice,
-      positions: this.api.currentPositions,
+      currentPrice: price,
+      positions: positionsWithPnl,
       dailyPnl: this.dailyPnl,
-      totalPnl: this.totalPnl,
+      totalPnl: this.totalPnl + totalUnrealizedPnl,
       tradestoday: this.tradesToday,
       consecutiveLosses: this.consecutiveLosses,
       logs: this.logs.slice(-100),

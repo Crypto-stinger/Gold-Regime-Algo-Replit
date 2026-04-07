@@ -825,11 +825,19 @@ export class CTraderAPI extends EventEmitter {
         break;
 
       case ProtoOAPayloadType.OA_ERROR_RES:
-      case ProtoOAPayloadType.ERROR_RES:
-        console.error("[cTrader] Error:", payload?.errorCode, payload?.description);
-        reportError("ctrader", `API error: ${payload?.errorCode} ${payload?.description || ""}`);
+      case ProtoOAPayloadType.ERROR_RES: {
+        const errCode = payload?.errorCode || "";
+        const errDesc = payload?.description || "";
+        const isHarmless = errCode === "UNSUPPORTED_MESSAGE" || errDesc.includes("UNSUPPORTED_MESSAGE");
+        if (isHarmless) {
+          console.warn("[cTrader] Ignoring unsupported message:", errDesc);
+        } else {
+          console.error("[cTrader] Error:", errCode, errDesc);
+          reportError("ctrader", `API error: ${errCode} ${errDesc}`);
+        }
         this.emit("apiError", payload);
         break;
+      }
 
       case ProtoOAPayloadType.TRENDBAR_EVENT:
         this.emit("trendbar", payload);
