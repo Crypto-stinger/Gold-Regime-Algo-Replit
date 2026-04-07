@@ -229,6 +229,13 @@ const priceTableReady = (async () => {
       times_reinforced INTEGER DEFAULT 1
     )
   `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS gvz_data (
+      id SERIAL PRIMARY KEY,
+      date DATE NOT NULL UNIQUE,
+      value NUMERIC NOT NULL
+    )
+  `);
 })().catch((err) => console.error("Failed to create tables:", err));
 
 export class DatabaseStorage implements IStorage {
@@ -794,6 +801,52 @@ export class DatabaseStorage implements IStorage {
     await priceTableReady;
     const { rows } = await pool.query(`SELECT COUNT(*)::int as count FROM market_observations`);
     return rows[0].count;
+  }
+
+  async upsertGVZData(data: { date: string; value: number }[]): Promise<number> {
+    await priceTableReady;
+    if (data.length === 0) return 0;
+    let inserted = 0;
+    for (const row of data) {
+      try {
+        await pool.query(
+          `INSERT INTO gvz_data (date, value) VALUES ($1, $2) ON CONFLICT (date) DO UPDATE SET value = $2`,
+          [row.date, row.value]
+        );
+        inserted++;
+      } catch (err: any) {
+        if (!err.message?.includes("duplicate")) {
+          console.error(`[GVZ] Failed to insert ${row.date}: ${err.message}`);
+        }
+      }
+    }
+    return inserted;
+  }
+
+  async getGVZData(limit = 500): Promise<{ date: string; value: number }[]> {
+    await priceTableReady;
+    const { rows } = await pool.query(
+      `SELECT date::text, value::float FROM gvz_data ORDER BY date DESC LIMIT $1`,
+      [limit]
+    );
+    return rows.reverse();
+  }
+
+  async getLatestGVZ(): Promise<{ date: string; value: number } | null> {
+    await priceTableReady;
+    const { rows } = await pool.query(
+      `SELECT date::text, value::float FROM gvz_data ORDER BY date DESC LIMIT 1`
+    );
+    return rows[0] || null;
+  }
+
+  async getGVZForDate(date: string): Promise<number | null> {
+    await priceTableReady;
+    const { rows } = await pool.query(
+      `SELECT value::float FROM gvz_data WHERE date <= $1 ORDER BY date DESC LIMIT 1`,
+      [date]
+    );
+    return rows[0]?.value || null;
   }
 }
 

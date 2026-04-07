@@ -45,6 +45,9 @@ const DEFAULT_LOCKED_PARAMS: Record<string, any> = {
   spreadPoints: 0.30,
   slippagePoints: 0.10,
   commissionPerLot: 0,
+  gvzEnabled: true,
+  gvzRangeThreshold: 25,
+  gvzTrendThreshold: 75,
 };
 
 let cachedParams: Record<string, any> | null = null;

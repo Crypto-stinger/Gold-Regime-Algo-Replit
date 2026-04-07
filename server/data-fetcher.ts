@@ -52,9 +52,11 @@ let cachedH4: Candle[] = [];
 let cachedDaily: Candle[] = [];
 let cachedEvents: EconomicEvent[] = [];
 let cachedAsian: AsianMarketSnapshot[] = [];
+let cachedGVZ: { date: string; value: number }[] = [];
 let lastXauFetch: string | null = null;
 let lastEventsFetch: string | null = null;
 let lastAsianFetch: string | null = null;
+let lastGVZFetch: string | null = null;
 let lastActualFetchTime: string | null = null;
 
 function parseTwelveDataCandles(data: any): Candle[] {
@@ -428,6 +430,105 @@ export async function fetchAsianMarkets(apiKey: string): Promise<AsianMarketSnap
   return results;
 }
 
+export async function fetchGVZData(): Promise<{ date: string; value: number }[]> {
+  try {
+    const startDate = new Date();
+    startDate.setFullYear(startDate.getFullYear() - 2);
+    const startStr = startDate.toISOString().split("T")[0];
+    const endStr = new Date().toISOString().split("T")[0];
+
+    const fredKey = process.env.FRED_API_KEY;
+    let data: { date: string; value: number }[] = [];
+
+    if (fredKey) {
+      const url = `https://api.stlouisfed.org/fred/series/observations?series_id=GVZCLS&observation_start=${startStr}&observation_end=${endStr}&api_key=${fredKey}&file_type=json`;
+      console.log(`[GVZ] Fetching from FRED JSON API: ${startStr} to ${endStr}`);
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      const res = await fetch(url, { signal: controller.signal });
+      clearTimeout(timeout);
+      if (!res.ok) throw new Error(`FRED JSON API failed: ${res.status}`);
+
+      const json = await res.json() as any;
+      const observations = json.observations || [];
+      for (const obs of observations) {
+        if (!obs.date || obs.value === "." || obs.value === "") continue;
+        const value = parseFloat(obs.value);
+        if (!isNaN(value) && value > 0) {
+          data.push({ date: obs.date, value });
+        }
+      }
+    } else {
+      const url = `https://fred.stlouisfed.org/graph/fredgraph.csv?id=GVZCLS&cosd=${startStr}&coed=${endStr}`;
+      console.log(`[GVZ] Fetching from FRED CSV: ${startStr} to ${endStr}`);
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      const res = await fetch(url, { signal: controller.signal });
+      clearTimeout(timeout);
+      if (!res.ok) throw new Error(`FRED CSV fetch failed: ${res.status}`);
+
+      const csv = await res.text();
+      const lines = csv.trim().split("\n").slice(1);
+      for (const line of lines) {
+        const [date, valStr] = line.split(",");
+        if (!date || !valStr || valStr === "." || valStr === "") continue;
+        const value = parseFloat(valStr);
+        if (!isNaN(value) && value > 0) {
+          data.push({ date, value });
+        }
+      }
+    }
+
+    if (data.length > 0) {
+      const inserted = await storage.upsertGVZData(data);
+      cachedGVZ = data;
+      lastGVZFetch = new Date().toISOString();
+      console.log(`[GVZ] Loaded ${data.length} data points (${inserted} upserted). Latest: ${data[data.length - 1].date} = ${data[data.length - 1].value}`);
+    } else {
+      console.warn("[GVZ] No valid data from FRED");
+    }
+
+    return data;
+  } catch (err: any) {
+    reportError("gvz-fetch", `GVZ fetch failed: ${err.message}`);
+    console.error("[GVZ] Fetch error:", err.message);
+    return cachedGVZ;
+  }
+}
+
+export function getGVZData(): { date: string; value: number }[] {
+  return cachedGVZ;
+}
+
+export function getLatestGVZ(): { value: number; percentile: number; date: string } | null {
+  if (cachedGVZ.length === 0) return null;
+  const latest = cachedGVZ[cachedGVZ.length - 1];
+  const lookback = cachedGVZ.slice(-252);
+  const sorted = [...lookback].map(d => d.value).sort((a, b) => a - b);
+  const rank = sorted.filter(v => v < latest.value).length;
+  const percentile = Math.round((rank / sorted.length) * 100);
+  return { value: latest.value, percentile, date: latest.date };
+}
+
+export function getGVZPercentileForValue(gvzValue: number): number {
+  if (cachedGVZ.length < 20) return 50;
+  const lookback = cachedGVZ.slice(-252);
+  const sorted = lookback.map(d => d.value).sort((a, b) => a - b);
+  const rank = sorted.filter(v => v < gvzValue).length;
+  return Math.round((rank / sorted.length) * 100);
+}
+
+export function getGVZForDate(targetDate: string): number | null {
+  if (cachedGVZ.length === 0) return null;
+  const target = targetDate.split("T")[0];
+  for (let i = cachedGVZ.length - 1; i >= 0; i--) {
+    if (cachedGVZ[i].date <= target) return cachedGVZ[i].value;
+  }
+  return null;
+}
+
 export async function loadCachedDataFromDB(): Promise<{ m1: number; m15: number; h1: number; h4: number; daily: number }> {
   try {
     const [dbM1, dbM15, dbH1, dbH4, dbDaily] = await Promise.all([
@@ -445,7 +546,9 @@ export async function loadCachedDataFromDB(): Promise<{ m1: number; m15: number;
     if (dbH1.length > 0 || dbH4.length > 0 || dbDaily.length > 0) {
       lastXauFetch = lastXauFetch || "loaded from database";
     }
-    console.log(`Loaded from DB: ${cachedM1.length} M1, ${cachedM15.length} M15, ${cachedH1.length} H1, ${cachedH4.length} H4, ${cachedDaily.length} Daily candles`);
+    const dbGVZ = await storage.getGVZData(600);
+    if (dbGVZ.length > cachedGVZ.length) cachedGVZ = dbGVZ;
+    console.log(`Loaded from DB: ${cachedM1.length} M1, ${cachedM15.length} M15, ${cachedH1.length} H1, ${cachedH4.length} H4, ${cachedDaily.length} Daily candles, ${cachedGVZ.length} GVZ`);
     return { m1: cachedM1.length, m15: cachedM15.length, h1: cachedH1.length, h4: cachedH4.length, daily: cachedDaily.length };
   } catch (err) {
     console.error("Failed to load candles from DB:", err);
@@ -490,6 +593,7 @@ export function getCachedData() {
     daily: cachedDaily,
     events: cachedEvents,
     asian: cachedAsian,
+    gvz: cachedGVZ,
   };
 }
 
@@ -585,6 +689,15 @@ export async function ensureDataReady(): Promise<{ loaded: boolean; refreshed: b
           console.error("[ensureDataReady] Asian market fetch failed:", err.message);
         }
       }
+
+      if (cachedGVZ.length === 0) {
+        console.log("[ensureDataReady] Loading GVZ (Gold Volatility Index) data...");
+        try {
+          await fetchGVZData();
+        } catch (err: any) {
+          console.error("[ensureDataReady] GVZ fetch failed:", err.message);
+        }
+      }
     } finally {
       ensureDataPromise = null;
     }
@@ -657,6 +770,18 @@ export async function autoRefreshIfStale(): Promise<boolean> {
       reportError("data-fetch", `Data still stale after refresh (${postRefresh.ageMinutes}min). Check API key.`);
       return false;
     }
+
+    try {
+      const latestGVZ = cachedGVZ.length > 0 ? cachedGVZ[cachedGVZ.length - 1] : null;
+      const gvzAge = latestGVZ ? (Date.now() - new Date(latestGVZ.date).getTime()) / (1000 * 60 * 60) : Infinity;
+      if (gvzAge > 20) {
+        console.log("[auto-refresh] Refreshing GVZ data...");
+        await fetchGVZData();
+      }
+    } catch (err: any) {
+      console.warn("[auto-refresh] GVZ refresh failed:", err.message);
+    }
+
     return true;
   } catch (err: any) {
     console.error(`[auto-refresh] Failed to refresh data:`, err.message);

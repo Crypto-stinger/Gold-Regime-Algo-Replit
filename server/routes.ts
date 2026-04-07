@@ -4,7 +4,7 @@ import { storage } from "./storage";
 import { runBacktest } from "./backtest";
 import { runRSIBacktest } from "./rsi-backtest";
 import { backtestConfigSchema } from "../shared/schema";
-import { fetchXAUUSD, fetchLowerTimeframes, fetchAllTimeframes, fetchEconomicEvents, fetchAsianMarkets, getCachedData, getDataStatus, hasApiKeys, loadCachedDataFromDB, getDbPriceStatus, ensureDataReady } from "./data-fetcher";
+import { fetchXAUUSD, fetchLowerTimeframes, fetchAllTimeframes, fetchEconomicEvents, fetchAsianMarkets, getCachedData, getDataStatus, hasApiKeys, loadCachedDataFromDB, getDbPriceStatus, ensureDataReady, getLatestGVZ, getGVZPercentileForValue, fetchGVZData } from "./data-fetcher";
 import { getAdvisorAnalysis, analyzeRequestSchema, chatRequestSchema, checkRateLimit, getChatResponse, getChatHistory, clearChatHistory, getMarketSnapshot, recordChatBacktestResult, getDailyAnalysis } from "./ai-advisor";
 import { runAutoTune, getAutoTuneProgress } from "./auto-tuner";
 import { generateCTraderBot, generateStrategyJSON, lockCriticalParameters } from "./ctrader-export";
@@ -437,6 +437,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
             h4: cached.h4,
             daily: cached.daily,
             events: cached.events.map((e) => ({ timestamp: e.timestamp })),
+            gvz: cached.gvz.map((g: any) => ({ date: g.date, value: Number(g.value) })),
           };
         } else {
           return res.status(400).json({ error: "No market data available. Configure TWELVE_DATA_API_KEY or upload CSV files." });
@@ -1187,6 +1188,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const data = {
         m1: cached.m1, m15: cached.m15, h1: cached.h1, h4: cached.h4, daily: cached.daily,
         events: cached.events.map(e => ({ timestamp: e.timestamp })),
+        gvz: cached.gvz.map((g: any) => ({ date: g.date, value: Number(g.value) })),
       };
 
       const maxDD = req.body.maxDD || 25;
@@ -1662,6 +1664,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         h4: cached.h4,
         daily: cached.daily,
         events: cached.events.map((e) => ({ timestamp: e.timestamp })),
+        gvz: cached.gvz.map((g: any) => ({ date: g.date, value: Number(g.value) })),
       };
 
       try {
@@ -1955,12 +1958,19 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const connectionStatus = activeCTraderAPI ? activeCTraderAPI.getStatus() : null;
       const traderState = activeLiveTrader ? activeLiveTrader.getState() : null;
       const tradeCounts = await storage.getTradeCountsByPeriod();
+      const latestGVZ = getLatestGVZ();
+      const gvzInfo = latestGVZ ? {
+        value: Number(latestGVZ.value),
+        date: latestGVZ.date,
+        percentile: getGVZPercentileForValue(Number(latestGVZ.value)),
+      } : null;
 
       res.json({
         connected: activeCTraderAPI?.isConnected || false,
         connection: connectionStatus,
         trader: traderState,
         tradeCounts,
+        gvz: gvzInfo,
       });
     } catch (err: any) {
       res.status(500).json({ error: err.message });

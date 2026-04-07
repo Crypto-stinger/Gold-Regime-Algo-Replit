@@ -2,7 +2,7 @@ import { EventEmitter } from "events";
 import { CTraderAPI, ProtoOATrendbarPeriod, type SpotPrice, type TradeSignal, type Position } from "./ctrader-api";
 import { calcATR, calcEMA, calcBBWidth, calcBBWidthPercentile, calcADX, classifyRegime, type EnrichedCandle } from "./regime-engine";
 import type { Candle, RegimeState } from "../shared/schema";
-import { getCachedData, appendLiveH1Bar, updateLiveH1Tip, updateLiveH4Tip, appendLiveH4Bar } from "./data-fetcher";
+import { getCachedData, appendLiveH1Bar, updateLiveH1Tip, updateLiveH4Tip, appendLiveH4Bar, getLatestGVZ, getGVZPercentileForValue } from "./data-fetcher";
 import { getLockedParams, getDefaultLockedParams } from "./locked-params";
 import { inSession as sharedInSession } from "./filters";
 import { storage } from "./storage";
@@ -725,18 +725,24 @@ export class LiveTrader extends EventEmitter {
     const h4ADXResult = calcADX(this.h4Bars, 14);
     const adxVal = h4ADXResult.adx[lastH4Idx] ?? NaN;
 
+    const latestGVZ = getLatestGVZ();
+    const gvzVal = latestGVZ ? Number(latestGVZ.value) : NaN;
+    const gvzPct = !isNaN(gvzVal) ? getGVZPercentileForValue(gvzVal) : 50;
+
     const enrichedRow = {
       timestamp: new Date().toISOString(),
       open: price, high: price, low: price, close: price, volume: 0,
       atr_h1: 0, atr_h4: currentAtrH4, ema_daily: 0, ema_daily_200: 0,
       daily_close: 0, bb_width_h4: currentBBWidth,
       bb_width_percentile: bbPct, adx_h4: adxVal,
+      gvz: gvzVal, gvz_percentile: gvzPct,
     } as EnrichedCandle;
 
     const newRegime = classifyRegime(
       enrichedRow, avgAtrH4, rangeHigh, rangeLow,
       LOCKED_PARAMS.compressionThreshold, LOCKED_PARAMS.expansionThreshold,
-      LOCKED_PARAMS.midpointBandPct
+      LOCKED_PARAMS.midpointBandPct,
+      { enabled: LOCKED_PARAMS.gvzEnabled !== false, rangeThreshold: LOCKED_PARAMS.gvzRangeThreshold ?? 25, trendThreshold: LOCKED_PARAMS.gvzTrendThreshold ?? 75 }
     );
 
     if (newRegime !== this.regime) {

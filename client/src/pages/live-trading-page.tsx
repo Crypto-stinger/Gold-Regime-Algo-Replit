@@ -337,13 +337,16 @@ export default function LiveTradingPage() {
     const maxDailyLoss = params?.maxDailyLossPct || 2;
     const dailyLossPercent = dailyPnl < 0 ? Math.min(100, (Math.abs(dailyPnl) / (maxDailyLoss * 10)) * 100) : 0;
     const lastUpdate = status?.trader?.lastUpdate;
+    const gvzValue = status?.gvz?.value ?? null;
+    const gvzPercentile = status?.gvz?.percentile ?? null;
+    const gvzDate = status?.gvz?.date ?? null;
 
     return {
       regime, currentPrice, positions, logs, params, dailyPnl, totalPnl,
       tradesToday, tradesThisWeek, tradesThisMonth, tradesAllTime,
       consecutiveLosses, bid, ask, spread, rc, maxDD,
       currentDD, ddPercent, maxDailyLoss, dailyLossPercent, lastUpdate,
-      balance, leverage,
+      balance, leverage, gvzValue, gvzPercentile, gvzDate,
     };
   }, [status]);
 
@@ -352,7 +355,7 @@ export default function LiveTradingPage() {
     tradesToday, tradesThisWeek, tradesThisMonth, tradesAllTime,
     consecutiveLosses, bid, ask, spread, rc, maxDD,
     currentDD, ddPercent, maxDailyLoss, dailyLossPercent, lastUpdate,
-    balance, leverage,
+    balance, leverage, gvzValue, gvzPercentile, gvzDate,
   } = derived;
 
   const RegimeIcon = rc.icon;
@@ -586,6 +589,31 @@ export default function LiveTradingPage() {
               <PnlValue value={totalPnl} size="lg" />
             </div>
           </div>
+
+          {gvzValue !== null && (
+            <div className="lt-card mt-3 flex items-center gap-4" data-testid="card-gvz">
+              <div className="w-10 h-10 rounded-lg flex items-center justify-center" style={{ background: "rgba(255,170,0,0.1)", border: "1px solid rgba(255,170,0,0.25)" }}>
+                <Activity className="w-5 h-5 text-[#ffaa00]" />
+              </div>
+              <div className="flex-1">
+                <div className="text-[10px] uppercase tracking-widest text-[#8899aa] mb-0.5">GVZ (Gold Volatility)</div>
+                <div className="flex items-center gap-3">
+                  <span className="text-lg font-bold font-mono text-white" data-testid="text-gvz-value">{gvzValue.toFixed(1)}</span>
+                  <span className="text-xs font-mono px-2 py-0.5 rounded" data-testid="text-gvz-percentile"
+                    style={{
+                      background: gvzPercentile !== null && gvzPercentile > 75 ? "rgba(255,68,68,0.15)" : gvzPercentile !== null && gvzPercentile < 25 ? "rgba(0,229,136,0.15)" : "rgba(136,153,170,0.15)",
+                      color: gvzPercentile !== null && gvzPercentile > 75 ? "#ff4444" : gvzPercentile !== null && gvzPercentile < 25 ? "#00e588" : "#8899aa",
+                    }}>
+                    P{gvzPercentile}
+                  </span>
+                  <span className="text-[10px] text-[#667788] font-mono">{gvzDate}</span>
+                </div>
+              </div>
+              <div className="text-[10px] text-[#667788] text-right">
+                {gvzPercentile !== null && gvzPercentile > 75 ? "High Vol → Trend" : gvzPercentile !== null && gvzPercentile < 25 ? "Low Vol → Range" : "Neutral"}
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <PnlPeriodCard label="Today" value={dailyPnl} trades={tradesToday} testId="card-pnl-daily" />

@@ -81,7 +81,8 @@ export function addFeatures(
   h4: Candle[],
   daily: Candle[],
   atrPeriod: number,
-  dailyEmaPeriod: number
+  dailyEmaPeriod: number,
+  gvzData?: { date: string; value: number }[]
 ): EnrichedCandle[] {
   const h1Atrs = calcATR(h1, atrPeriod);
   const h4Atrs = calcATR(h4, atrPeriod);
@@ -92,10 +93,13 @@ export function addFeatures(
   const dailyEmas200 = calcEMA(dailyCloses, 200);
   const h4ADX = calcADX(h4, 14);
 
+  const gvzValues = gvzData?.map(d => d.value) || [];
+
   const enriched: EnrichedCandle[] = [];
 
   for (let i = 0; i < h1.length; i++) {
     const h1Time = new Date(h1[i].timestamp).getTime();
+    const h1DateStr = new Date(h1[i].timestamp).toISOString().split("T")[0];
 
     let atrH4 = NaN;
     let bbWidthH4 = NaN;
@@ -123,6 +127,24 @@ export function addFeatures(
       }
     }
 
+    let gvzVal = NaN;
+    let gvzPct = 50;
+    if (gvzData && gvzData.length > 0) {
+      for (let j = gvzData.length - 1; j >= 0; j--) {
+        if (gvzData[j].date <= h1DateStr) {
+          gvzVal = gvzData[j].value;
+          const lookbackStart = Math.max(0, j - 252);
+          const lookbackSlice = gvzValues.slice(lookbackStart, j + 1);
+          if (lookbackSlice.length > 10) {
+            const sorted = [...lookbackSlice].sort((a, b) => a - b);
+            const rank = sorted.filter(v => v < gvzVal).length;
+            gvzPct = Math.round((rank / sorted.length) * 100);
+          }
+          break;
+        }
+      }
+    }
+
     enriched.push({
       ...h1[i],
       atr_h1: h1Atrs[i],
@@ -133,6 +155,8 @@ export function addFeatures(
       bb_width_h4: bbWidthH4,
       bb_width_percentile: bbPctH4,
       adx_h4: adxH4,
+      gvz: gvzVal,
+      gvz_percentile: gvzPct,
     });
   }
 
@@ -301,13 +325,16 @@ export function classifyRegime(
   rangeLow: number,
   compressionThreshold: number,
   expansionThreshold: number,
-  midpointBandPct: number
+  midpointBandPct: number,
+  gvzConfig?: { enabled: boolean; rangeThreshold: number; trendThreshold: number }
 ): RegimeState {
   const price = row.close;
   const atrH4 = row.atr_h4;
   const bbWidth = row.bb_width_h4;
   const bbPercentile = row.bb_width_percentile ?? 50;
   const adxH4 = row.adx_h4;
+  const gvzPct = row.gvz_percentile ?? 50;
+  const hasGVZ = !isNaN(row.gvz) && gvzConfig?.enabled;
   const rangeWidth = rangeHigh - rangeLow;
 
   if (isNaN(atrH4) || isNaN(avgAtrH4) || avgAtrH4 <= 0 || rangeWidth <= 0) {
@@ -325,6 +352,9 @@ export function classifyRegime(
   const adxConfirmsTrend = isNaN(adxH4) || adxH4 > 25;
 
   if (atrExpanding && (priceAboveRange || priceBelowRange) && adxConfirmsTrend) {
+    if (hasGVZ && gvzPct < (gvzConfig!.rangeThreshold)) {
+      return "no_trade";
+    }
     return "trend";
   }
 
@@ -339,6 +369,9 @@ export function classifyRegime(
   const priceInsideRange = price >= rangeLow && price <= rangeHigh;
 
   if (atrFlat && priceInsideRange && (compressed || atrH4 <= avgAtrH4)) {
+    if (hasGVZ && gvzPct > (gvzConfig!.trendThreshold)) {
+      return "no_trade";
+    }
     return "range";
   }
 

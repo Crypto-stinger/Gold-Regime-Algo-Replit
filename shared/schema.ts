@@ -60,6 +60,9 @@ export const backtestConfigSchema = z.object({
   spreadPoints: z.number().min(0).max(5).default(0.30),
   slippagePoints: z.number().min(0).max(5).default(0.10),
   commissionPerLot: z.number().min(0).max(50).default(0),
+  gvzEnabled: z.boolean().default(true),
+  gvzRangeThreshold: z.number().min(5).max(50).default(25),
+  gvzTrendThreshold: z.number().min(50).max(95).default(75),
 });
 
 export type BacktestConfig = z.infer<typeof backtestConfigSchema>;
@@ -82,6 +85,8 @@ export type EnrichedCandle = Candle & {
   bb_width_h4: number;
   bb_width_percentile: number;
   adx_h4: number;
+  gvz: number;
+  gvz_percentile: number;
 };
 
 export type Trade = {
@@ -226,4 +231,5 @@ export type UploadedData = {
   h4: Candle[];
   daily: Candle[];
   events?: { timestamp: string }[];
+  gvz?: { date: string; value: number }[];
 };

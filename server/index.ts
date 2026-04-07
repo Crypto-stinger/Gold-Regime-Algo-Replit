@@ -3,7 +3,7 @@ import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import https from "https";
-import { loadCachedDataFromDB, autoRefreshIfStale } from "./data-fetcher";
+import { loadCachedDataFromDB, autoRefreshIfStale, fetchGVZData } from "./data-fetcher";
 import { autoConnectAndTrade } from "./routes";
 import { startGoldviewfxScheduler } from "./goldviewfx-fetcher";
 import { setupAuth, registerAuthRoutes, isAuthenticated } from "./replit_integrations/auth";
@@ -160,6 +160,12 @@ app.get("/healthz", (_req, res) => {
           const refreshed = await autoRefreshIfStale();
           if (refreshed) {
             log(`Auto-refresh complete — data updated to latest`, "startup");
+          }
+          try {
+            await fetchGVZData();
+            log(`GVZ data loaded`, "startup");
+          } catch (err: any) {
+            log(`GVZ fetch failed: ${err.message}`, "startup");
           }
         })
         .catch((err: any) => {

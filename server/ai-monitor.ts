@@ -1,6 +1,6 @@
 import { openai as replit_openai } from "./replit_integrations/audio/client";
 import { storage } from "./storage";
-import { getCachedData, getDataFreshness } from "./data-fetcher";
+import { getCachedData, getDataFreshness, getLatestGVZ, getGVZPercentileForValue } from "./data-fetcher";
 import { getLockedParams } from "./locked-params";
 import { calcATR, calcBBWidth } from "./regime-engine";
 import { getWatchdogStatus } from "./system-watchdog";
@@ -122,6 +122,7 @@ ${recentWatchdogErrors || 'No errors'}
 ## CURRENT STATE
 - Price: $${state.currentPrice.toFixed(2)}
 - Regime: ${state.regime}
+- GVZ (Gold Volatility Index): ${(() => { const g = getLatestGVZ(); return g ? `${Number(g.value).toFixed(1)} (P${getGVZPercentileForValue(Number(g.value))}, date=${g.date})` : 'N/A'; })()}
 - Positions: ${state.positions.length} open
 - Today's P&L: $${state.dailyPnl.toFixed(2)}
 - Total P&L: $${state.totalPnl.toFixed(2)}
