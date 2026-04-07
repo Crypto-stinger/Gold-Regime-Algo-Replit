@@ -43,7 +43,8 @@ The application employs a decoupled frontend-backend architecture.
 ## External Dependencies
 -   **Twelve Data**: For real-time and historical XAUUSD prices and Asian market indices.
 -   **Finnhub**: Optionally for enriching the economic event calendar with earnings data.
--   **PostgreSQL**: Primary database for all persistent data (market data, backtest results, strategies, locked parameters, analyst ideas).
+-   **FRED (Federal Reserve Economic Data)**: GVZ (Gold Volatility Index, series GVZCLS) via JSON API. Requires `FRED_API_KEY` (free). Falls back to CSV endpoint if no key set.
+-   **PostgreSQL**: Primary database for all persistent data (market data, backtest results, strategies, locked parameters, analyst ideas, GVZ data).
 -   **OpenAI API**: Used by the AI Advisor for natural language processing, strategy analysis, and tool-calling (specifically `gpt-4o`).
 -   **cTrader Open API**: For cloud live trading, utilizing WebSocket communication with a binary Protobuf protocol.
 
@@ -70,4 +71,5 @@ All immediate-tier improvements implemented and active:
 5. **Breakeven stop at 1R**: `trailingStopEnabled=true`, `trailingStopTriggerR=1`. Stop moves to breakeven when unrealized profit reaches 1R.
 6. **ATR(10) for stops**: `atrStopPeriod=10` (separate from `atrPeriod=14` used for H4 regime classification). Shorter ATR period gives more responsive stop placement.
 7. **Extended news blackout**: `newsAfterMin=90` (was 30). Keeps traders out for 90 minutes after high-impact news events. `newsBeforeMin` stays at 30.
+8. **GVZ (Gold Volatility Index) integration** (Tier 2): Fetches CBOE GVZ data from FRED API (series GVZCLS). 252-day rolling percentile rank used as regime confirmation signal: GVZ percentile < 25 confirms range, > 75 confirms trend. When BB width and GVZ disagree, regime becomes `no_trade`. Stored in `gvz_data` table, refreshed daily. Locked params: `gvzEnabled=true`, `gvzRangeThreshold=25`, `gvzTrendThreshold=75`. Displayed on live trading dashboard with value, percentile badge, and regime hint. Fed into AI Monitor context.
 8. **V2 migration**: New defaults are auto-applied via `_v2Applied` flag in `locked-params.ts`. Once applied, user can customize via Settings page.
