@@ -60,6 +60,9 @@ interface LiveStatus {
     params: Record<string, any>;
     lastUpdate: string;
   } | null;
+  tradeCounts?: { today: number; thisWeek: number; thisMonth: number; allTime: number };
+  gvz?: { value: number; date: string; percentile: number };
+  cot?: { netPosition: number; noncommLong: number; noncommShort: number; openInterest: number; date: string; percentile: number; sentiment: string };
 }
 
 const PnlValue = memo(function PnlValue({ value, size = "md", prefix = "$" }: { value: number; size?: "sm" | "md" | "lg" | "xl"; prefix?: string }) {

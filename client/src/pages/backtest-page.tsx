@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
@@ -18,13 +18,19 @@ import { apiRequest } from "@/lib/queryClient";
 import { parseCSV, readFileAsText } from "@/lib/csv-parser";
 import { backtestConfigSchema, type BacktestConfig, type BacktestResult, type Candle } from "@shared/schema";
 import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
 import { format, parse } from "date-fns";
 import {
-  FlaskConical, Loader2, TrendingUp, Target, AlertCircle, Upload,
+  FlaskConical, Loader2, TrendingUp, TrendingDown, Target, AlertCircle, Upload,
   FileCheck, CheckCircle2, Shield, RefreshCw, Globe, Newspaper, BarChart3,
   Wifi, WifiOff, Database, CalendarDays, HardDrive, Zap, Brain,
-  Sparkles, Play, X,
+  Sparkles, Play, X, Activity, Trophy, Ban, Search, Trash2, Clock, Eye, Rocket, Save, ArrowRight,
 } from "lucide-react";
+import {
+  Area, AreaChart, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer,
+  PieChart, Pie, Cell, Legend, BarChart, Bar,
+} from "recharts";
+import { ExportMenu } from "@/components/export-menu";
 
 type MarketStatus = {
   keys: { twelveData: boolean; finnhub: boolean };
@@ -91,6 +97,64 @@ export default function BacktestPage() {
   const [autoTuneMaxDD, setAutoTuneMaxDD] = useState(25);
   const [autoTunePolling, setAutoTunePolling] = useState(false);
   const [autoTuneResult, setAutoTuneResult] = useState<AutoTuneResult | null>(null);
+  const [selectedResultId, setSelectedResultId] = useState<string | null>(null);
+
+  type BacktestSummary = Omit<BacktestResult, "trades" | "equityCurve"> & { tradeCount: number };
+
+  const { data: backtests } = useQuery<BacktestSummary[]>({
+    queryKey: ["/api/backtests"],
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
+
+  const activeResultId = selectedResultId ?? backtests?.[0]?.id ?? null;
+
+  const { data: fullResult, isLoading: loadingResult } = useQuery<BacktestResult>({
+    queryKey: ["/api/backtest", activeResultId],
+    enabled: !!activeResultId,
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      await apiRequest("DELETE", `/api/backtest/${id}`);
+    },
+    onSuccess: (_data, deletedId) => {
+      if (selectedResultId === deletedId) setSelectedResultId(null);
+      queryClient.invalidateQueries({ queryKey: ["/api/backtests"] });
+    },
+  });
+
+  const saveStrategyMutation = useMutation({
+    mutationFn: async (bt: BacktestSummary) => {
+      const name = prompt("Name this strategy:", `Strategy ${new Date(bt.createdAt).toLocaleDateString()} (${bt.stats.returnPct}% return)`);
+      if (!name) throw new Error("cancelled");
+      await apiRequest("POST", "/api/strategies", {
+        name,
+        category: Number(bt.stats.returnPct) >= 100 ? "HIGH" : Number(bt.stats.returnPct) >= 30 ? "MED" : "LOW",
+        config: bt.config,
+        stats: bt.stats,
+        diagnostics: (bt as any).diagnostics ?? null,
+        notes: `Saved from backtest ${bt.id.slice(0, 8)} — ${bt.stats.totalTrades} trades, ${bt.stats.winRate}% win, ${bt.stats.profitFactor} PF`,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/strategies"] });
+      toast({ title: "Strategy saved", description: "You can view and export it from the Advisor page." });
+    },
+    onError: (err: Error) => {
+      if (err.message !== "cancelled") {
+        toast({ title: "Failed to save strategy", description: err.message, variant: "destructive" });
+      }
+    },
+  });
+
+  const handleImplement = (config: Record<string, any>) => {
+    const { startDate, endDate, ...params } = config;
+    form.reset({ ...form.getValues(), ...params });
+    toast({ title: "Config applied", description: "Parameters loaded from selected backtest." });
+  };
 
   const { data: marketStatus, refetch: refetchStatus } = useQuery<MarketStatus>({
     queryKey: ["/api/market/status"],
@@ -341,11 +405,14 @@ export default function BacktestPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/backtests"] });
       queryClient.invalidateQueries({ queryKey: ["/api/backtests/leaderboard"] });
       queryClient.setQueryData(["/api/backtest", result.id], result);
+      setSelectedResultId(result.id);
       toast({
         title: "Backtest complete",
         description: `${result.stats.totalTrades} trades (${result.stats.rangeTrades} range, ${result.stats.trendTrades} trend) — ${result.stats.winRate}% win rate`,
       });
-      navigate("/");
+      setTimeout(() => {
+        document.getElementById("backtest-results")?.scrollIntoView({ behavior: "smooth" });
+      }, 100);
     },
     onError: (err) => {
       toast({ title: "Backtest failed", description: err.message, variant: "destructive" });
@@ -1721,6 +1788,493 @@ export default function BacktestPage() {
             </CardContent>
           </Card>
         </div>
+      </div>
+
+      {/* Backtest Results Section */}
+      <div id="backtest-results" className="px-6 pb-6">
+        {(fullResult || loadingResult) && (
+          <div className="space-y-6 mt-6 pt-6 border-t">
+            <div className="flex items-center justify-between gap-4 flex-wrap">
+              <div>
+                <h2 className="text-lg font-semibold flex items-center gap-2" data-testid="heading-results">
+                  <FlaskConical className="w-5 h-5 text-primary" />
+                  Backtest Results
+                </h2>
+                <p className="text-sm text-muted-foreground mt-0.5">
+                  {selectedResultId ? "Viewing saved backtest" : "Latest backtest"}
+                  {fullResult?.dataSource === "synthetic" && " — Synthetic Data"}
+                  {fullResult?.dataSource === "real" && " — Real Data"}
+                  {fullResult?.config?.startDate && fullResult?.config?.endDate && (
+                    <span className="ml-2 text-xs">({fullResult.config.startDate} — {fullResult.config.endDate})</span>
+                  )}
+                </p>
+              </div>
+              {fullResult && <ExportMenu result={fullResult} />}
+            </div>
+
+            {(() => {
+              const stats = fullResult?.stats;
+              const recentTrades = fullResult?.trades.slice(-10).reverse() ?? [];
+              const regimePie = fullResult ? [
+                { name: "Range", value: fullResult.regimeCounts.range, fill: "hsl(200,70%,45%)" },
+                { name: "Trend", value: fullResult.regimeCounts.trend, fill: "hsl(43,84%,45%)" },
+                { name: "No Trade", value: fullResult.regimeCounts.no_trade, fill: "hsl(0,0%,55%)" },
+              ] : [];
+              const regimeTradePie = stats ? [
+                { name: "Range", value: stats.rangeTrades, fill: "hsl(200,70%,45%)" },
+                { name: "Trend", value: stats.trendTrades, fill: "hsl(43,84%,45%)" },
+              ] : [];
+
+              return (
+                <>
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    <Card data-testid="card-stat-final-balance">
+                      <CardContent className="pt-5 pb-4 px-5">
+                        {loadingResult ? <div className="space-y-2"><Skeleton className="h-4 w-24" /><Skeleton className="h-8 w-16" /></div> : (
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="text-xs text-muted-foreground font-medium uppercase tracking-wide mb-1">Final Balance</div>
+                              <div className={`text-2xl font-bold leading-tight ${stats && stats.netPnl >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`} data-testid="value-final-balance">
+                                {stats ? `$${stats.finalBalance.toLocaleString()}` : "--"}
+                              </div>
+                              {stats && <div className="text-xs text-muted-foreground mt-0.5">Started ${fullResult!.config.startingBalance.toLocaleString()}</div>}
+                            </div>
+                            <div className="w-9 h-9 rounded-md bg-primary/10 flex items-center justify-center shrink-0 mt-0.5">
+                              {stats && stats.netPnl >= 0 ? <TrendingUp className="w-4 h-4 text-primary" /> : <TrendingDown className="w-4 h-4 text-primary" />}
+                            </div>
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                    <Card data-testid="card-stat-net-return">
+                      <CardContent className="pt-5 pb-4 px-5">
+                        {loadingResult ? <div className="space-y-2"><Skeleton className="h-4 w-24" /><Skeleton className="h-8 w-16" /></div> : (
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="text-xs text-muted-foreground font-medium uppercase tracking-wide mb-1">Net Return</div>
+                              <div className={`text-2xl font-bold leading-tight ${stats && stats.netPnl >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`} data-testid="value-net-return">
+                                {stats ? `${stats.returnPct > 0 ? "+" : ""}${stats.returnPct}%` : "--"}
+                              </div>
+                              {stats && <div className="text-xs text-muted-foreground mt-0.5">${stats.netPnl >= 0 ? "+" : ""}{stats.netPnl.toFixed(2)} P&L</div>}
+                            </div>
+                            <div className="w-9 h-9 rounded-md bg-primary/10 flex items-center justify-center shrink-0 mt-0.5"><Activity className="w-4 h-4 text-primary" /></div>
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                    <Card data-testid="card-stat-win-rate">
+                      <CardContent className="pt-5 pb-4 px-5">
+                        {loadingResult ? <div className="space-y-2"><Skeleton className="h-4 w-24" /><Skeleton className="h-8 w-16" /></div> : (
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="text-xs text-muted-foreground font-medium uppercase tracking-wide mb-1">Win Rate</div>
+                              <div className={`text-2xl font-bold leading-tight ${stats && stats.winRate >= 40 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`} data-testid="value-win-rate">
+                                {stats ? `${stats.winRate}%` : "--"}
+                              </div>
+                              {stats && <div className="text-xs text-muted-foreground mt-0.5">{stats.wins}W / {stats.losses}L</div>}
+                            </div>
+                            <div className="w-9 h-9 rounded-md bg-primary/10 flex items-center justify-center shrink-0 mt-0.5"><Target className="w-4 h-4 text-primary" /></div>
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                    <Card data-testid="card-stat-profit-factor">
+                      <CardContent className="pt-5 pb-4 px-5">
+                        {loadingResult ? <div className="space-y-2"><Skeleton className="h-4 w-24" /><Skeleton className="h-8 w-16" /></div> : (
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="text-xs text-muted-foreground font-medium uppercase tracking-wide mb-1">Profit Factor</div>
+                              <div className={`text-2xl font-bold leading-tight ${stats && stats.profitFactor >= 1.5 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`} data-testid="value-profit-factor">
+                                {stats ? `${stats.profitFactor}x` : "--"}
+                              </div>
+                              {stats && <div className="text-xs text-muted-foreground mt-0.5">Max DD: {stats.maxDrawdownPct.toFixed(1)}%</div>}
+                            </div>
+                            <div className="w-9 h-9 rounded-md bg-primary/10 flex items-center justify-center shrink-0 mt-0.5"><Trophy className="w-4 h-4 text-primary" /></div>
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                  </div>
+
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    <Card><CardContent className="pt-5 pb-4 px-5">
+                      {loadingResult ? <div className="space-y-2"><Skeleton className="h-4 w-24" /><Skeleton className="h-8 w-16" /></div> : (
+                        <div className="flex items-start justify-between gap-2"><div>
+                          <div className="text-xs text-muted-foreground font-medium uppercase tracking-wide mb-1">Total Trades</div>
+                          <div className="text-2xl font-bold leading-tight" data-testid="value-total-trades">{stats ? `${stats.totalTrades}` : "--"}</div>
+                          {stats && <div className="text-xs text-muted-foreground mt-0.5">Avg R: {stats.avgR}R</div>}
+                        </div><div className="w-9 h-9 rounded-md bg-primary/10 flex items-center justify-center shrink-0 mt-0.5"><BarChart3 className="w-4 h-4 text-primary" /></div></div>
+                      )}
+                    </CardContent></Card>
+                    <Card><CardContent className="pt-5 pb-4 px-5">
+                      {loadingResult ? <div className="space-y-2"><Skeleton className="h-4 w-24" /><Skeleton className="h-8 w-16" /></div> : (
+                        <div className="flex items-start justify-between gap-2"><div>
+                          <div className="text-xs text-muted-foreground font-medium uppercase tracking-wide mb-1">Range Trades</div>
+                          <div className={`text-2xl font-bold leading-tight ${stats && stats.rangePnl >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`} data-testid="value-range-trades">{stats ? `${stats.rangeTrades}` : "--"}</div>
+                          {stats && <div className="text-xs text-muted-foreground mt-0.5">Win {stats.rangeWinRate}% · ${stats.rangePnl.toFixed(0)}</div>}
+                        </div><div className="w-9 h-9 rounded-md bg-primary/10 flex items-center justify-center shrink-0 mt-0.5"><Activity className="w-4 h-4 text-primary" /></div></div>
+                      )}
+                    </CardContent></Card>
+                    <Card><CardContent className="pt-5 pb-4 px-5">
+                      {loadingResult ? <div className="space-y-2"><Skeleton className="h-4 w-24" /><Skeleton className="h-8 w-16" /></div> : (
+                        <div className="flex items-start justify-between gap-2"><div>
+                          <div className="text-xs text-muted-foreground font-medium uppercase tracking-wide mb-1">Trend Trades</div>
+                          <div className={`text-2xl font-bold leading-tight ${stats && stats.trendPnl >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`} data-testid="value-trend-trades">{stats ? `${stats.trendTrades}` : "--"}</div>
+                          {stats && <div className="text-xs text-muted-foreground mt-0.5">Win {stats.trendWinRate}% · ${stats.trendPnl.toFixed(0)}</div>}
+                        </div><div className="w-9 h-9 rounded-md bg-primary/10 flex items-center justify-center shrink-0 mt-0.5"><TrendingUp className="w-4 h-4 text-primary" /></div></div>
+                      )}
+                    </CardContent></Card>
+                    <Card><CardContent className="pt-5 pb-4 px-5">
+                      {loadingResult ? <div className="space-y-2"><Skeleton className="h-4 w-24" /><Skeleton className="h-8 w-16" /></div> : (
+                        <div className="flex items-start justify-between gap-2"><div>
+                          <div className="text-xs text-muted-foreground font-medium uppercase tracking-wide mb-1">No-Trade Bars</div>
+                          <div className="text-2xl font-bold leading-tight" data-testid="value-no-trade-bars">{stats ? `${stats.noTradeBarCount.toLocaleString()}` : "--"}</div>
+                          <div className="text-xs text-muted-foreground mt-0.5">Bars filtered out</div>
+                        </div><div className="w-9 h-9 rounded-md bg-primary/10 flex items-center justify-center shrink-0 mt-0.5"><Ban className="w-4 h-4 text-primary" /></div></div>
+                      )}
+                    </CardContent></Card>
+                  </div>
+
+                  {fullResult?.diagnostics && (
+                    <Card>
+                      <CardHeader className="pb-2 flex flex-row items-center gap-2">
+                        <div className="w-7 h-7 rounded-md bg-primary/10 flex items-center justify-center shrink-0">
+                          <Search className="w-3.5 h-3.5 text-primary" />
+                        </div>
+                        <div>
+                          <CardTitle className="text-base">Filter Diagnostics</CardTitle>
+                          <CardDescription className="text-xs">Where bars are being blocked in the decision chain</CardDescription>
+                        </div>
+                      </CardHeader>
+                      <CardContent>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                          {[
+                            { label: "Session Block", value: fullResult.diagnostics.blockedBySession, color: "text-muted-foreground" },
+                            { label: "News Block", value: fullResult.diagnostics.blockedByNews, color: "text-muted-foreground" },
+                            { label: "Gap Block", value: fullResult.diagnostics.blockedByGap, color: "text-muted-foreground" },
+                            { label: "Midpoint Block", value: fullResult.diagnostics.blockedByMidpointBand, color: "text-amber-600 dark:text-amber-400" },
+                            { label: "Retest Dist Block", value: fullResult.diagnostics.blockedByRetestDistance, color: "text-amber-600 dark:text-amber-400" },
+                            { label: "Narrow Range Block", value: fullResult.diagnostics.blockedByNarrowRange, color: "text-amber-600 dark:text-amber-400" },
+                            { label: "Extreme ATR Block", value: fullResult.diagnostics.blockedByExtremeATR, color: "text-amber-600 dark:text-amber-400" },
+                            { label: "Wick Ratio Block", value: fullResult.diagnostics.blockedByWickRatio, color: "text-amber-600 dark:text-amber-400" },
+                            { label: "Compression Block", value: fullResult.diagnostics.blockedByCompression, color: "text-amber-600 dark:text-amber-400" },
+                            { label: "Expansion Block", value: fullResult.diagnostics.blockedByExpansion, color: "text-amber-600 dark:text-amber-400" },
+                            { label: "Peak Hours Block", value: fullResult.diagnostics.blockedByPeakHours || 0, color: "text-muted-foreground" },
+                            { label: "Avoid Hours Block", value: fullResult.diagnostics.blockedByAvoidHours || 0, color: "text-muted-foreground" },
+                            { label: "Max Trades/Day", value: fullResult.diagnostics.blockedByMaxTradesPerDay, color: "text-muted-foreground" },
+                            { label: "Max Drawdown", value: fullResult.diagnostics.blockedByMaxDrawdown, color: "text-destructive" },
+                            { label: "Daily Loss Limit", value: fullResult.diagnostics.blockedByDailyLossLimit, color: "text-destructive" },
+                            { label: "Consec Loss Pause", value: fullResult.diagnostics.blockedByConsecutiveLossLimit, color: "text-destructive" },
+                            { label: "Reduced Size (Loss)", value: fullResult.diagnostics.reducedSizeAfterLossCount, color: "text-amber-600 dark:text-amber-400" },
+                            { label: "ATR Risk Scaled", value: fullResult.diagnostics.atrScaledRiskCount, color: "text-amber-600 dark:text-amber-400" },
+                            { label: "2nd Trade Reduced", value: fullResult.diagnostics.secondTradeReducedRiskCount, color: "text-amber-600 dark:text-amber-400" },
+                            { label: "Buy Candidates", value: fullResult.diagnostics.buyCandidates, color: "text-emerald-600 dark:text-emerald-400" },
+                            { label: "Sell Candidates", value: fullResult.diagnostics.sellCandidates, color: "text-red-500 dark:text-red-400" },
+                            { label: "Accepted Buys", value: fullResult.diagnostics.acceptedBuyTrades, color: "text-emerald-600 dark:text-emerald-400" },
+                            { label: "Accepted Sells", value: fullResult.diagnostics.acceptedSellTrades, color: "text-red-500 dark:text-red-400" },
+                          ].map(({ label, value, color }) => (
+                            <div key={label} className="bg-muted/40 rounded-md p-2.5" data-testid={`diag-${label.toLowerCase().replace(/[\s\/]/g, "-")}`}>
+                              <div className="text-xs text-muted-foreground mb-0.5">{label}</div>
+                              <div className={`text-lg font-bold font-mono ${color}`}>{(value ?? 0).toLocaleString()}</div>
+                            </div>
+                          ))}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  )}
+
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                    <Card className="lg:col-span-2">
+                      <CardHeader className="pb-2">
+                        <CardTitle className="text-base">Equity Curve</CardTitle>
+                        <CardDescription className="text-xs">Balance over time</CardDescription>
+                      </CardHeader>
+                      <CardContent>
+                        {loadingResult ? <Skeleton className="h-52 w-full" /> : (
+                          <ResponsiveContainer width="100%" height={208}>
+                            <AreaChart data={fullResult?.equityCurve} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
+                              <defs>
+                                <linearGradient id="balGrad" x1="0" y1="0" x2="0" y2="1">
+                                  <stop offset="5%" stopColor="hsl(43,84%,45%)" stopOpacity={0.25} />
+                                  <stop offset="95%" stopColor="hsl(43,84%,45%)" stopOpacity={0} />
+                                </linearGradient>
+                              </defs>
+                              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                              <XAxis dataKey="time" tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+                                tickFormatter={(v) => v?.substring(5, 10) ?? ""} interval="preserveStartEnd" />
+                              <YAxis tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+                                tickFormatter={(v) => `$${v}`} width={52} />
+                              <Tooltip contentStyle={{ background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: "6px", fontSize: 12 }}
+                                formatter={(val: number) => [`$${val.toLocaleString()}`, "Balance"]} />
+                              <Area type="monotone" dataKey="balance" stroke="hsl(43,84%,45%)" strokeWidth={2} fill="url(#balGrad)" dot={false} />
+                            </AreaChart>
+                          </ResponsiveContainer>
+                        )}
+                      </CardContent>
+                    </Card>
+
+                    <Card>
+                      <CardHeader className="pb-2">
+                        <CardTitle className="text-base">Regime Classification</CardTitle>
+                        <CardDescription className="text-xs">H1 bars by regime</CardDescription>
+                      </CardHeader>
+                      <CardContent>
+                        {loadingResult ? <Skeleton className="h-52 w-full" /> : (
+                          <ResponsiveContainer width="100%" height={208}>
+                            <PieChart>
+                              <Pie data={regimePie} cx="50%" cy="45%" outerRadius={68} dataKey="value"
+                                label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                                labelLine={false} fontSize={10}>
+                                {regimePie.map((e, i) => <Cell key={i} fill={e.fill} />)}
+                              </Pie>
+                              <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 11 }} />
+                            </PieChart>
+                          </ResponsiveContainer>
+                        )}
+                      </CardContent>
+                    </Card>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <Card>
+                      <CardHeader className="pb-2">
+                        <CardTitle className="text-base">Trades by Regime</CardTitle>
+                      </CardHeader>
+                      <CardContent>
+                        {loadingResult ? <Skeleton className="h-36 w-full" /> : (
+                          <ResponsiveContainer width="100%" height={140}>
+                            <PieChart>
+                              <Pie data={regimeTradePie} cx="50%" cy="50%" outerRadius={55} dataKey="value"
+                                label={({ name, value }) => `${name}: ${value}`} labelLine={false} fontSize={11}>
+                                {regimeTradePie.map((e, i) => <Cell key={i} fill={e.fill} />)}
+                              </Pie>
+                            </PieChart>
+                          </ResponsiveContainer>
+                        )}
+                      </CardContent>
+                    </Card>
+
+                    <Card>
+                      <CardHeader className="pb-2">
+                        <CardTitle className="text-base">Monthly P&L</CardTitle>
+                      </CardHeader>
+                      <CardContent>
+                        {loadingResult ? <Skeleton className="h-36 w-full" /> : (
+                          <ResponsiveContainer width="100%" height={140}>
+                            <BarChart data={fullResult?.monthlyReturns} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
+                              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+                              <XAxis dataKey="month" tick={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }}
+                                tickFormatter={(v) => v?.substring(5) ?? ""} />
+                              <YAxis tick={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }} tickFormatter={(v) => `${v}%`} width={32} />
+                              <Tooltip contentStyle={{ background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: "6px", fontSize: 12 }}
+                                formatter={(val: number) => [`${val.toFixed(2)}%`, "Return"]} />
+                              <Bar dataKey="return" radius={[3, 3, 0, 0]}>
+                                {(fullResult?.monthlyReturns ?? []).map((m, i) => (
+                                  <Cell key={i} fill={m.return >= 0 ? "hsl(43,84%,45%)" : "hsl(0,62%,50%)"} />
+                                ))}
+                              </Bar>
+                            </BarChart>
+                          </ResponsiveContainer>
+                        )}
+                      </CardContent>
+                    </Card>
+                  </div>
+
+                  {recentTrades.length > 0 && (
+                    <Card>
+                      <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2">
+                        <div>
+                          <CardTitle className="text-base">Recent Trades</CardTitle>
+                          <CardDescription className="text-xs">Last 10 closed positions</CardDescription>
+                        </div>
+                        <Button variant="outline" size="sm" asChild data-testid="button-view-all-trades">
+                          <Link href="/trades">View All <ArrowRight className="w-3 h-3 ml-1" /></Link>
+                        </Button>
+                      </CardHeader>
+                      <CardContent>
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-sm">
+                            <thead>
+                              <tr className="border-b text-xs text-muted-foreground">
+                                <th className="text-left pb-2 font-medium">Date</th>
+                                <th className="text-left pb-2 font-medium">Side</th>
+                                <th className="text-left pb-2 font-medium">Regime</th>
+                                <th className="text-left pb-2 font-medium">Reason</th>
+                                <th className="text-right pb-2 font-medium">Entry</th>
+                                <th className="text-right pb-2 font-medium">Exit</th>
+                                <th className="text-right pb-2 font-medium">P&L</th>
+                                <th className="text-right pb-2 font-medium">R</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {recentTrades.map((trade) => (
+                                <tr key={trade.id} className="border-b last:border-0" data-testid={`row-trade-${trade.id.slice(0, 8)}`}>
+                                  <td className="py-2 text-muted-foreground text-xs">{trade.exitTime.substring(0, 10)}</td>
+                                  <td className="py-2">
+                                    <Badge variant="outline" className={`text-xs ${trade.side === "buy" ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400" : "border-red-500/40 text-red-600 dark:text-red-400"}`}>
+                                      {trade.side === "buy" ? "Buy" : "Sell"}
+                                    </Badge>
+                                  </td>
+                                  <td className="py-2">
+                                    <Badge variant="outline" className={`text-xs ${trade.regime === "trend" ? "border-amber-500/40 text-amber-600 dark:text-amber-400" : "border-blue-500/40 text-blue-600 dark:text-blue-400"}`}>
+                                      {trade.regime}
+                                    </Badge>
+                                  </td>
+                                  <td className="py-2 text-xs text-muted-foreground">{trade.entryReason.replace(/_/g, " ")}</td>
+                                  <td className="py-2 text-right font-mono text-xs">{trade.entryPrice.toFixed(2)}</td>
+                                  <td className="py-2 text-right font-mono text-xs">{trade.exitPrice.toFixed(2)}</td>
+                                  <td className={`py-2 text-right font-mono text-xs font-medium ${trade.pnl >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`}>
+                                    {trade.pnl >= 0 ? "+" : ""}${trade.pnl.toFixed(2)}
+                                  </td>
+                                  <td className={`py-2 text-right font-mono text-xs ${trade.resultR >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`}>
+                                    {trade.resultR >= 0 ? "+" : ""}{trade.resultR}R
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  )}
+                </>
+              );
+            })()}
+          </div>
+        )}
+
+        {backtests && backtests.length > 0 && (
+          <Card className="mt-6">
+            <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Clock className="w-4 h-4" />
+                  Backtest History
+                </CardTitle>
+                <CardDescription className="text-xs">{backtests.length} saved results — click to view, compare, or delete</CardDescription>
+              </div>
+              {selectedResultId && (
+                <Button variant="outline" size="sm" onClick={() => setSelectedResultId(null)} data-testid="button-view-latest">
+                  View Latest
+                </Button>
+              )}
+            </CardHeader>
+            <CardContent>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b text-xs text-muted-foreground">
+                      <th className="text-left pb-2 font-medium">Run Date</th>
+                      <th className="text-left pb-2 font-medium">Test Period</th>
+                      <th className="text-left pb-2 font-medium">Source</th>
+                      <th className="text-right pb-2 font-medium">Trades</th>
+                      <th className="text-right pb-2 font-medium">Win%</th>
+                      <th className="text-right pb-2 font-medium">PF</th>
+                      <th className="text-right pb-2 font-medium">Return</th>
+                      <th className="text-right pb-2 font-medium">Max DD</th>
+                      <th className="text-right pb-2 font-medium">RR</th>
+                      <th className="text-right pb-2 font-medium">Risk%</th>
+                      <th className="text-center pb-2 font-medium">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {backtests.map((bt) => {
+                      const isActive = bt.id === activeResultId;
+                      return (
+                        <tr
+                          key={bt.id}
+                          className={`border-b last:border-0 cursor-pointer transition-colors ${isActive ? "bg-primary/5 border-primary/20" : "hover:bg-muted/50"}`}
+                          onClick={() => setSelectedResultId(bt.id)}
+                          data-testid={`row-backtest-${bt.id.slice(0, 8)}`}
+                        >
+                          <td className="py-2 text-muted-foreground text-xs font-mono">
+                            {new Date(bt.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                          </td>
+                          <td className="py-2 text-muted-foreground text-[10px]" data-testid={`text-period-${bt.id.slice(0, 8)}`}>
+                            {(() => {
+                              const s = bt.config.startDate;
+                              const e = bt.config.endDate;
+                              if (s && e) {
+                                const sd = new Date(s);
+                                const ed = new Date(e);
+                                const diffD = Math.round((ed.getTime() - sd.getTime()) / 86400000);
+                                const w = Math.floor(diffD / 7);
+                                return `${sd.toLocaleDateString(undefined, { month: "short", day: "numeric" })} - ${ed.toLocaleDateString(undefined, { month: "short", day: "numeric" })} (${w}w)`;
+                              }
+                              return "Full range";
+                            })()}
+                          </td>
+                          <td className="py-2">
+                            <Badge variant="outline" className={`text-xs ${bt.dataSource === "real" ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400" : "border-amber-500/40 text-amber-600 dark:text-amber-400"}`}>
+                              {bt.dataSource === "real" ? "Real" : "Synth"}
+                            </Badge>
+                          </td>
+                          <td className="py-2 text-right font-mono text-xs">{bt.tradeCount}</td>
+                          <td className="py-2 text-right font-mono text-xs">{bt.stats.winRate}%</td>
+                          <td className="py-2 text-right font-mono text-xs">{bt.stats.profitFactor}</td>
+                          <td className={`py-2 text-right font-mono text-xs font-medium ${bt.stats.returnPct >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`}>
+                            {bt.stats.returnPct >= 0 ? "+" : ""}{bt.stats.returnPct}%
+                          </td>
+                          <td className={`py-2 text-right font-mono text-xs ${bt.stats.maxDrawdownPct <= 20 ? "text-emerald-600 dark:text-emerald-400" : bt.stats.maxDrawdownPct <= 40 ? "text-amber-600 dark:text-amber-400" : "text-red-500 dark:text-red-400"}`}>
+                            {bt.stats.maxDrawdownPct}%
+                          </td>
+                          <td className="py-2 text-right font-mono text-xs">{bt.config.rewardRatio}:1</td>
+                          <td className="py-2 text-right font-mono text-xs">{bt.config.riskPerTradePct ?? "-"}%</td>
+                          <td className="py-2 text-center">
+                            <div className="flex items-center justify-center gap-1">
+                              {isActive && <Eye className="w-3.5 h-3.5 text-primary" />}
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-6 w-6 p-0 text-muted-foreground hover:text-emerald-600"
+                                title="Use these params"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleImplement(bt.config as any);
+                                }}
+                                data-testid={`button-implement-${bt.id.slice(0, 8)}`}
+                              >
+                                <Rocket className="w-3.5 h-3.5" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-6 w-6 p-0 text-muted-foreground hover:text-blue-600"
+                                title="Save as strategy"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  saveStrategyMutation.mutate(bt);
+                                }}
+                                data-testid={`button-save-strategy-${bt.id.slice(0, 8)}`}
+                              >
+                                <Save className="w-3.5 h-3.5" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
+                                title="Delete backtest"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (confirm("Delete this backtest result?")) {
+                                    deleteMutation.mutate(bt.id);
+                                  }
+                                }}
+                                data-testid={`button-delete-${bt.id.slice(0, 8)}`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+        )}
       </div>
     </div>
   );
