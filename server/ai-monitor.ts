@@ -1,7 +1,7 @@
 import { openai as replit_openai } from "./replit_integrations/audio/client";
 import { storage } from "./storage";
 import { getCachedData, getDataFreshness, getLatestGVZ, getGVZPercentileForValue, getLatestCOT, getLatestSGE } from "./data-fetcher";
-import { getHMMState } from "./hmm-engine";
+import { getHMMState, getLastHMMClassification } from "./hmm-engine";
 import { getLockedParams } from "./locked-params";
 import { calcATR, calcBBWidth, calcVolumeProfile } from "./regime-engine";
 import { getWatchdogStatus } from "./system-watchdog";
@@ -131,7 +131,7 @@ Market status: ${(() => { const d = new Date(); const day = d.getUTCDay(); const
 - GVZ (Gold Volatility Index): ${(() => { const g = getLatestGVZ(); return g ? `${Number(g.value).toFixed(1)} (P${getGVZPercentileForValue(Number(g.value))}, date=${g.date})` : 'N/A'; })()}
 - COT (Commitment of Traders): ${(() => { const c = getLatestCOT(); return c ? `Net ${c.netPosition.toLocaleString()} (P${c.percentile}, ${c.sentiment}, date=${c.date})` : 'N/A'; })()}
 - SGE Premium: ${(() => { const s = getLatestSGE(); return s ? `$${s.premium.toFixed(2)}/oz (date=${s.date}) — ${s.premium > 10 ? 'BULLISH (strong Chinese demand)' : s.premium < -5 ? 'BEARISH (discount)' : 'NEUTRAL'}` : 'N/A'; })()}
-- HMM (Hidden Markov Model): ${(() => { const h = getHMMState(); if (!h || !h.trained) return 'Not trained yet'; return `Trained on ${h.nSamples} samples at ${h.trainedAt}. States: ${h.emissions.join(' | ')}`; })()}
+- HMM (Hidden Markov Model): ${(() => { const h = getHMMState(); const cls = getLastHMMClassification(); if (!h || !h.trained) return 'Not trained yet'; const meta = `Trained on ${h.nSamples} samples`; if (!cls) return `${meta} — no recent classification`; const label = cls.state === 'low_vol' ? 'LOW VOL (range-confirming)' : cls.state === 'high_vol' ? 'HIGH VOL (trend-confirming)' : 'MEDIUM VOL (transitional)'; return `${meta} | Current: ${label} @ ${(cls.confidence * 100).toFixed(1)}% confidence | Probs: low=${(cls.probabilities.low_vol * 100).toFixed(0)}% med=${(cls.probabilities.medium_vol * 100).toFixed(0)}% high=${(cls.probabilities.high_vol * 100).toFixed(0)}%`; })()}
 - Volume Profile: ${(() => { if (params.volumeProfileEnabled === false) return 'DISABLED'; const h4 = getCachedData().h4; if (h4.length < 5) return 'Insufficient data'; const vpP = params.volumeProfilePeriod ?? 50; const vpB = params.volumeProfileBins ?? 24; const vpVA = params.volumeProfileValueAreaPct ?? 70; const end = Math.max(0, h4.length - 1); const start = Math.max(0, end - vpP + 1); const vp = calcVolumeProfile(h4.slice(start, end + 1), vpB, vpVA); if (vp.poc <= 0) return 'Insufficient data'; const p = state.currentPrice; const dist = Math.abs(p - vp.poc); const vaRange = vp.vah - vp.val; const proxRatio = vaRange > 0 ? dist / vaRange : 1; const nearPoc = proxRatio < (params.vpPocProximityPct ?? 0.15); const inside = p >= vp.val && p <= vp.vah; return `POC=$${vp.poc.toFixed(2)} VAH=$${vp.vah.toFixed(2)} VAL=$${vp.val.toFixed(2)} | Price ${inside ? 'INSIDE' : p > vp.vah ? 'ABOVE' : 'BELOW'} value area | ${nearPoc ? '⚠️ NEAR POC (congestion)' : '✅ Clear of POC'}`; })()}
 - Positions: ${state.positions.length} open
 - Today's P&L: $${state.dailyPnl.toFixed(2)}
@@ -165,6 +165,7 @@ COT Filter: ${params.cotEnabled !== false ? 'ENABLED' : 'DISABLED'} | Bullish th
 Avoid Hours: ${params.avoidHoursEnabled !== false ? 'ENABLED' : 'DISABLED'} | Hours (UTC): ${(params.avoidHoursUTC || [21,22,23,0]).join(',')}
 Peak Hours: ${params.peakHoursEnabled ? 'ENABLED' : 'DISABLED'}${params.peakHoursEnabled && params.peakHoursUTC?.length ? ' | Hours (UTC): ' + params.peakHoursUTC.join(',') : ''}
 Volume Profile: ${params.volumeProfileEnabled !== false ? 'ENABLED' : 'DISABLED'} | Period: ${params.volumeProfilePeriod ?? 50} H4 bars | Bins: ${params.volumeProfileBins ?? 24} | Value Area: ${params.volumeProfileValueAreaPct ?? 70}% | POC Proximity: ${((params.vpPocProximityPct ?? 0.15) * 100).toFixed(0)}%
+SGE Premium: ${params.sgeEnabled !== false ? 'ENABLED' : 'DISABLED'} | Bullish threshold: $${params.sgeBullishThreshold ?? 10}/oz | Bearish threshold: $${params.sgeBearishThreshold ?? -5}/oz
 HMM: ${params.hmmEnabled !== false ? 'ENABLED' : 'DISABLED'} | Confidence threshold: ${((params.hmmConfidenceThreshold ?? 0.6) * 100).toFixed(0)}%
 
 ## HMM (HIDDEN MARKOV MODEL) INTERPRETATION GUIDE
@@ -205,6 +206,15 @@ Volume Profile distributes traded volume across price levels from H4 candles to 
 - TREND TRADES: Breakouts are blocked if price hasn't cleared the value area (buy blocked if price < VAH, sell blocked if price > VAL) — true breakouts need to escape the high-volume zone.
 - Low Volume Nodes (LVN): Price zones between POC and VA edges with minimal volume — these are "air pockets" where price moves quickly through. Ideal breakout confirmation zones.
 - Track whether VP-filtered trades (clear of POC) outperform entries near POC. Note how POC/VAH/VAL act as support/resistance levels.
+
+## SGE (SHANGHAI GOLD EXCHANGE) PREMIUM INTERPRETATION GUIDE
+The SGE premium is the price difference between Shanghai gold and international spot gold in USD/oz — it measures Chinese physical demand pressure:
+- Premium > $10/oz = BULLISH — strong Chinese physical buying demand. Supports long positions, blocks trend short breakouts (don't sell against Chinese buying).
+- Premium > $20/oz = VERY BULLISH — exceptional demand, often during Chinese holidays or geopolitical uncertainty. Strong tailwind for longs.
+- Premium $0-10 = NEUTRAL — normal import economics, no strong directional bias.
+- Premium < -$5/oz = BEARISH/CAUTIONARY — SGE discount signals weak Chinese demand or capital outflows. Caution on longs, blocks trend long breakouts.
+- SGE premium is a DAILY filter — it changes slowly. Use it as a medium-term demand bias, not for intraday timing.
+- Track whether SGE-aligned trades (going long with high premium) outperform neutral trades. Note when premium shifts precede price moves.
 
 ## YOUR TASK
 Analyze the current market state and your recent performance. Generate NEW learnings or reinforce existing ones.

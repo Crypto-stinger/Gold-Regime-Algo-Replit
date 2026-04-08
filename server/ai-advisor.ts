@@ -5,7 +5,7 @@ import { backtestConfigSchema } from "../shared/schema";
 import type { AsianMarketSnapshot, EconomicEvent } from "./data-fetcher";
 import { runBacktest } from "./backtest";
 import { getCachedData, getDataFreshness, fetchLivePrice, ensureDataReady, getLatestGVZ, getGVZPercentileForValue, getLatestCOT, getLatestSGE } from "./data-fetcher";
-import { getHMMState } from "./hmm-engine";
+import { getHMMState, getLastHMMClassification, isHMMTrained } from "./hmm-engine";
 import { storage, type JournalEntry } from "./storage";
 import { calcATR, calcBBWidth, calcEMA, calcSMA, calcMACD, calcADX, calcOBV, calcVWAP, calcVolumeSMA, calcVolumeProfile } from "./regime-engine";
 import crypto from "crypto";
@@ -781,13 +781,26 @@ export async function getMarketSnapshot(): Promise<string> {
     parts.push(`Note: Premium >$10-15 = bullish bias (Chinese buying pressure). Sustained discount = cautionary for longs.`);
   }
 
-  const hmmState = getHMMState();
-  if (hmmState) {
-    parts.push(`\n=== HMM (HIDDEN MARKOV MODEL) ===`);
-    parts.push(`Trained: ${hmmState.trained ? 'YES' : 'NO'} (${hmmState.nSamples} samples, ${hmmState.trainedAt})`);
-    for (const em of hmmState.emissions) {
+  const hmmMeta = getHMMState();
+  const hmmClassification = getLastHMMClassification();
+  parts.push(`\n=== HMM (HIDDEN MARKOV MODEL) ===`);
+  if (hmmMeta && hmmMeta.trained) {
+    parts.push(`Trained: YES (${hmmMeta.nSamples} samples, ${hmmMeta.trainedAt})`);
+    for (const em of hmmMeta.emissions) {
       parts.push(`  ${em}`);
     }
+    if (hmmClassification) {
+      const stateLabel = hmmClassification.state === 'low_vol' ? 'LOW VOL (range-confirming)' : hmmClassification.state === 'high_vol' ? 'HIGH VOL (trend-confirming)' : 'MEDIUM VOL (transitional)';
+      parts.push(`Current HMM State: ${stateLabel}`);
+      parts.push(`Confidence: ${(hmmClassification.confidence * 100).toFixed(1)}%`);
+      parts.push(`State Probabilities: low_vol=${(hmmClassification.probabilities.low_vol * 100).toFixed(1)}%, medium_vol=${(hmmClassification.probabilities.medium_vol * 100).toFixed(1)}%, high_vol=${(hmmClassification.probabilities.high_vol * 100).toFixed(1)}%`);
+      const signal = hmmClassification.state === 'low_vol' ? 'Confirms RANGE — blocks trend breakout entries' : hmmClassification.state === 'high_vol' ? 'Confirms TREND — blocks range mean-reversion entries' : 'NEUTRAL — neither confirms nor blocks';
+      parts.push(`Signal: ${signal}`);
+    } else {
+      parts.push(`Current HMM State: No recent classification available`);
+    }
+  } else {
+    parts.push(`Trained: NO — HMM will train on first backtest run. Currently inactive.`);
   }
 
   const { getLockedParams: getSnapshotParams } = await import("./locked-params");
