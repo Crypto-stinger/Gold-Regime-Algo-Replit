@@ -5,7 +5,7 @@ import type {
   HourlyPerformance, DayOfWeekPerformance,
 } from "../shared/schema";
 import { addFeatures, classifyRegime, calcATR } from "./regime-engine";
-import { inSession, inEntryWindow, eventBlackout, midpointBlock, isBearishRejection, isBullishRejection, isGapBar, isSessionOpenCandle, buildORB, orbAligns, type SessionORB } from "./filters";
+import { inSession, inEntryWindow, eventBlackout, midpointBlock, isBearishRejection, isBullishRejection, isGapBar, isSessionOpenCandle, buildORB, orbAligns, inPeakHours, inAvoidHours, type SessionORB } from "./filters";
 
 function getParentH1Timestamp(ts: string): string {
   const d = new Date(ts);
@@ -161,6 +161,8 @@ export function runBacktest(
     blockedByCompression: 0,
     blockedByExpansion: 0,
     blockedByEntryWindow: 0,
+    blockedByPeakHours: 0,
+    blockedByAvoidHours: 0,
     blockedByMaxTradesPerDay: 0,
     blockedByMaxDrawdown: 0,
     blockedByDailyLossLimit: 0,
@@ -322,6 +324,18 @@ export function runBacktest(
 
     if (config.entryWindowBars > 0 && !inEntryWindow(ts, config.sessionMode, config.entryWindowBars)) {
       diagnostics.blockedByEntryWindow++;
+      regimeCounts.no_trade++;
+      continue;
+    }
+
+    if (config.avoidHoursEnabled && config.avoidHoursUTC && config.avoidHoursUTC.length > 0 && inAvoidHours(ts, config.avoidHoursUTC)) {
+      diagnostics.blockedByAvoidHours++;
+      regimeCounts.no_trade++;
+      continue;
+    }
+
+    if (config.peakHoursEnabled && config.peakHoursUTC && config.peakHoursUTC.length > 0 && !inPeakHours(ts, config.peakHoursUTC)) {
+      diagnostics.blockedByPeakHours++;
       regimeCounts.no_trade++;
       continue;
     }

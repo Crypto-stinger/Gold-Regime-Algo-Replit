@@ -25,7 +25,7 @@ type ParamGroup = {
 type ParamDef = {
   key: string;
   label: string;
-  type: "number" | "boolean" | "select";
+  type: "number" | "boolean" | "select" | "text";
   min?: number;
   max?: number;
   step?: number;
@@ -114,6 +114,10 @@ const paramGroups: ParamGroup[] = [
       { key: "entryWindowBars", label: "Entry Window Bars", type: "number", min: 0, max: 12, step: 1 },
       { key: "newsBeforeMin", label: "News Blackout Before (min)", type: "number", min: 0, max: 240, step: 5 },
       { key: "newsAfterMin", label: "News Blackout After (min)", type: "number", min: 0, max: 240, step: 5 },
+      { key: "avoidHoursEnabled", label: "Avoid Hours Filter", type: "boolean", description: "Block entries during low-liquidity hours (21-00 UTC)" },
+      { key: "avoidHoursUTC", label: "Avoid Hours (UTC)", type: "text", description: "Comma-separated UTC hours to avoid, e.g. 21,22,23,0" },
+      { key: "peakHoursEnabled", label: "Peak Hours Filter", type: "boolean", description: "Restrict entries to best-performing hours only" },
+      { key: "peakHoursUTC", label: "Peak Hours (UTC)", type: "text", description: "Comma-separated UTC hours to allow, e.g. 8,9,10,13,14" },
     ],
   },
   {
@@ -383,6 +387,18 @@ export default function SettingsPage() {
                                   />
                                   <span className="text-xs text-muted-foreground">{value ? "Enabled" : "Disabled"}</span>
                                 </div>
+                              ) : param.type === "text" ? (
+                                <Input
+                                  type="text"
+                                  value={Array.isArray(value) ? value.join(",") : String(value ?? "")}
+                                  onChange={(e) => {
+                                    const raw = e.target.value;
+                                    const arr = raw.split(",").map(s => s.trim()).filter(s => s !== "").map(Number).filter(n => !isNaN(n));
+                                    handleParamChange(param.key, arr);
+                                  }}
+                                  className="h-8 text-xs"
+                                  data-testid={`input-${param.key}`}
+                                />
                               ) : param.type === "select" ? (
                                 <Select
                                   value={String(value || "")}

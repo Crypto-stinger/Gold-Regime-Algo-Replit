@@ -217,6 +217,9 @@ export class LiveTrader extends EventEmitter {
 
     const inSession = this.isInSession(utcHour);
     const inEntryWindow = this.isInEntryWindow(utcHour);
+    const avoidHoursUTC = LOCKED_PARAMS.avoidHoursUTC || [21, 22, 23, 0];
+    const avoidHoursEnabled = LOCKED_PARAMS.avoidHoursEnabled !== false;
+    const notInAvoidHour = !(avoidHoursEnabled && avoidHoursUTC.includes(utcHour));
     const belowMaxTrades = this.tradesToday < LOCKED_PARAMS.maxTradesPerDay;
     const belowMaxLosses = this.consecutiveLosses < LOCKED_PARAMS.maxConsecutiveLosses;
     const belowMaxDrawdown = drawdown < LOCKED_PARAMS.maxDrawdownPct;
@@ -320,6 +323,7 @@ export class LiveTrader extends EventEmitter {
       { name: "Not Rollover", met: notRollover, detail: notRollover ? "Outside daily rollover window" : "In rollover period (21:00-22:00 UTC) — spreads widen" },
       { name: "Active Session", met: inSession, detail: inSession ? `In ${LOCKED_PARAMS.sessionMode} session (hour ${utcHour} UTC)` : `Outside ${LOCKED_PARAMS.sessionMode} session (hour ${utcHour} UTC, need 07-21)` },
       { name: "Entry Window", met: inEntryWindow, detail: inEntryWindow ? `Within entry window (London open bars)` : `Outside entry window (hour ${utcHour}, need 07-${7 + LOCKED_PARAMS.entryWindowBars})` },
+      { name: "Avoid Hours", met: notInAvoidHour, detail: notInAvoidHour ? `Not in avoid window (hour ${utcHour})` : `In avoid hours (hour ${utcHour} UTC — low liquidity/rollover)` },
       { name: "News Blackout", met: notNewsBlackout, detail: notNewsBlackout ? "No high-impact news nearby" : `Within news blackout (±${LOCKED_PARAMS.newsBeforeMin}/${LOCKED_PARAMS.newsAfterMin} min)` },
       { name: "Spread Check", met: spreadOk, detail: spreadOk ? `Spread: $${currentSpread.toFixed(2)} (max $${(LOCKED_PARAMS.spreadPoints * 3).toFixed(2)})` : `Spread too wide: $${currentSpread.toFixed(2)} (max $${(LOCKED_PARAMS.spreadPoints * 3).toFixed(2)})` },
       { name: "Trades Today", met: belowMaxTrades, detail: `${this.tradesToday}/${LOCKED_PARAMS.maxTradesPerDay} trades used` },
@@ -895,6 +899,20 @@ export class LiveTrader extends EventEmitter {
     if (!this.isInEntryWindow(utcHour)) {
       this.log("info", `No trade: outside entry window (hour=${utcHour})`);
       this.recordDecision("skip", "outside_entry_window");
+      return;
+    }
+
+    const avoidHoursUTC = LOCKED_PARAMS.avoidHoursUTC || [21, 22, 23, 0];
+    if (LOCKED_PARAMS.avoidHoursEnabled !== false && avoidHoursUTC.includes(utcHour)) {
+      this.log("info", `No trade: avoid hour (${utcHour}:00 UTC — low liquidity)`);
+      this.recordDecision("skip", "avoid_hour");
+      return;
+    }
+
+    const peakHoursUTC = LOCKED_PARAMS.peakHoursUTC || [];
+    if (LOCKED_PARAMS.peakHoursEnabled && peakHoursUTC.length > 0 && !peakHoursUTC.includes(utcHour)) {
+      this.log("info", `No trade: outside peak hours (${utcHour}:00 UTC)`);
+      this.recordDecision("skip", "outside_peak_hours");
       return;
     }
 

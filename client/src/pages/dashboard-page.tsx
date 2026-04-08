@@ -800,6 +800,8 @@ export default function DashboardPage() {
                     { label: "Wick Ratio Block", value: fullResult.diagnostics.blockedByWickRatio, color: "text-amber-600 dark:text-amber-400" },
                     { label: "Compression Block", value: fullResult.diagnostics.blockedByCompression, color: "text-amber-600 dark:text-amber-400" },
                     { label: "Expansion Block", value: fullResult.diagnostics.blockedByExpansion, color: "text-amber-600 dark:text-amber-400" },
+                    { label: "Peak Hours Block", value: fullResult.diagnostics.blockedByPeakHours || 0, color: "text-muted-foreground" },
+                    { label: "Avoid Hours Block", value: fullResult.diagnostics.blockedByAvoidHours || 0, color: "text-muted-foreground" },
                     { label: "Max Trades/Day", value: fullResult.diagnostics.blockedByMaxTradesPerDay, color: "text-muted-foreground" },
                     { label: "Max Drawdown", value: fullResult.diagnostics.blockedByMaxDrawdown, color: "text-destructive" },
                     { label: "Daily Loss Limit", value: fullResult.diagnostics.blockedByDailyLossLimit, color: "text-destructive" },

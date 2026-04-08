@@ -66,6 +66,10 @@ export const backtestConfigSchema = z.object({
   cotEnabled: z.boolean().default(true),
   cotBullishThreshold: z.number().min(50).max(95).default(75),
   cotBearishThreshold: z.number().min(5).max(50).default(25),
+  peakHoursEnabled: z.boolean().default(false),
+  peakHoursUTC: z.array(z.number().min(0).max(23)).default([]),
+  avoidHoursEnabled: z.boolean().default(true),
+  avoidHoursUTC: z.array(z.number().min(0).max(23)).default([21, 22, 23, 0]),
 });
 
 export type BacktestConfig = z.infer<typeof backtestConfigSchema>;
@@ -139,6 +143,8 @@ export type BacktestDiagnostics = {
   blockedByCompression: number;
   blockedByExpansion: number;
   blockedByEntryWindow: number;
+  blockedByPeakHours: number;
+  blockedByAvoidHours: number;
   blockedByMaxTradesPerDay: number;
   blockedByMaxDrawdown: number;
   blockedByDailyLossLimit: number;

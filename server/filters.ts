@@ -113,6 +113,18 @@ export function inEntryWindow(timestamp: string, sessionMode: string, entryWindo
   return hour >= openHour || hour < (windowEnd % 24);
 }
 
+export function inPeakHours(timestamp: string, peakHoursUTC: number[]): boolean {
+  if (peakHoursUTC.length === 0) return true;
+  const hour = new Date(timestamp).getUTCHours();
+  return peakHoursUTC.includes(hour);
+}
+
+export function inAvoidHours(timestamp: string, avoidHoursUTC: number[]): boolean {
+  if (avoidHoursUTC.length === 0) return false;
+  const hour = new Date(timestamp).getUTCHours();
+  return avoidHoursUTC.includes(hour);
+}
+
 export function isSessionOpenCandle(timestamp: string, sessionMode: string): boolean {
   const d = new Date(timestamp);
   const hour = d.getUTCHours();

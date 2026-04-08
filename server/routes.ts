@@ -292,6 +292,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         'postLossCooldownBars', 'atrRiskScaleEnabled', 'atrRiskScaleFactor', 'atrRiskScaleThreshold',
         'secondTradeRiskFactor', 'newsBeforeMin', 'newsAfterMin',
         'spreadPoints', 'slippagePoints', 'commissionPerLot',
+        'avoidHoursEnabled', 'avoidHoursUTC', 'peakHoursEnabled', 'peakHoursUTC',
       ]);
       const currentParams = await getLockedParams();
       const filtered: Record<string, any> = {};
