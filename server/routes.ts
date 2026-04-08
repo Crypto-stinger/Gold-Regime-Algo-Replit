@@ -1418,7 +1418,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         atrRiskScaleEnabled: true, reduceSizeAfterLoss: true, trailingStopEnabled: false,
         compressionThreshold: 0.022, maxConsecutiveLosses: 2, postLossCooldownBars: 2,
         trailingStopTriggerR: 1, atrRiskScaleThreshold: 1.25, secondTradeRiskFactor: 0.75,
-        reducedRiskPerTradePct: 0.5, entryWindowBars: 3,
+        reducedRiskPerTradePct: 0.5, entryWindowBars: 0,
       };
       const safeConfig = { ...defaults, ...config };
       const retPct = stats?.returnPct || 0;

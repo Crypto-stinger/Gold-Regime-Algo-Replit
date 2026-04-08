@@ -10,7 +10,7 @@ const DEFAULT_LOCKED_PARAMS: Record<string, any> = {
   expansionThreshold: 1.15,
   rangeWidthBars: 7,
   midpointBandPct: 0.1,
-  entryWindowBars: 3,
+  entryWindowBars: 0,
   wickRatio: 0.5,
   sessionMode: "London+NewYork",
   sessionORBEnabled: true,
@@ -33,7 +33,7 @@ const DEFAULT_LOCKED_PARAMS: Record<string, any> = {
   gapCooldownBars: 2,
   postLossCooldownBars: 2,
   atrRiskScaleEnabled: true,
-  atrRiskScaleFactor: 0.5,
+  atrRiskScaleFactor: 0.65,
   atrRiskScaleThreshold: 1.25,
   regimeAdaptiveSizing: false,
   regimeAdaptiveSizingCap: 1.25,
@@ -116,7 +116,7 @@ const V7_UPGRADES: Record<string, any> = {
 
 const V8_CHAMPION: Record<string, any> = {
   expansionThreshold: 1.15,
-  entryWindowBars: 3,
+  entryWindowBars: 0,
   trailingStopEnabled: false,
   startingBalance: 1500,
   maxConsecutiveLosses: 2,
@@ -127,6 +127,7 @@ const V8_CHAMPION: Record<string, any> = {
   atrStopPeriod: 14,
   mrsGarchEnabled: false,
   mrsGarchVolScaling: false,
+  atrRiskScaleFactor: 0.65,
 };
 
 export async function getLockedParams(): Promise<Record<string, any>> {

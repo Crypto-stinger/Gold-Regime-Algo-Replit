@@ -540,9 +540,7 @@ export function classifyRegime(
   const priceAboveRange = price > rangeHigh;
   const priceBelowRange = price < rangeLow;
 
-  const adxConfirmsTrend = isNaN(adxH4) || adxH4 > 25;
-
-  if (atrExpanding && (priceAboveRange || priceBelowRange) && adxConfirmsTrend) {
+  if (atrExpanding && (priceAboveRange || priceBelowRange)) {
     regimeBlockCounters.wouldBeTrend++;
     if (hasGVZ && gvzPct < (gvzConfig!.rangeThreshold)) {
       regimeBlockCounters.gvzTrend++;
@@ -575,9 +573,7 @@ export function classifyRegime(
     return "no_trade";
   }
 
-  const compressedByPercentile = bbPercentile < 20;
-  const compressedByThreshold = !isNaN(bbWidth) && bbWidth < compressionThreshold;
-  const compressed = compressedByPercentile || compressedByThreshold;
+  const compressed = !isNaN(bbWidth) && bbWidth < compressionThreshold;
   const atrFlat = !atrExpanding;
   const priceInsideRange = price >= rangeLow && price <= rangeHigh;
 

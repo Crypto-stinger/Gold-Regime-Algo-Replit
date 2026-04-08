@@ -238,22 +238,21 @@ export function runBacktest(
 
       let exitPrice: number | null = null;
       let reason: "stop" | "target" | null = null;
-      const exitSpreadCost = (config.spreadPoints ?? 0) / 2;
 
       if (openTrade.side === "buy") {
         if (row.low <= openTrade.stop) {
-          exitPrice = openTrade.stop - exitSpreadCost;
+          exitPrice = openTrade.stop;
           reason = "stop";
         } else if (row.high >= openTrade.target) {
-          exitPrice = openTrade.target - exitSpreadCost;
+          exitPrice = openTrade.target;
           reason = "target";
         }
       } else {
         if (row.high >= openTrade.stop) {
-          exitPrice = openTrade.stop + exitSpreadCost;
+          exitPrice = openTrade.stop;
           reason = "stop";
         } else if (row.low <= openTrade.target) {
-          exitPrice = openTrade.target + exitSpreadCost;
+          exitPrice = openTrade.target;
           reason = "target";
         }
       }

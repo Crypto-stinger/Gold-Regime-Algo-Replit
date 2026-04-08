@@ -28,7 +28,7 @@ export const backtestConfigSchema = z.object({
   wickRatio: z.number().min(0.3).max(5).default(0.6),
   executionTimeframe: z.enum(["1h", "15min", "1min"]).default("1h"),
   sessionMode: z.enum(["London+NewYork", "London", "NewYork", "Asian", "Asian+London", "Asian+London+NewYork", "All"]).default("London+NewYork"),
-  entryWindowBars: z.number().min(0).max(12).default(3),
+  entryWindowBars: z.number().min(0).max(12).default(0),
   maxTradesPerDay: z.number().min(1).max(10).default(5),
   newsBeforeMin: z.number().min(0).max(240).default(30),
   newsAfterMin: z.number().min(0).max(240).default(30),
