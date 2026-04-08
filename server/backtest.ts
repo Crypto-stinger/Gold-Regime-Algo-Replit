@@ -54,6 +54,9 @@ function buildMultiTFData(
       cot_net_pct: features.cot_net_pct,
       hmm_state: features.hmm_state,
       hmm_confidence: features.hmm_confidence,
+      garch_volatility: features.garch_volatility,
+      garch_forecast: features.garch_forecast,
+      mrs_position_multiplier: features.mrs_position_multiplier,
     });
   }
   return result;
@@ -417,6 +420,7 @@ export function runBacktest(
       { enabled: config.cotEnabled !== false, bullishThreshold: config.cotBullishThreshold ?? 75, bearishThreshold: config.cotBearishThreshold ?? 25 },
       { enabled: config.sgeEnabled !== false, bullishThreshold: config.sgeBullishThreshold ?? 10, bearishThreshold: config.sgeBearishThreshold ?? -5 },
       { enabled: config.hmmEnabled !== false, confidenceThreshold: config.hmmConfidenceThreshold ?? 0.6 },
+      { enabled: config.mrsGarchEnabled !== false, volScaling: config.mrsGarchVolScaling !== false, highVolThreshold: config.mrsGarchHighVolThreshold ?? 75, lowVolThreshold: config.mrsGarchLowVolThreshold ?? 25 },
     );
     regimeCounts[regime]++;
 
@@ -482,6 +486,10 @@ export function runBacktest(
     if (config.regimeAdaptiveSizing && avgAtrH4 > 0 && row.atr_h4 > 0) {
       const adaptiveScale = Math.min(config.regimeAdaptiveSizingCap ?? 1.25, avgAtrH4 / row.atr_h4);
       effectiveRiskPct *= adaptiveScale;
+    }
+
+    if (config.mrsGarchEnabled !== false && config.mrsGarchVolScaling !== false && row.mrs_position_multiplier) {
+      effectiveRiskPct *= row.mrs_position_multiplier;
     }
 
     const leverageMultiplier = config.leverage ?? 1;

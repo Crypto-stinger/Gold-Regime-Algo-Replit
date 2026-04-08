@@ -12,7 +12,7 @@ import {
   AlertTriangle, CheckCircle, Loader2, ArrowUpDown, Shield,
   Activity, DollarSign, BarChart3, Clock, Zap, Target,
   ChevronDown, ChevronUp, Eye, EyeOff, Calendar,
-  CircleDot, Radio, Gauge, FlaskConical, Brain
+  CircleDot, Radio, Gauge, FlaskConical, Brain, BarChart2
 } from "lucide-react";
 
 interface TradeLog {
@@ -64,6 +64,7 @@ interface LiveStatus {
   gvz?: { value: number; date: string; percentile: number };
   cot?: { netPosition: number; noncommLong: number; noncommShort: number; openInterest: number; date: string; percentile: number; sentiment: string };
   hmm?: { trained: boolean; currentState: string | null; confidence: number | null; trainingSamples: number; states: Record<string, number> | null };
+  mrsGarch?: { trained: boolean; garchVolatility: number | null; annualizedVol: number | null; volForecast: number | null; volPercentile: number | null; regimeStability: number | null; positionSizeMultiplier: number | null; regimeCount: number };
 }
 
 const PnlValue = memo(function PnlValue({ value, size = "md", prefix = "$" }: { value: number; size?: "sm" | "md" | "lg" | "xl"; prefix?: string }) {
@@ -353,6 +354,13 @@ export default function LiveTradingPage() {
     const hmmConfidence = status?.hmm?.confidence ?? null;
     const hmmSamples = status?.hmm?.trainingSamples ?? 0;
 
+    const garchTrained = status?.mrsGarch?.trained ?? false;
+    const garchVol = status?.mrsGarch?.annualizedVol ?? null;
+    const garchForecast = status?.mrsGarch?.volForecast ?? null;
+    const garchPercentile = status?.mrsGarch?.volPercentile ?? null;
+    const garchMultiplier = status?.mrsGarch?.positionSizeMultiplier ?? null;
+    const garchStability = status?.mrsGarch?.regimeStability ?? null;
+
     return {
       regime, currentPrice, positions, logs, params, dailyPnl, totalPnl,
       tradesToday, tradesThisWeek, tradesThisMonth, tradesAllTime,
@@ -361,6 +369,7 @@ export default function LiveTradingPage() {
       balance, leverage, gvzValue, gvzPercentile, gvzDate,
       cotNetPosition, cotPercentile, cotDate, cotSentiment,
       hmmTrained, hmmState, hmmConfidence, hmmSamples,
+      garchTrained, garchVol, garchForecast, garchPercentile, garchMultiplier, garchStability,
     };
   }, [status]);
 
@@ -372,6 +381,7 @@ export default function LiveTradingPage() {
     balance, leverage, gvzValue, gvzPercentile, gvzDate,
     cotNetPosition, cotPercentile, cotDate, cotSentiment,
     hmmTrained, hmmState, hmmConfidence, hmmSamples,
+    garchTrained, garchVol, garchForecast, garchPercentile, garchMultiplier, garchStability,
   } = derived;
 
   const RegimeIcon = rc.icon;
@@ -686,6 +696,43 @@ export default function LiveTradingPage() {
             </div>
             <div className="text-[10px] text-[#667788] text-right" data-testid="text-hmm-regime-hint">
               {hmmTrained && hmmState === "low_vol" ? "Confirms Range" : hmmTrained && hmmState === "high_vol" ? "Confirms Trend" : hmmTrained ? "Transitional" : "Tier 3"}
+            </div>
+          </div>
+
+          <div className="lt-card mt-3 flex items-center gap-4" data-testid="card-mrs-garch">
+            <div className="w-10 h-10 rounded-lg flex items-center justify-center" style={{ background: "rgba(255,136,68,0.1)", border: "1px solid rgba(255,136,68,0.25)" }}>
+              <BarChart2 className="w-5 h-5 text-[#ff8844]" />
+            </div>
+            <div className="flex-1">
+              <div className="text-[10px] uppercase tracking-widest text-[#8899aa] mb-0.5">MRS-GARCH Volatility</div>
+              <div className="flex items-center gap-3">
+                {garchTrained ? (
+                  <>
+                    <span className="text-lg font-bold font-mono text-white" data-testid="text-garch-vol">
+                      {garchVol !== null ? `${garchVol.toFixed(1)}%` : "N/A"}
+                    </span>
+                    {garchPercentile !== null && (
+                      <span className="text-xs font-mono px-2 py-0.5 rounded" data-testid="text-garch-percentile"
+                        style={{
+                          background: garchPercentile > 75 ? "rgba(255,68,68,0.15)" : garchPercentile < 25 ? "rgba(0,229,136,0.15)" : "rgba(255,170,0,0.15)",
+                          color: garchPercentile > 75 ? "#ff4444" : garchPercentile < 25 ? "#00e588" : "#ffaa00",
+                        }}>
+                        P{garchPercentile.toFixed(0)}
+                      </span>
+                    )}
+                    {garchMultiplier !== null && (
+                      <span className="text-xs font-mono text-[#8899aa]" data-testid="text-garch-multiplier">
+                        {garchMultiplier.toFixed(2)}x size
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <span className="text-sm font-mono text-[#667788]" data-testid="text-garch-untrained">Awaiting training data...</span>
+                )}
+              </div>
+            </div>
+            <div className="text-[10px] text-[#667788] text-right" data-testid="text-garch-hint">
+              {garchTrained && garchPercentile !== null ? (garchPercentile > 75 ? "High Vol → Reduce" : garchPercentile < 25 ? "Low Vol → Increase" : "Normal Vol") : "Tier 4"}
             </div>
           </div>
 

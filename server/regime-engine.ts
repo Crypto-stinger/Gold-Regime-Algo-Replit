@@ -1,5 +1,6 @@
 import type { Candle, EnrichedCandle, RegimeState } from "../shared/schema";
 import { classifyHMMRegime, classifyHMMPerBar, hmmToRegimeSignal, trainHMM, isHMMTrained, type HMMResult } from "./hmm-engine";
+import { trainMRSGARCH, classifyMRSGARCHPerBar, isMRSGARCHTrained } from "./mrs-garch";
 
 export function calcATR(candles: Candle[], period: number): number[] {
   const trs: number[] = [];
@@ -231,6 +232,23 @@ export function addFeatures(
       if (canIdx < enriched.length) {
         enriched[canIdx].hmm_state = perBarResults[i].state;
         enriched[canIdx].hmm_confidence = perBarResults[i].confidence;
+      }
+    }
+
+    if (enriched.length >= 100) {
+      if (!isMRSGARCHTrained()) {
+        trainMRSGARCH(enriched);
+      }
+      if (isMRSGARCHTrained()) {
+        const garchResults = classifyMRSGARCHPerBar(enriched);
+        for (let i = 0; i < garchResults.length; i++) {
+          const canIdx = i + 1;
+          if (canIdx < enriched.length) {
+            enriched[canIdx].garch_volatility = garchResults[i].garchVolatility;
+            enriched[canIdx].garch_forecast = garchResults[i].volForecast;
+            enriched[canIdx].mrs_position_multiplier = garchResults[i].positionSizeMultiplier;
+          }
+        }
       }
     }
   }
@@ -491,7 +509,8 @@ export function classifyRegime(
   gvzConfig?: { enabled: boolean; rangeThreshold: number; trendThreshold: number },
   cotConfig?: { enabled: boolean; bullishThreshold: number; bearishThreshold: number },
   sgeConfig?: { enabled: boolean; bullishThreshold: number; bearishThreshold: number },
-  hmmConfig?: { enabled: boolean; confidenceThreshold: number }
+  hmmConfig?: { enabled: boolean; confidenceThreshold: number },
+  mrsGarchConfig?: { enabled: boolean; volScaling: boolean; highVolThreshold: number; lowVolThreshold: number }
 ): RegimeState {
   const price = row.close;
   const atrH4 = row.atr_h4;

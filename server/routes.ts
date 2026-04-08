@@ -6,6 +6,7 @@ import { runRSIBacktest } from "./rsi-backtest";
 import { backtestConfigSchema } from "../shared/schema";
 import { fetchXAUUSD, fetchLowerTimeframes, fetchAllTimeframes, fetchEconomicEvents, fetchAsianMarkets, getCachedData, getDataStatus, hasApiKeys, loadCachedDataFromDB, getDbPriceStatus, ensureDataReady, getLatestGVZ, getGVZPercentileForValue, fetchGVZData, getLatestCOT, fetchCOTData, getLatestSGE, fetchSGEData, getSGEData } from "./data-fetcher";
 import { getHMMState, isHMMTrained, getLastHMMClassification } from "./hmm-engine";
+import { getLastMRSGARCHState, getMRSGARCHModel, isMRSGARCHTrained } from "./mrs-garch";
 import { getAdvisorAnalysis, analyzeRequestSchema, chatRequestSchema, checkRateLimit, getChatResponse, getChatHistory, clearChatHistory, getMarketSnapshot, recordChatBacktestResult, getDailyAnalysis } from "./ai-advisor";
 import { runAutoTune, getAutoTuneProgress } from "./auto-tuner";
 import { generateCTraderBot, generateStrategyJSON, lockCriticalParameters } from "./ctrader-export";
@@ -2006,6 +2007,20 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         states: lastHMM?.probabilities ?? null,
       };
 
+      const garchTrained = isMRSGARCHTrained();
+      const lastGarch = getLastMRSGARCHState();
+      const garchModel = getMRSGARCHModel();
+      const mrsGarchInfo = {
+        trained: garchTrained,
+        garchVolatility: lastGarch?.garchVolatility ?? null,
+        annualizedVol: lastGarch?.annualizedVol ?? null,
+        volForecast: lastGarch?.volForecast ?? null,
+        volPercentile: lastGarch?.volPercentile ?? null,
+        regimeStability: lastGarch?.regimeStability ?? null,
+        positionSizeMultiplier: lastGarch?.positionSizeMultiplier ?? null,
+        regimeCount: garchModel ? Object.keys(garchModel.garchParams).length : 0,
+      };
+
       res.json({
         connected: activeCTraderAPI?.isConnected || false,
         connection: connectionStatus,
@@ -2014,6 +2029,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         gvz: gvzInfo,
         cot: cotInfo,
         hmm: hmmInfo,
+        mrsGarch: mrsGarchInfo,
       });
     } catch (err: any) {
       res.status(500).json({ error: err.message });

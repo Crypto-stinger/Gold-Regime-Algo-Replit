@@ -2,6 +2,7 @@ import { EventEmitter } from "events";
 import { CTraderAPI, ProtoOATrendbarPeriod, type SpotPrice, type TradeSignal, type Position } from "./ctrader-api";
 import { calcATR, calcEMA, calcBBWidth, calcBBWidthPercentile, calcADX, classifyRegime, calcVolumeProfile, type EnrichedCandle } from "./regime-engine";
 import { classifyHMMRegime, isHMMTrained } from "./hmm-engine";
+import { getLastMRSGARCHState, isMRSGARCHTrained, classifyMRSGARCH } from "./mrs-garch";
 import type { Candle, RegimeState } from "../shared/schema";
 import { getCachedData, appendLiveH1Bar, updateLiveH1Tip, updateLiveH4Tip, appendLiveH4Bar, getLatestGVZ, getGVZPercentileForValue, getLatestCOT, getCOTPercentileForValue, getLatestSGE } from "./data-fetcher";
 import { getLockedParams, getDefaultLockedParams } from "./locked-params";
@@ -790,6 +791,15 @@ export class LiveTrader extends EventEmitter {
         const hmmResult = classifyHMMRegime(recentH1);
         enrichedRow.hmm_state = hmmResult.state;
         enrichedRow.hmm_confidence = hmmResult.confidence;
+
+        if (isMRSGARCHTrained()) {
+          const garchResult = classifyMRSGARCH(recentH1);
+          if (garchResult) {
+            enrichedRow.garch_volatility = garchResult.garchVolatility;
+            enrichedRow.garch_forecast = garchResult.volForecast;
+            enrichedRow.mrs_position_multiplier = garchResult.positionSizeMultiplier;
+          }
+        }
       }
     }
 
@@ -800,7 +810,8 @@ export class LiveTrader extends EventEmitter {
       { enabled: LOCKED_PARAMS.gvzEnabled !== false, rangeThreshold: LOCKED_PARAMS.gvzRangeThreshold ?? 25, trendThreshold: LOCKED_PARAMS.gvzTrendThreshold ?? 75 },
       { enabled: LOCKED_PARAMS.cotEnabled !== false, bullishThreshold: LOCKED_PARAMS.cotBullishThreshold ?? 75, bearishThreshold: LOCKED_PARAMS.cotBearishThreshold ?? 25 },
       { enabled: LOCKED_PARAMS.sgeEnabled !== false, bullishThreshold: LOCKED_PARAMS.sgeBullishThreshold ?? 10, bearishThreshold: LOCKED_PARAMS.sgeBearishThreshold ?? -5 },
-      { enabled: LOCKED_PARAMS.hmmEnabled !== false, confidenceThreshold: LOCKED_PARAMS.hmmConfidenceThreshold ?? 0.6 }
+      { enabled: LOCKED_PARAMS.hmmEnabled !== false, confidenceThreshold: LOCKED_PARAMS.hmmConfidenceThreshold ?? 0.6 },
+      { enabled: LOCKED_PARAMS.mrsGarchEnabled !== false, volScaling: LOCKED_PARAMS.mrsGarchVolScaling !== false, highVolThreshold: LOCKED_PARAMS.mrsGarchHighVolThreshold ?? 75, lowVolThreshold: LOCKED_PARAMS.mrsGarchLowVolThreshold ?? 25 },
     );
 
     if (newRegime !== this.regime) {
@@ -1119,6 +1130,14 @@ export class LiveTrader extends EventEmitter {
       const adaptiveScale = Math.min(LOCKED_PARAMS.regimeAdaptiveSizingCap ?? 1.25, avgAtrH4 / currentAtrH4);
       riskPct *= adaptiveScale;
       this.log("info", `Regime-adaptive sizing: scale=${adaptiveScale.toFixed(3)}, effective risk=${riskPct.toFixed(3)}%`);
+    }
+
+    if (LOCKED_PARAMS.mrsGarchEnabled !== false && LOCKED_PARAMS.mrsGarchVolScaling !== false && isMRSGARCHTrained()) {
+      const garchState = getLastMRSGARCHState();
+      if (garchState) {
+        riskPct *= garchState.positionSizeMultiplier;
+        this.log("info", `MRS-GARCH vol scaling: mult=${garchState.positionSizeMultiplier.toFixed(3)}, vol=${garchState.annualizedVol.toFixed(1)}%, pctile=${garchState.volPercentile.toFixed(0)}`);
+      }
     }
 
     const riskAmount = balance * riskPct / 100;

@@ -6,6 +6,7 @@ import type { AsianMarketSnapshot, EconomicEvent } from "./data-fetcher";
 import { runBacktest } from "./backtest";
 import { getCachedData, getDataFreshness, fetchLivePrice, ensureDataReady, getLatestGVZ, getGVZPercentileForValue, getLatestCOT, getLatestSGE } from "./data-fetcher";
 import { getHMMState, getLastHMMClassification, isHMMTrained } from "./hmm-engine";
+import { getLastMRSGARCHState, getMRSGARCHModel, isMRSGARCHTrained } from "./mrs-garch";
 import { storage, type JournalEntry } from "./storage";
 import { calcATR, calcBBWidth, calcEMA, calcSMA, calcMACD, calcADX, calcOBV, calcVWAP, calcVolumeSMA, calcVolumeProfile } from "./regime-engine";
 import crypto from "crypto";
@@ -801,6 +802,25 @@ export async function getMarketSnapshot(): Promise<string> {
     }
   } else {
     parts.push(`Trained: NO — HMM will train on first backtest run. Currently inactive.`);
+  }
+
+  parts.push(`\n=== MRS-GARCH (Markov Regime-Switching GARCH) ===`);
+  if (isMRSGARCHTrained()) {
+    const garchState = getLastMRSGARCHState();
+    const garchModel = getMRSGARCHModel();
+    parts.push(`Trained: YES (${garchModel ? Object.keys(garchModel.garchParams).length : 0} regime-specific GARCH models)`);
+    if (garchState) {
+      parts.push(`Current GARCH Volatility: ${garchState.garchVolatility.toFixed(6)}`);
+      parts.push(`Annualized Vol: ${garchState.annualizedVol.toFixed(1)}%`);
+      parts.push(`Vol Forecast (1-step): ${garchState.volForecast.toFixed(6)}`);
+      parts.push(`Vol Percentile: ${garchState.volPercentile.toFixed(0)}th`);
+      parts.push(`Regime Stability: ${(garchState.regimeStability * 100).toFixed(1)}%`);
+      parts.push(`Position Size Multiplier: ${garchState.positionSizeMultiplier.toFixed(3)}x`);
+      const volSignal = garchState.volPercentile > 80 ? 'HIGH VOL — reduce position size (0.6x)' : garchState.volPercentile > 60 ? 'ELEVATED VOL — moderate reduction (0.8x)' : garchState.volPercentile < 20 ? 'LOW VOL — slightly increase size (1.15x)' : 'NORMAL VOL — standard sizing';
+      parts.push(`Signal: ${volSignal}`);
+    }
+  } else {
+    parts.push(`Trained: NO — MRS-GARCH requires 100+ bars and trained HMM. Currently inactive.`);
   }
 
   const { getLockedParams: getSnapshotParams } = await import("./locked-params");

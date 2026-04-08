@@ -107,6 +107,13 @@ const V6_UPGRADES: Record<string, any> = {
   hmmConfidenceThreshold: 0.6,
 };
 
+const V7_UPGRADES: Record<string, any> = {
+  mrsGarchEnabled: true,
+  mrsGarchVolScaling: true,
+  mrsGarchHighVolThreshold: 75,
+  mrsGarchLowVolThreshold: 25,
+};
+
 export async function getLockedParams(): Promise<Record<string, any>> {
   if (cachedParams) return { ...cachedParams };
   const dbParams = await storage.getLockedParams();
@@ -154,12 +161,19 @@ export async function getLockedParams(): Promise<Record<string, any>> {
       merged._v6Applied = true;
       needsSave = true;
     }
+    if (!dbParams._v7Applied) {
+      for (const [key, val] of Object.entries(V7_UPGRADES)) {
+        merged[key] = val;
+      }
+      merged._v7Applied = true;
+      needsSave = true;
+    }
     cachedParams = merged;
     if (needsSave) {
       await storage.setLockedParams(cachedParams);
     }
   } else {
-    cachedParams = { ...DEFAULT_LOCKED_PARAMS, _v2Applied: true, _v3Applied: true, _v4Applied: true, _v5Applied: true, _v6Applied: true };
+    cachedParams = { ...DEFAULT_LOCKED_PARAMS, ...V7_UPGRADES, _v2Applied: true, _v3Applied: true, _v4Applied: true, _v5Applied: true, _v6Applied: true, _v7Applied: true };
     await storage.setLockedParams(cachedParams);
   }
   return { ...cachedParams };

@@ -80,6 +80,10 @@ export const backtestConfigSchema = z.object({
   sgeBearishThreshold: z.number().min(-50).max(10).default(-5),
   hmmEnabled: z.boolean().default(true),
   hmmConfidenceThreshold: z.number().min(0).max(1).default(0.6),
+  mrsGarchEnabled: z.boolean().default(true),
+  mrsGarchVolScaling: z.boolean().default(true),
+  mrsGarchHighVolThreshold: z.number().min(50).max(99).default(75),
+  mrsGarchLowVolThreshold: z.number().min(1).max(50).default(25),
 });
 
 export type BacktestConfig = z.infer<typeof backtestConfigSchema>;
@@ -112,6 +116,9 @@ export type EnrichedCandle = Candle & {
   sge_premium: number;
   hmm_state?: string;
   hmm_confidence?: number;
+  garch_volatility?: number;
+  garch_forecast?: number;
+  mrs_position_multiplier?: number;
 };
 
 export type Trade = {
