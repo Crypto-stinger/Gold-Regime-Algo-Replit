@@ -2,7 +2,7 @@ import { openai as replit_openai } from "./replit_integrations/audio/client";
 import { storage } from "./storage";
 import { getCachedData, getDataFreshness, getLatestGVZ, getGVZPercentileForValue, getLatestCOT } from "./data-fetcher";
 import { getLockedParams } from "./locked-params";
-import { calcATR, calcBBWidth } from "./regime-engine";
+import { calcATR, calcBBWidth, calcVolumeProfile } from "./regime-engine";
 import { getWatchdogStatus } from "./system-watchdog";
 import type { LiveTrader } from "./live-trader";
 
@@ -129,6 +129,7 @@ Market status: ${(() => { const d = new Date(); const day = d.getUTCDay(); const
 - Regime: ${state.regime}
 - GVZ (Gold Volatility Index): ${(() => { const g = getLatestGVZ(); return g ? `${Number(g.value).toFixed(1)} (P${getGVZPercentileForValue(Number(g.value))}, date=${g.date})` : 'N/A'; })()}
 - COT (Commitment of Traders): ${(() => { const c = getLatestCOT(); return c ? `Net ${c.netPosition.toLocaleString()} (P${c.percentile}, ${c.sentiment}, date=${c.date})` : 'N/A'; })()}
+- Volume Profile: ${(() => { if (params.volumeProfileEnabled === false) return 'DISABLED'; const h4 = getCachedData().h4; if (h4.length < 5) return 'Insufficient data'; const vpP = params.volumeProfilePeriod ?? 50; const vpB = params.volumeProfileBins ?? 24; const vpVA = params.volumeProfileValueAreaPct ?? 70; const end = Math.max(0, h4.length - 1); const start = Math.max(0, end - vpP + 1); const vp = calcVolumeProfile(h4.slice(start, end + 1), vpB, vpVA); if (vp.poc <= 0) return 'Insufficient data'; const p = state.currentPrice; const dist = Math.abs(p - vp.poc); const vaRange = vp.vah - vp.val; const proxRatio = vaRange > 0 ? dist / vaRange : 1; const nearPoc = proxRatio < (params.vpPocProximityPct ?? 0.15); const inside = p >= vp.val && p <= vp.vah; return `POC=$${vp.poc.toFixed(2)} VAH=$${vp.vah.toFixed(2)} VAL=$${vp.val.toFixed(2)} | Price ${inside ? 'INSIDE' : p > vp.vah ? 'ABOVE' : 'BELOW'} value area | ${nearPoc ? '⚠️ NEAR POC (congestion)' : '✅ Clear of POC'}`; })()}
 - Positions: ${state.positions.length} open
 - Today's P&L: $${state.dailyPnl.toFixed(2)}
 - Total P&L: $${state.totalPnl.toFixed(2)}
@@ -160,6 +161,7 @@ GVZ Filter: ${params.gvzEnabled !== false ? 'ENABLED' : 'DISABLED'} | Range thre
 COT Filter: ${params.cotEnabled !== false ? 'ENABLED' : 'DISABLED'} | Bullish threshold: P${params.cotBullishThreshold ?? 75} | Bearish threshold: P${params.cotBearishThreshold ?? 25}
 Avoid Hours: ${params.avoidHoursEnabled !== false ? 'ENABLED' : 'DISABLED'} | Hours (UTC): ${(params.avoidHoursUTC || [21,22,23,0]).join(',')}
 Peak Hours: ${params.peakHoursEnabled ? 'ENABLED' : 'DISABLED'}${params.peakHoursEnabled && params.peakHoursUTC?.length ? ' | Hours (UTC): ' + params.peakHoursUTC.join(',') : ''}
+Volume Profile: ${params.volumeProfileEnabled !== false ? 'ENABLED' : 'DISABLED'} | Period: ${params.volumeProfilePeriod ?? 50} H4 bars | Bins: ${params.volumeProfileBins ?? 24} | Value Area: ${params.volumeProfileValueAreaPct ?? 70}% | POC Proximity: ${((params.vpPocProximityPct ?? 0.15) * 100).toFixed(0)}%
 
 ## GVZ INTERPRETATION GUIDE
 The GVZ (Gold Volatility Index) is the CBOE's implied volatility index for gold options — it measures how much the market EXPECTS gold to move.
@@ -180,6 +182,16 @@ COT data from CFTC shows speculative (non-commercial) positioning in Gold future
 - COT is WEEKLY data (released Fridays) — it changes slowly. Use it as a medium-term directional bias, not for intraday timing.
 - Rising net position + rising price = healthy trend. Rising net position + falling price = divergence (potential reversal).
 - Track whether COT-aligned trades outperform COT-neutral ones. Note when extreme positioning precedes reversals.
+
+## VOLUME PROFILE INTERPRETATION GUIDE
+Volume Profile distributes traded volume across price levels from H4 candles to identify key structural zones:
+- POC (Point of Control): The price with the highest traded volume — acts as a price magnet. Price tends to gravitate back toward POC.
+- VAH (Value Area High): Upper boundary of the value area (where 70% of volume occurred) — acts as resistance.
+- VAL (Value Area Low): Lower boundary of the value area — acts as support.
+- RANGE TRADES: If price is near POC (within ${((params.vpPocProximityPct ?? 0.15) * 100).toFixed(0)}% of VA range), entries are BLOCKED — price chops in congestion zones around POC.
+- TREND TRADES: Breakouts are blocked if price hasn't cleared the value area (buy blocked if price < VAH, sell blocked if price > VAL) — true breakouts need to escape the high-volume zone.
+- Low Volume Nodes (LVN): Price zones between POC and VA edges with minimal volume — these are "air pockets" where price moves quickly through. Ideal breakout confirmation zones.
+- Track whether VP-filtered trades (clear of POC) outperform entries near POC. Note how POC/VAH/VAL act as support/resistance levels.
 
 ## YOUR TASK
 Analyze the current market state and your recent performance. Generate NEW learnings or reinforce existing ones.

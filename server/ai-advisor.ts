@@ -6,7 +6,7 @@ import type { AsianMarketSnapshot, EconomicEvent } from "./data-fetcher";
 import { runBacktest } from "./backtest";
 import { getCachedData, getDataFreshness, fetchLivePrice, ensureDataReady, getLatestGVZ, getGVZPercentileForValue, getLatestCOT } from "./data-fetcher";
 import { storage, type JournalEntry } from "./storage";
-import { calcATR, calcBBWidth, calcEMA, calcSMA, calcMACD, calcADX, calcOBV, calcVWAP, calcVolumeSMA } from "./regime-engine";
+import { calcATR, calcBBWidth, calcEMA, calcSMA, calcMACD, calcADX, calcOBV, calcVWAP, calcVolumeSMA, calcVolumeProfile } from "./regime-engine";
 import crypto from "crypto";
 
 const openai = replit_openai;
@@ -873,6 +873,38 @@ export async function getMarketSnapshot(): Promise<string> {
       parts.push(`Support (H4 range low): ${rangeLow.toFixed(2)}`);
       parts.push(`Midpoint: ${mid.toFixed(2)}`);
 
+      if (snapParams.volumeProfileEnabled !== false && h4.length >= 5) {
+        const vpPeriod = snapParams.volumeProfilePeriod ?? 50;
+        const vpBins = snapParams.volumeProfileBins ?? 24;
+        const vpValueAreaPct = snapParams.volumeProfileValueAreaPct ?? 70;
+        const vpPocProx = snapParams.vpPocProximityPct ?? 0.15;
+        const vpEndIdx = Math.max(0, h4.length - 1);
+        const vpStartIdx = Math.max(0, vpEndIdx - vpPeriod + 1);
+        const vpCandles = h4.slice(vpStartIdx, vpEndIdx + 1);
+        const vp = calcVolumeProfile(vpCandles, vpBins, vpValueAreaPct);
+        if (vp.poc > 0) {
+          const pocDist = Math.abs(price - vp.poc);
+          const vpRange = vp.vah - vp.val;
+          const pocProxRatio = vpRange > 0 ? pocDist / vpRange : 1;
+          const nearPoc = pocProxRatio < vpPocProx;
+          const insideValueArea = price >= vp.val && price <= vp.vah;
+          parts.push(`\n=== VOLUME PROFILE (${vpPeriod}-bar H4) ===`);
+          parts.push(`POC (Point of Control): $${vp.poc.toFixed(2)} — highest volume price level (magnet)`);
+          parts.push(`VAH (Value Area High): $${vp.vah.toFixed(2)} — upper ${vpValueAreaPct}% volume boundary (resistance)`);
+          parts.push(`VAL (Value Area Low): $${vp.val.toFixed(2)} — lower ${vpValueAreaPct}% volume boundary (support)`);
+          parts.push(`Value Area Range: $${vpRange.toFixed(2)}`);
+          parts.push(`Price distance from POC: $${pocDist.toFixed(2)} (${(pocProxRatio * 100).toFixed(1)}% of VA range)`);
+          parts.push(`Price location: ${insideValueArea ? 'INSIDE value area' : price > vp.vah ? 'ABOVE value area (breakout zone)' : 'BELOW value area (breakdown zone)'}`);
+          if (nearPoc) {
+            parts.push(`⚠️ NEAR POC — congestion zone, avoid entries (price tends to chop near POC)`);
+          } else if (!insideValueArea) {
+            parts.push(`✅ Outside value area — potential trend continuation zone with less volume resistance`);
+          } else {
+            parts.push(`Price within value area — normal trading zone`);
+          }
+        }
+      }
+
       if (regime === "RANGE") {
         const nearSupport = price < mid;
         const stopDistance = currentATR_H1 * 1.5;
@@ -1237,6 +1269,7 @@ STRATEGY OVERVIEW:
 - lotSize is auto-calculated from riskPerTradePct — do NOT set lotSize directly
 - GVZ (Gold Volatility Index) integration: CBOE GVZ percentile rank (252-day) confirms regime classification. GVZ P<25 = low vol confirms RANGE, P>75 = high vol confirms TREND. When BB width and GVZ disagree, regime defaults to NO_TRADE. Controlled by gvzEnabled, gvzRangeThreshold (default 25), gvzTrendThreshold (default 75).
 - COT (Commitment of Traders) integration: CFTC weekly positioning data. Non-commercial net position percentile (3-year rolling, 156 weeks). COT P>75 = BULLISH positioning, blocks short breakouts. COT P<25 = BEARISH positioning, blocks long breakouts. This prevents trading against the smart money flow. Controlled by cotEnabled, cotBullishThreshold (default 75), cotBearishThreshold (default 25).
+- Volume Profile integration: Distributes H4 candle volume across price bins to find POC (Point of Control — highest volume price, acts as magnet), VAH (Value Area High — resistance), VAL (Value Area Low — support). Range trades are blocked near POC (congestion zone where price chops). Trend trades are blocked if breakout price is still inside the value area (buy blocked if price < VAH, sell blocked if price > VAL). Controlled by volumeProfileEnabled, volumeProfilePeriod (default 50), volumeProfileBins (default 24), volumeProfileValueAreaPct (default 70), vpPocProximityPct (default 0.15).
 
 KEY PARAMETERS (with ranges):
 Entry/Structure: rewardRatio(1-20), atrStopMultiplier(0.5-5), compressionThreshold(0.001-0.1), expansionThreshold(1.01-3), rangeWidthBars(5-50), midpointBandPct(0.01-0.5), retestBuffer(0.5-50), wickRatio(0.3-5), executionTimeframe(1h|15min|1min — execution candle size; H4 always used for regime), sessionMode(London+NewYork|London|NewYork|Asian|Asian+London|Asian+London+NewYork|All), entryWindowBars(0-12, 0=disabled — limits entries to first N hours after session open), maxTradesPerDay(1-10)
@@ -1245,6 +1278,7 @@ Trading Costs (for cTrader realism): spreadPoints(0-5, default 0.30 — XAUUSD t
 GVZ Regime Filter: gvzEnabled(bool, default true — uses CBOE Gold Volatility Index to confirm regimes), gvzRangeThreshold(5-50, default 25 — GVZ percentile below this confirms range), gvzTrendThreshold(50-95, default 75 — GVZ percentile above this confirms trend)
 COT Regime Filter: cotEnabled(bool, default true — uses CFTC Commitment of Traders positioning), cotBullishThreshold(50-95, default 75 — net position percentile above this = bullish, blocks short breakouts), cotBearishThreshold(5-50, default 25 — net position percentile below this = bearish, blocks long breakouts)
 Session Timing: avoidHoursEnabled(bool, default true — blocks entries during low-liquidity hours), avoidHoursUTC(array of 0-23, default [21,22,23,0] — UTC hours to avoid), peakHoursEnabled(bool, default false — optional whitelist restricting entries to best hours only), peakHoursUTC(array of 0-23, default [] — UTC hours to allow when enabled)
+Volume Profile: volumeProfileEnabled(bool, default true — distributes volume across price levels to find POC/VAH/VAL), volumeProfilePeriod(10-200, default 50 — H4 bar lookback), volumeProfileBins(10-100, default 24 — number of price bins), volumeProfileValueAreaPct(50-95, default 70 — % of total volume defining value area), vpPocProximityPct(0.01-0.5, default 0.15 — distance from POC as fraction of VA range; if closer, entry is blocked as congestion)
 
 IMPORTANT — BACKTEST DATE RANGE:
 - ALWAYS set startDate and endDate when running backtests. Today is ${new Date().toISOString().substring(0, 10)}.
