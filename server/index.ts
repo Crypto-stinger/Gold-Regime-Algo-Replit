@@ -79,6 +79,7 @@ app.get("/healthz", (_req, res) => {
 });
 
 
+
 (async () => {
   await setupAuth(app);
   registerAuthRoutes(app);
