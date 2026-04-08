@@ -82,7 +82,8 @@ export function addFeatures(
   daily: Candle[],
   atrPeriod: number,
   dailyEmaPeriod: number,
-  gvzData?: { date: string; value: number }[]
+  gvzData?: { date: string; value: number }[],
+  cotData?: { date: string; netPosition: number; openInterest: number }[]
 ): EnrichedCandle[] {
   const h1Atrs = calcATR(h1, atrPeriod);
   const h4Atrs = calcATR(h4, atrPeriod);
@@ -94,6 +95,7 @@ export function addFeatures(
   const h4ADX = calcADX(h4, 14);
 
   const gvzValues = gvzData?.map(d => d.value) || [];
+  const cotNetValues = cotData?.map(d => d.netPosition) || [];
 
   const enriched: EnrichedCandle[] = [];
 
@@ -145,6 +147,24 @@ export function addFeatures(
       }
     }
 
+    let cotNet = 0;
+    let cotNetPct = 50;
+    if (cotData && cotData.length > 0) {
+      for (let j = cotData.length - 1; j >= 0; j--) {
+        if (cotData[j].date <= h1DateStr) {
+          cotNet = cotData[j].netPosition;
+          const lookbackStart = Math.max(0, j - 156);
+          const lookbackSlice = cotNetValues.slice(lookbackStart, j + 1);
+          if (lookbackSlice.length > 10) {
+            const sorted = [...lookbackSlice].sort((a, b) => a - b);
+            const rank = sorted.filter(v => v < cotNet).length;
+            cotNetPct = Math.round((rank / sorted.length) * 100);
+          }
+          break;
+        }
+      }
+    }
+
     enriched.push({
       ...h1[i],
       atr_h1: h1Atrs[i],
@@ -157,6 +177,8 @@ export function addFeatures(
       adx_h4: adxH4,
       gvz: gvzVal,
       gvz_percentile: gvzPct,
+      cot_net: cotNet,
+      cot_net_pct: cotNetPct,
     });
   }
 
@@ -326,7 +348,8 @@ export function classifyRegime(
   compressionThreshold: number,
   expansionThreshold: number,
   midpointBandPct: number,
-  gvzConfig?: { enabled: boolean; rangeThreshold: number; trendThreshold: number }
+  gvzConfig?: { enabled: boolean; rangeThreshold: number; trendThreshold: number },
+  cotConfig?: { enabled: boolean; bullishThreshold: number; bearishThreshold: number }
 ): RegimeState {
   const price = row.close;
   const atrH4 = row.atr_h4;
@@ -334,7 +357,9 @@ export function classifyRegime(
   const bbPercentile = row.bb_width_percentile ?? 50;
   const adxH4 = row.adx_h4;
   const gvzPct = row.gvz_percentile ?? 50;
+  const cotPct = row.cot_net_pct ?? 50;
   const hasGVZ = !isNaN(row.gvz) && gvzConfig?.enabled;
+  const hasCOT = (row.cot_net !== 0 || row.cot_net_pct !== 50) && cotConfig?.enabled;
   const rangeWidth = rangeHigh - rangeLow;
 
   if (isNaN(atrH4) || isNaN(avgAtrH4) || avgAtrH4 <= 0 || rangeWidth <= 0) {
@@ -353,6 +378,12 @@ export function classifyRegime(
 
   if (atrExpanding && (priceAboveRange || priceBelowRange) && adxConfirmsTrend) {
     if (hasGVZ && gvzPct < (gvzConfig!.rangeThreshold)) {
+      return "no_trade";
+    }
+    if (hasCOT && cotPct < (cotConfig!.bearishThreshold) && priceAboveRange) {
+      return "no_trade";
+    }
+    if (hasCOT && cotPct > (cotConfig!.bullishThreshold) && priceBelowRange) {
       return "no_trade";
     }
     return "trend";

@@ -63,6 +63,9 @@ export const backtestConfigSchema = z.object({
   gvzEnabled: z.boolean().default(true),
   gvzRangeThreshold: z.number().min(5).max(50).default(25),
   gvzTrendThreshold: z.number().min(50).max(95).default(75),
+  cotEnabled: z.boolean().default(true),
+  cotBullishThreshold: z.number().min(50).max(95).default(75),
+  cotBearishThreshold: z.number().min(5).max(50).default(25),
 });
 
 export type BacktestConfig = z.infer<typeof backtestConfigSchema>;
@@ -87,6 +90,8 @@ export type EnrichedCandle = Candle & {
   adx_h4: number;
   gvz: number;
   gvz_percentile: number;
+  cot_net: number;
+  cot_net_pct: number;
 };
 
 export type Trade = {
@@ -232,4 +237,5 @@ export type UploadedData = {
   daily: Candle[];
   events?: { timestamp: string }[];
   gvz?: { date: string; value: number }[];
+  cot?: { date: string; noncommLong: number; noncommShort: number; netPosition: number; openInterest: number }[];
 };

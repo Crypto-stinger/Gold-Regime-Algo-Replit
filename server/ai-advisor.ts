@@ -4,7 +4,7 @@ import type { BacktestResult, BacktestConfig, BacktestStats, Trade } from "../sh
 import { backtestConfigSchema } from "../shared/schema";
 import type { AsianMarketSnapshot, EconomicEvent } from "./data-fetcher";
 import { runBacktest } from "./backtest";
-import { getCachedData, getDataFreshness, fetchLivePrice, ensureDataReady, getLatestGVZ, getGVZPercentileForValue } from "./data-fetcher";
+import { getCachedData, getDataFreshness, fetchLivePrice, ensureDataReady, getLatestGVZ, getGVZPercentileForValue, getLatestCOT } from "./data-fetcher";
 import { storage, type JournalEntry } from "./storage";
 import { calcATR, calcBBWidth, calcEMA, calcSMA, calcMACD, calcADX, calcOBV, calcVWAP, calcVolumeSMA } from "./regime-engine";
 import crypto from "crypto";
@@ -739,6 +739,17 @@ export async function getMarketSnapshot(): Promise<string> {
     parts.push(`Regime signal: ${gvzPct > 75 ? 'TREND CONFIRMED' : gvzPct < 25 ? 'RANGE CONFIRMED' : 'NEUTRAL — no strong regime signal from GVZ'}`);
   }
 
+  const cotData = getLatestCOT();
+  if (cotData) {
+    parts.push(`\n=== COT (COMMITMENT OF TRADERS — GOLD FUTURES) ===`);
+    parts.push(`Report Date: ${cotData.date}`);
+    parts.push(`Non-Commercial Net Position: ${cotData.netPosition.toLocaleString()} (Long: ${cotData.noncommLong.toLocaleString()}, Short: ${cotData.noncommShort.toLocaleString()})`);
+    parts.push(`Open Interest: ${cotData.openInterest.toLocaleString()}`);
+    parts.push(`Net Position Percentile (3yr): P${cotData.percentile}`);
+    parts.push(`Sentiment: ${cotData.sentiment}`);
+    parts.push(`Regime signal: ${cotData.percentile > 75 ? 'BULLISH POSITIONING — confirms upside trend' : cotData.percentile < 25 ? 'BEARISH POSITIONING — confirms downside trend or counter-trend caution' : 'NEUTRAL POSITIONING — no strong directional bias from speculators'}`);
+  }
+
   const hasVolume = h1.some(c => (c.volume ?? 0) > 0);
   if (hasVolume) {
     const lastVol = h1[h1.length - 1].volume ?? 0;
@@ -1066,6 +1077,8 @@ async function executeBacktest(params: Record<string, any>): Promise<{ success: 
       h4: cached.h4,
       daily: cached.daily,
       events: cached.events.map(e => ({ timestamp: e.timestamp })),
+      gvz: cached.gvz.map((g: any) => ({ date: g.date, value: Number(g.value) })),
+      cot: cached.cot.map((c: any) => ({ date: c.date, noncommLong: c.noncommLong, noncommShort: c.noncommShort, netPosition: c.netPosition, openInterest: c.openInterest })),
     });
 
     storage.saveBacktestResult(result).catch(err => console.error("Failed to save backtest:", err));
@@ -1198,12 +1211,14 @@ STRATEGY OVERVIEW:
 - 19 diagnostics counters tracking filter activity
 - lotSize is auto-calculated from riskPerTradePct — do NOT set lotSize directly
 - GVZ (Gold Volatility Index) integration: CBOE GVZ percentile rank (252-day) confirms regime classification. GVZ P<25 = low vol confirms RANGE, P>75 = high vol confirms TREND. When BB width and GVZ disagree, regime defaults to NO_TRADE. Controlled by gvzEnabled, gvzRangeThreshold (default 25), gvzTrendThreshold (default 75).
+- COT (Commitment of Traders) integration: CFTC weekly positioning data. Non-commercial net position percentile (3-year rolling, 156 weeks). COT P>75 = BULLISH positioning, blocks short breakouts. COT P<25 = BEARISH positioning, blocks long breakouts. This prevents trading against the smart money flow. Controlled by cotEnabled, cotBullishThreshold (default 75), cotBearishThreshold (default 25).
 
 KEY PARAMETERS (with ranges):
 Entry/Structure: rewardRatio(1-20), atrStopMultiplier(0.5-5), compressionThreshold(0.001-0.1), expansionThreshold(1.01-3), rangeWidthBars(5-50), midpointBandPct(0.01-0.5), retestBuffer(0.5-50), wickRatio(0.3-5), executionTimeframe(1h|15min|1min — execution candle size; H4 always used for regime), sessionMode(London+NewYork|London|NewYork|Asian|Asian+London|Asian+London+NewYork|All), entryWindowBars(0-12, 0=disabled — limits entries to first N hours after session open), maxTradesPerDay(1-10)
 Risk: riskPerTradePct(0.1-10), leverage(1-200), maxDrawdownPct(5-100), maxDailyLossPct(0.5-20), maxConsecutiveLosses(1-20), postLossCooldownBars(0-20), reduceSizeAfterLoss(bool), reducedRiskPerTradePct(0.1-10), atrRiskScaleEnabled(bool), atrRiskScaleThreshold(1.01-5), atrRiskScaleFactor(0.1-1), secondTradeRiskFactor(0.1-1)
 Trading Costs (for cTrader realism): spreadPoints(0-5, default 0.30 — XAUUSD typical spread), slippagePoints(0-5, default 0.10), commissionPerLot(0-50, default 0)
 GVZ Regime Filter: gvzEnabled(bool, default true — uses CBOE Gold Volatility Index to confirm regimes), gvzRangeThreshold(5-50, default 25 — GVZ percentile below this confirms range), gvzTrendThreshold(50-95, default 75 — GVZ percentile above this confirms trend)
+COT Regime Filter: cotEnabled(bool, default true — uses CFTC Commitment of Traders positioning), cotBullishThreshold(50-95, default 75 — net position percentile above this = bullish, blocks short breakouts), cotBearishThreshold(5-50, default 25 — net position percentile below this = bearish, blocks long breakouts)
 
 IMPORTANT — BACKTEST DATE RANGE:
 - ALWAYS set startDate and endDate when running backtests. Today is ${new Date().toISOString().substring(0, 10)}.

@@ -340,6 +340,10 @@ export default function LiveTradingPage() {
     const gvzValue = status?.gvz?.value ?? null;
     const gvzPercentile = status?.gvz?.percentile ?? null;
     const gvzDate = status?.gvz?.date ?? null;
+    const cotNetPosition = status?.cot?.netPosition ?? null;
+    const cotPercentile = status?.cot?.percentile ?? null;
+    const cotDate = status?.cot?.date ?? null;
+    const cotSentiment = status?.cot?.sentiment ?? null;
 
     return {
       regime, currentPrice, positions, logs, params, dailyPnl, totalPnl,
@@ -347,6 +351,7 @@ export default function LiveTradingPage() {
       consecutiveLosses, bid, ask, spread, rc, maxDD,
       currentDD, ddPercent, maxDailyLoss, dailyLossPercent, lastUpdate,
       balance, leverage, gvzValue, gvzPercentile, gvzDate,
+      cotNetPosition, cotPercentile, cotDate, cotSentiment,
     };
   }, [status]);
 
@@ -356,6 +361,7 @@ export default function LiveTradingPage() {
     consecutiveLosses, bid, ask, spread, rc, maxDD,
     currentDD, ddPercent, maxDailyLoss, dailyLossPercent, lastUpdate,
     balance, leverage, gvzValue, gvzPercentile, gvzDate,
+    cotNetPosition, cotPercentile, cotDate, cotSentiment,
   } = derived;
 
   const RegimeIcon = rc.icon;
@@ -611,6 +617,31 @@ export default function LiveTradingPage() {
               </div>
               <div className="text-[10px] text-[#667788] text-right">
                 {gvzPercentile !== null && gvzPercentile > 75 ? "High Vol → Trend" : gvzPercentile !== null && gvzPercentile < 25 ? "Low Vol → Range" : "Neutral"}
+              </div>
+            </div>
+          )}
+
+          {cotNetPosition !== null && (
+            <div className="lt-card mt-3 flex items-center gap-4" data-testid="card-cot">
+              <div className="w-10 h-10 rounded-lg flex items-center justify-center" style={{ background: "rgba(100,149,237,0.1)", border: "1px solid rgba(100,149,237,0.25)" }}>
+                <BarChart3 className="w-5 h-5 text-[#6495ed]" />
+              </div>
+              <div className="flex-1">
+                <div className="text-[10px] uppercase tracking-widest text-[#8899aa] mb-0.5">COT (Commitment of Traders)</div>
+                <div className="flex items-center gap-3">
+                  <span className="text-lg font-bold font-mono text-white" data-testid="text-cot-net">{cotNetPosition.toLocaleString()}</span>
+                  <span className="text-xs font-mono px-2 py-0.5 rounded" data-testid="text-cot-percentile"
+                    style={{
+                      background: cotPercentile !== null && cotPercentile > 75 ? "rgba(0,229,136,0.15)" : cotPercentile !== null && cotPercentile < 25 ? "rgba(255,68,68,0.15)" : "rgba(136,153,170,0.15)",
+                      color: cotPercentile !== null && cotPercentile > 75 ? "#00e588" : cotPercentile !== null && cotPercentile < 25 ? "#ff4444" : "#8899aa",
+                    }}>
+                    P{cotPercentile}
+                  </span>
+                  <span className="text-[10px] text-[#667788] font-mono">{cotDate}</span>
+                </div>
+              </div>
+              <div className="text-[10px] text-[#667788] text-right" data-testid="text-cot-sentiment">
+                {cotSentiment || "N/A"}
               </div>
             </div>
           )}

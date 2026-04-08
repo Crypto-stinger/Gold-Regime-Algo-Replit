@@ -236,6 +236,18 @@ const priceTableReady = (async () => {
       value NUMERIC NOT NULL
     )
   `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS cot_data (
+      id SERIAL PRIMARY KEY,
+      date DATE NOT NULL UNIQUE,
+      noncomm_long INTEGER NOT NULL,
+      noncomm_short INTEGER NOT NULL,
+      net_position INTEGER NOT NULL,
+      open_interest INTEGER NOT NULL,
+      comm_long INTEGER DEFAULT 0,
+      comm_short INTEGER DEFAULT 0
+    )
+  `);
 })().catch((err) => console.error("Failed to create tables:", err));
 
 export class DatabaseStorage implements IStorage {
@@ -847,6 +859,54 @@ export class DatabaseStorage implements IStorage {
       [date]
     );
     return rows[0]?.value || null;
+  }
+
+  async upsertCOTData(data: { date: string; noncommLong: number; noncommShort: number; netPosition: number; openInterest: number; commLong?: number; commShort?: number }[]): Promise<number> {
+    await priceTableReady;
+    if (data.length === 0) return 0;
+    let inserted = 0;
+    for (const row of data) {
+      try {
+        await pool.query(
+          `INSERT INTO cot_data (date, noncomm_long, noncomm_short, net_position, open_interest, comm_long, comm_short)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           ON CONFLICT (date) DO UPDATE SET noncomm_long=$2, noncomm_short=$3, net_position=$4, open_interest=$5, comm_long=$6, comm_short=$7`,
+          [row.date, row.noncommLong, row.noncommShort, row.netPosition, row.openInterest, row.commLong ?? 0, row.commShort ?? 0]
+        );
+        inserted++;
+      } catch (err: any) {
+        if (!err.message?.includes("duplicate")) {
+          console.error(`[COT] Failed to insert ${row.date}: ${err.message}`);
+        }
+      }
+    }
+    return inserted;
+  }
+
+  async getCOTData(limit = 260): Promise<{ date: string; noncommLong: number; noncommShort: number; netPosition: number; openInterest: number }[]> {
+    await priceTableReady;
+    const { rows } = await pool.query(
+      `SELECT date::text, noncomm_long::int as "noncommLong", noncomm_short::int as "noncommShort", net_position::int as "netPosition", open_interest::int as "openInterest" FROM cot_data ORDER BY date DESC LIMIT $1`,
+      [limit]
+    );
+    return rows.reverse();
+  }
+
+  async getLatestCOT(): Promise<{ date: string; noncommLong: number; noncommShort: number; netPosition: number; openInterest: number } | null> {
+    await priceTableReady;
+    const { rows } = await pool.query(
+      `SELECT date::text, noncomm_long::int as "noncommLong", noncomm_short::int as "noncommShort", net_position::int as "netPosition", open_interest::int as "openInterest" FROM cot_data ORDER BY date DESC LIMIT 1`
+    );
+    return rows[0] || null;
+  }
+
+  async getCOTForDate(date: string): Promise<{ netPosition: number; openInterest: number } | null> {
+    await priceTableReady;
+    const { rows } = await pool.query(
+      `SELECT net_position::int as "netPosition", open_interest::int as "openInterest" FROM cot_data WHERE date <= $1 ORDER BY date DESC LIMIT 1`,
+      [date]
+    );
+    return rows[0] || null;
   }
 }
 

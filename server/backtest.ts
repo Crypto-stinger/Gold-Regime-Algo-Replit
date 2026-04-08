@@ -47,6 +47,8 @@ function buildMultiTFData(
       adx_h4: features.adx_h4,
       gvz: features.gvz,
       gvz_percentile: features.gvz_percentile,
+      cot_net: features.cot_net,
+      cot_net_pct: features.cot_net_pct,
     });
   }
   return result;
@@ -95,7 +97,8 @@ export function runBacktest(
   const execTF = config.executionTimeframe ?? "1h";
 
   const gvzData = uploadedData?.gvz;
-  const h1Enriched = addFeatures(h1, fullH4, fullDaily, config.atrPeriod, 50, gvzData);
+  const cotData = uploadedData?.cot;
+  const h1Enriched = addFeatures(h1, fullH4, fullDaily, config.atrPeriod, 50, gvzData, cotData);
 
   const atrStopPeriod = config.atrStopPeriod ?? 10;
   const h1AtrForStops = calcATR(h1, atrStopPeriod);
@@ -384,6 +387,7 @@ export function runBacktest(
       config.expansionThreshold,
       config.midpointBandPct,
       { enabled: config.gvzEnabled !== false, rangeThreshold: config.gvzRangeThreshold ?? 25, trendThreshold: config.gvzTrendThreshold ?? 75 },
+      { enabled: config.cotEnabled !== false, bullishThreshold: config.cotBullishThreshold ?? 75, bearishThreshold: config.cotBearishThreshold ?? 25 },
     );
     regimeCounts[regime]++;
 

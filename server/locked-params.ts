@@ -48,6 +48,9 @@ const DEFAULT_LOCKED_PARAMS: Record<string, any> = {
   gvzEnabled: true,
   gvzRangeThreshold: 25,
   gvzTrendThreshold: 75,
+  cotEnabled: true,
+  cotBullishThreshold: 75,
+  cotBearishThreshold: 25,
 };
 
 let cachedParams: Record<string, any> | null = null;

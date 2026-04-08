@@ -53,6 +53,7 @@ let cachedDaily: Candle[] = [];
 let cachedEvents: EconomicEvent[] = [];
 let cachedAsian: AsianMarketSnapshot[] = [];
 let cachedGVZ: { date: string; value: number }[] = [];
+let cachedCOT: { date: string; noncommLong: number; noncommShort: number; netPosition: number; openInterest: number }[] = [];
 let lastXauFetch: string | null = null;
 let lastEventsFetch: string | null = null;
 let lastAsianFetch: string | null = null;
@@ -529,6 +530,84 @@ export function getGVZForDate(targetDate: string): number | null {
   return null;
 }
 
+export async function fetchCOTData(): Promise<typeof cachedCOT> {
+  try {
+    const startDate = new Date();
+    startDate.setFullYear(startDate.getFullYear() - 5);
+    const startStr = startDate.toISOString().split("T")[0];
+    const url = `https://publicreporting.cftc.gov/resource/6dca-aqww.json?$where=commodity_name='GOLD' AND market_and_exchange_names='GOLD - COMMODITY EXCHANGE INC.' AND report_date_as_yyyy_mm_dd>'${startStr}'&$order=report_date_as_yyyy_mm_dd ASC&$limit=300`;
+    console.log(`[COT] Fetching from CFTC SODA API (Gold futures, last 5 years)...`);
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20000);
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timeout);
+    if (!res.ok) throw new Error(`CFTC API failed: ${res.status}`);
+
+    const json = await res.json() as any[];
+    const data: typeof cachedCOT = [];
+    for (const row of json) {
+      const date = row.report_date_as_yyyy_mm_dd?.split("T")[0];
+      if (!date) continue;
+      const noncommLong = parseInt(row.noncomm_positions_long_all) || 0;
+      const noncommShort = parseInt(row.noncomm_positions_short_all) || 0;
+      const netPosition = noncommLong - noncommShort;
+      const openInterest = parseInt(row.open_interest_all) || 0;
+      data.push({ date, noncommLong, noncommShort, netPosition, openInterest });
+    }
+
+    if (data.length > 0) {
+      const inserted = await storage.upsertCOTData(data.map(d => ({
+        ...d,
+        commLong: 0,
+        commShort: 0,
+      })));
+      cachedCOT = data;
+      console.log(`[COT] Loaded ${data.length} weekly reports (${inserted} upserted). Latest: ${data[data.length - 1].date}, net=${data[data.length - 1].netPosition.toLocaleString()}`);
+    } else {
+      console.warn("[COT] No valid data from CFTC");
+    }
+
+    return data;
+  } catch (err: any) {
+    reportError("cot-fetch", `COT fetch failed: ${err.message}`);
+    console.error("[COT] Fetch error:", err.message);
+    return cachedCOT;
+  }
+}
+
+export function getCOTData(): typeof cachedCOT {
+  return cachedCOT;
+}
+
+export function getLatestCOT(): { netPosition: number; percentile: number; date: string; noncommLong: number; noncommShort: number; openInterest: number; sentiment: string } | null {
+  if (cachedCOT.length === 0) return null;
+  const latest = cachedCOT[cachedCOT.length - 1];
+  const lookback = cachedCOT.slice(-156);
+  const sorted = [...lookback].map(d => d.netPosition).sort((a, b) => a - b);
+  const rank = sorted.filter(v => v < latest.netPosition).length;
+  const percentile = Math.round((rank / sorted.length) * 100);
+  const sentiment = percentile > 75 ? "EXTREMELY BULLISH" : percentile > 60 ? "BULLISH" : percentile < 25 ? "EXTREMELY BEARISH" : percentile < 40 ? "BEARISH" : "NEUTRAL";
+  return { netPosition: latest.netPosition, percentile, date: latest.date, noncommLong: latest.noncommLong, noncommShort: latest.noncommShort, openInterest: latest.openInterest, sentiment };
+}
+
+export function getCOTPercentileForValue(netPos: number): number {
+  if (cachedCOT.length < 20) return 50;
+  const lookback = cachedCOT.slice(-156);
+  const sorted = lookback.map(d => d.netPosition).sort((a, b) => a - b);
+  const rank = sorted.filter(v => v < netPos).length;
+  return Math.round((rank / sorted.length) * 100);
+}
+
+export function getCOTForDate(targetDate: string): { netPosition: number; openInterest: number } | null {
+  if (cachedCOT.length === 0) return null;
+  const target = targetDate.split("T")[0];
+  for (let i = cachedCOT.length - 1; i >= 0; i--) {
+    if (cachedCOT[i].date <= target) return { netPosition: cachedCOT[i].netPosition, openInterest: cachedCOT[i].openInterest };
+  }
+  return null;
+}
+
 export async function loadCachedDataFromDB(): Promise<{ m1: number; m15: number; h1: number; h4: number; daily: number }> {
   try {
     const [dbM1, dbM15, dbH1, dbH4, dbDaily] = await Promise.all([
@@ -548,7 +627,9 @@ export async function loadCachedDataFromDB(): Promise<{ m1: number; m15: number;
     }
     const dbGVZ = await storage.getGVZData(600);
     if (dbGVZ.length > cachedGVZ.length) cachedGVZ = dbGVZ;
-    console.log(`Loaded from DB: ${cachedM1.length} M1, ${cachedM15.length} M15, ${cachedH1.length} H1, ${cachedH4.length} H4, ${cachedDaily.length} Daily candles, ${cachedGVZ.length} GVZ`);
+    const dbCOT = await storage.getCOTData(300);
+    if (dbCOT.length > cachedCOT.length) cachedCOT = dbCOT;
+    console.log(`Loaded from DB: ${cachedM1.length} M1, ${cachedM15.length} M15, ${cachedH1.length} H1, ${cachedH4.length} H4, ${cachedDaily.length} Daily candles, ${cachedGVZ.length} GVZ, ${cachedCOT.length} COT`);
     return { m1: cachedM1.length, m15: cachedM15.length, h1: cachedH1.length, h4: cachedH4.length, daily: cachedDaily.length };
   } catch (err) {
     console.error("Failed to load candles from DB:", err);
@@ -594,6 +675,7 @@ export function getCachedData() {
     events: cachedEvents,
     asian: cachedAsian,
     gvz: cachedGVZ,
+    cot: cachedCOT,
   };
 }
 
@@ -698,6 +780,15 @@ export async function ensureDataReady(): Promise<{ loaded: boolean; refreshed: b
           console.error("[ensureDataReady] GVZ fetch failed:", err.message);
         }
       }
+
+      if (cachedCOT.length === 0) {
+        console.log("[ensureDataReady] Loading COT (Commitment of Traders) data...");
+        try {
+          await fetchCOTData();
+        } catch (err: any) {
+          console.error("[ensureDataReady] COT fetch failed:", err.message);
+        }
+      }
     } finally {
       ensureDataPromise = null;
     }
@@ -780,6 +871,17 @@ export async function autoRefreshIfStale(): Promise<boolean> {
       }
     } catch (err: any) {
       console.warn("[auto-refresh] GVZ refresh failed:", err.message);
+    }
+
+    try {
+      const latestCOT = cachedCOT.length > 0 ? cachedCOT[cachedCOT.length - 1] : null;
+      const cotAge = latestCOT ? (Date.now() - new Date(latestCOT.date).getTime()) / (1000 * 60 * 60 * 24) : Infinity;
+      if (cotAge > 7) {
+        console.log("[auto-refresh] Refreshing COT data...");
+        await fetchCOTData();
+      }
+    } catch (err: any) {
+      console.warn("[auto-refresh] COT refresh failed:", err.message);
     }
 
     return true;

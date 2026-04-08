@@ -1,6 +1,6 @@
 import { openai as replit_openai } from "./replit_integrations/audio/client";
 import { storage } from "./storage";
-import { getCachedData, getDataFreshness, getLatestGVZ, getGVZPercentileForValue } from "./data-fetcher";
+import { getCachedData, getDataFreshness, getLatestGVZ, getGVZPercentileForValue, getLatestCOT } from "./data-fetcher";
 import { getLockedParams } from "./locked-params";
 import { calcATR, calcBBWidth } from "./regime-engine";
 import { getWatchdogStatus } from "./system-watchdog";
@@ -123,6 +123,7 @@ ${recentWatchdogErrors || 'No errors'}
 - Price: $${state.currentPrice.toFixed(2)}
 - Regime: ${state.regime}
 - GVZ (Gold Volatility Index): ${(() => { const g = getLatestGVZ(); return g ? `${Number(g.value).toFixed(1)} (P${getGVZPercentileForValue(Number(g.value))}, date=${g.date})` : 'N/A'; })()}
+- COT (Commitment of Traders): ${(() => { const c = getLatestCOT(); return c ? `Net ${c.netPosition.toLocaleString()} (P${c.percentile}, ${c.sentiment}, date=${c.date})` : 'N/A'; })()}
 - Positions: ${state.positions.length} open
 - Today's P&L: $${state.dailyPnl.toFixed(2)}
 - Total P&L: $${state.totalPnl.toFixed(2)}
@@ -151,6 +152,7 @@ ${upcomingEvents.map((e: any) => `${e.timestamp || e.date} | ${e.title || e.even
 ATR Stop: ${params.atrStopMultiplier}x | RR: ${params.rewardRatio}:1 | Risk: ${params.riskPerTradePct}%
 Session: ${params.sessionMode} | Compression: ${params.compressionThreshold} | Expansion: ${params.expansionThreshold}
 GVZ Filter: ${params.gvzEnabled !== false ? 'ENABLED' : 'DISABLED'} | Range threshold: P${params.gvzRangeThreshold ?? 25} | Trend threshold: P${params.gvzTrendThreshold ?? 75}
+COT Filter: ${params.cotEnabled !== false ? 'ENABLED' : 'DISABLED'} | Bullish threshold: P${params.cotBullishThreshold ?? 75} | Bearish threshold: P${params.cotBearishThreshold ?? 25}
 
 ## GVZ INTERPRETATION GUIDE
 The GVZ (Gold Volatility Index) is the CBOE's implied volatility index for gold options — it measures how much the market EXPECTS gold to move.
@@ -161,6 +163,17 @@ The GVZ (Gold Volatility Index) is the CBOE's implied volatility index for gold 
 - DISAGREEMENT: When technical indicators say "range" but GVZ says "high vol" (or vice versa), the system blocks trades (no_trade). This is a SAFETY feature — learn when these disagreements happen and what follows.
 - Track whether GVZ-filtered trades have better outcomes than non-filtered ones. Note when GVZ transitions predict regime changes.
 
+## COT (COMMITMENT OF TRADERS) INTERPRETATION GUIDE
+COT data from CFTC shows speculative (non-commercial) positioning in Gold futures — it reveals what "smart money" is doing.
+- Net Position = Non-Commercial Long - Non-Commercial Short contracts. Positive = speculators are net long (bullish).
+- Percentile is a 156-week (3-year) rolling rank of current net position vs history.
+- P>75 = EXTREMELY BULLISH positioning → speculators heavily long → confirms upside trend breakouts, blocks short breakouts (don't fight the crowd).
+- P<25 = EXTREMELY BEARISH positioning → speculators heavily short or reduced longs → confirms downside trend, blocks long breakouts.
+- P25-P75 = NEUTRAL positioning — COT doesn't override technical signals.
+- COT is WEEKLY data (released Fridays) — it changes slowly. Use it as a medium-term directional bias, not for intraday timing.
+- Rising net position + rising price = healthy trend. Rising net position + falling price = divergence (potential reversal).
+- Track whether COT-aligned trades outperform COT-neutral ones. Note when extreme positioning precedes reversals.
+
 ## YOUR TASK
 Analyze the current market state and your recent performance. Generate NEW learnings or reinforce existing ones.
 
@@ -169,7 +182,7 @@ Respond with a JSON object:
   "marketAssessment": "Brief current market read (2-3 sentences)",
   "learnings": [
     {
-      "category": "one of: regime_behavior, entry_timing, risk_management, market_structure, spread_patterns, news_impact, session_patterns, price_action, gvz_volatility",
+      "category": "one of: regime_behavior, entry_timing, risk_management, market_structure, spread_patterns, news_impact, session_patterns, price_action, gvz_volatility, cot_positioning",
       "insight": "A specific, actionable observation (one sentence). Must be concrete, not generic.",
       "confidence": 0.3-0.9
     }
