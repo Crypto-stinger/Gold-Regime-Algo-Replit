@@ -108,6 +108,11 @@ export function runRSIBacktest(
     sellCandidates: 0,
     acceptedBuyTrades: 0,
     acceptedSellTrades: 0,
+    blockedByNarrowRange: 0,
+    blockedByExtremeATR: 0,
+    blockedByPeakHours: 0,
+    blockedByAvoidHours: 0,
+    blockedByVolumeProfile: 0,
   };
 
   const regimeCounts = { range: 0, trend: 0, no_trade: 0 };

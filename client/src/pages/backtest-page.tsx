@@ -1961,6 +1961,7 @@ export default function BacktestPage() {
                             { label: "Expansion Block", value: fullResult.diagnostics.blockedByExpansion, color: "text-amber-600 dark:text-amber-400" },
                             { label: "Peak Hours Block", value: fullResult.diagnostics.blockedByPeakHours || 0, color: "text-muted-foreground" },
                             { label: "Avoid Hours Block", value: fullResult.diagnostics.blockedByAvoidHours || 0, color: "text-muted-foreground" },
+                            { label: "Volume Profile Block", value: fullResult.diagnostics.blockedByVolumeProfile || 0, color: "text-purple-600 dark:text-purple-400" },
                             { label: "Max Trades/Day", value: fullResult.diagnostics.blockedByMaxTradesPerDay, color: "text-muted-foreground" },
                             { label: "Max Drawdown", value: fullResult.diagnostics.blockedByMaxDrawdown, color: "text-destructive" },
                             { label: "Daily Loss Limit", value: fullResult.diagnostics.blockedByDailyLossLimit, color: "text-destructive" },

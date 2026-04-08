@@ -12,7 +12,7 @@ import { useToast } from "@/hooks/use-toast";
 import {
   Settings, Save, RotateCcw, Shield, TrendingUp, Target, Sliders,
   Clock, Brain, History, ChevronDown, ChevronUp, AlertCircle, Check,
-  Bot, User,
+  Bot, User, BarChart3,
 } from "lucide-react";
 
 type ParamGroup = {
@@ -133,6 +133,18 @@ const paramGroups: ParamGroup[] = [
       { key: "spreadPoints", label: "Spread (points)", type: "number", min: 0, max: 5, step: 0.05 },
       { key: "slippagePoints", label: "Slippage (points)", type: "number", min: 0, max: 5, step: 0.05 },
       { key: "commissionPerLot", label: "Commission/Lot", type: "number", min: 0, max: 50, step: 1 },
+    ],
+  },
+  {
+    title: "Volume Profile",
+    icon: BarChart3,
+    description: "Volume distribution analysis for entry confirmation",
+    params: [
+      { key: "volumeProfileEnabled", label: "Volume Profile Enabled", type: "boolean", description: "Use VP levels (POC/VAH/VAL) to filter entries" },
+      { key: "volumeProfilePeriod", label: "VP Lookback (H4 bars)", type: "number", min: 10, max: 200, step: 5 },
+      { key: "volumeProfileBins", label: "VP Price Bins", type: "number", min: 10, max: 100, step: 2 },
+      { key: "volumeProfileValueAreaPct", label: "Value Area %", type: "number", min: 50, max: 90, step: 5 },
+      { key: "vpPocProximityPct", label: "POC Proximity Block %", type: "number", min: 0.05, max: 0.50, step: 0.05, description: "Block entries within this % of value area range from POC" },
     ],
   },
   {

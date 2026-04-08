@@ -83,7 +83,8 @@ export function addFeatures(
   atrPeriod: number,
   dailyEmaPeriod: number,
   gvzData?: { date: string; value: number }[],
-  cotData?: { date: string; netPosition: number; openInterest: number }[]
+  cotData?: { date: string; netPosition: number; openInterest: number }[],
+  vpConfig?: { enabled: boolean; period: number; bins: number; valueAreaPct: number }
 ): EnrichedCandle[] {
   const h1Atrs = calcATR(h1, atrPeriod);
   const h4Atrs = calcATR(h4, atrPeriod);
@@ -165,6 +166,28 @@ export function addFeatures(
       }
     }
 
+    let vpPoc = 0, vpVah = 0, vpVal = 0;
+    if (vpConfig?.enabled) {
+      const vpPeriod = vpConfig.period || 50;
+      let h4EndIdx = -1;
+      for (let j = h4.length - 1; j >= 0; j--) {
+        if (new Date(h4[j].timestamp).getTime() <= h1Time) {
+          h4EndIdx = j;
+          break;
+        }
+      }
+      if (h4EndIdx >= 0) {
+        const h4StartIdx = Math.max(0, h4EndIdx - vpPeriod + 1);
+        const vpCandles = h4.slice(h4StartIdx, h4EndIdx + 1);
+        if (vpCandles.length >= 5) {
+          const vp = calcVolumeProfile(vpCandles, vpConfig.bins || 24, vpConfig.valueAreaPct || 70);
+          vpPoc = vp.poc;
+          vpVah = vp.vah;
+          vpVal = vp.val;
+        }
+      }
+    }
+
     enriched.push({
       ...h1[i],
       atr_h1: h1Atrs[i],
@@ -179,10 +202,100 @@ export function addFeatures(
       gvz_percentile: gvzPct,
       cot_net: cotNet,
       cot_net_pct: cotNetPct,
+      vp_poc: vpPoc,
+      vp_vah: vpVah,
+      vp_val: vpVal,
     });
   }
 
   return enriched;
+}
+
+export type VolumeProfileResult = {
+  poc: number;
+  vah: number;
+  val: number;
+  bins: { priceLevel: number; volume: number }[];
+};
+
+export function calcVolumeProfile(
+  candles: Candle[],
+  numBins: number = 24,
+  valueAreaPct: number = 70
+): VolumeProfileResult {
+  const defaultResult: VolumeProfileResult = { poc: 0, vah: 0, val: 0, bins: [] };
+  if (candles.length < 5) return defaultResult;
+  numBins = Math.max(1, Math.round(numBins));
+  valueAreaPct = Math.max(10, Math.min(95, valueAreaPct));
+
+  let highestHigh = -Infinity;
+  let lowestLow = Infinity;
+  for (const c of candles) {
+    if (c.high > highestHigh) highestHigh = c.high;
+    if (c.low < lowestLow) lowestLow = c.low;
+  }
+
+  const priceRange = highestHigh - lowestLow;
+  if (priceRange <= 0) return defaultResult;
+
+  const binSize = priceRange / numBins;
+  const bins = new Array(numBins).fill(0);
+
+  for (const c of candles) {
+    const vol = c.volume && c.volume > 0 ? c.volume : 1;
+    const candleRange = c.high - c.low;
+    if (candleRange <= 0) {
+      const idx = Math.min(Math.floor((c.close - lowestLow) / binSize), numBins - 1);
+      bins[Math.max(0, idx)] += vol;
+      continue;
+    }
+    const startBin = Math.max(0, Math.floor((c.low - lowestLow) / binSize));
+    const endBin = Math.min(numBins - 1, Math.floor((c.high - lowestLow) / binSize));
+    const actualBinCount = endBin - startBin + 1;
+    const volPerBin = vol / Math.max(1, actualBinCount);
+    for (let b = startBin; b <= endBin; b++) {
+      bins[b] += volPerBin;
+    }
+  }
+
+  let pocIdx = 0;
+  for (let b = 1; b < numBins; b++) {
+    if (bins[b] > bins[pocIdx]) pocIdx = b;
+  }
+  const poc = lowestLow + (pocIdx + 0.5) * binSize;
+
+  const totalVol = bins.reduce((s, v) => s + v, 0);
+  const targetVol = totalVol * (valueAreaPct / 100);
+  let vaVol = bins[pocIdx];
+  let vaLow = pocIdx;
+  let vaHigh = pocIdx;
+
+  while (vaVol < targetVol && (vaLow > 0 || vaHigh < numBins - 1)) {
+    const leftVol = vaLow > 0 ? bins[vaLow - 1] : 0;
+    const rightVol = vaHigh < numBins - 1 ? bins[vaHigh + 1] : 0;
+    if (leftVol >= rightVol && vaLow > 0) {
+      vaLow--;
+      vaVol += bins[vaLow];
+    } else if (vaHigh < numBins - 1) {
+      vaHigh++;
+      vaVol += bins[vaHigh];
+    } else if (vaLow > 0) {
+      vaLow--;
+      vaVol += bins[vaLow];
+    } else {
+      break;
+    }
+  }
+
+  const val = lowestLow + vaLow * binSize;
+  const vah = lowestLow + (vaHigh + 1) * binSize;
+
+  const binResult = bins.map((v, idx) => ({
+    priceLevel: lowestLow + (idx + 0.5) * binSize,
+    volume: v,
+  }));
+
+  return { poc, vah, val, bins: binResult };
 }
 
 export function calcRSI(closes: number[], period: number): number[] {

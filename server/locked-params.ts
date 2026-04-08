@@ -55,6 +55,11 @@ const DEFAULT_LOCKED_PARAMS: Record<string, any> = {
   avoidHoursUTC: [21, 22, 23, 0],
   peakHoursEnabled: false,
   peakHoursUTC: [],
+  volumeProfileEnabled: true,
+  volumeProfilePeriod: 50,
+  volumeProfileBins: 24,
+  volumeProfileValueAreaPct: 70,
+  vpPocProximityPct: 0.15,
 };
 
 let cachedParams: Record<string, any> | null = null;
@@ -76,6 +81,14 @@ const V3_UPGRADES: Record<string, any> = {
   cotBearishThreshold: 25,
   avoidHoursEnabled: true,
   avoidHoursUTC: [21, 22, 23, 0],
+};
+
+const V4_UPGRADES: Record<string, any> = {
+  volumeProfileEnabled: true,
+  volumeProfilePeriod: 50,
+  volumeProfileBins: 24,
+  volumeProfileValueAreaPct: 70,
+  vpPocProximityPct: 0.15,
 };
 
 export async function getLockedParams(): Promise<Record<string, any>> {
@@ -104,12 +117,19 @@ export async function getLockedParams(): Promise<Record<string, any>> {
       merged._v3Applied = true;
       needsSave = true;
     }
+    if (!dbParams._v4Applied) {
+      for (const [key, val] of Object.entries(V4_UPGRADES)) {
+        merged[key] = val;
+      }
+      merged._v4Applied = true;
+      needsSave = true;
+    }
     cachedParams = merged;
     if (needsSave) {
       await storage.setLockedParams(cachedParams);
     }
   } else {
-    cachedParams = { ...DEFAULT_LOCKED_PARAMS, _v2Applied: true, _v3Applied: true };
+    cachedParams = { ...DEFAULT_LOCKED_PARAMS, _v2Applied: true, _v3Applied: true, _v4Applied: true };
     await storage.setLockedParams(cachedParams);
   }
   return { ...cachedParams };

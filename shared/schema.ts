@@ -70,6 +70,11 @@ export const backtestConfigSchema = z.object({
   peakHoursUTC: z.array(z.number().min(0).max(23)).default([]),
   avoidHoursEnabled: z.boolean().default(true),
   avoidHoursUTC: z.array(z.number().min(0).max(23)).default([21, 22, 23, 0]),
+  volumeProfileEnabled: z.boolean().default(true),
+  volumeProfilePeriod: z.number().min(10).max(200).default(50),
+  volumeProfileBins: z.number().min(10).max(100).default(24),
+  volumeProfileValueAreaPct: z.number().min(50).max(95).default(70),
+  vpPocProximityPct: z.number().min(0.01).max(0.5).default(0.15),
 });
 
 export type BacktestConfig = z.infer<typeof backtestConfigSchema>;
@@ -96,6 +101,9 @@ export type EnrichedCandle = Candle & {
   gvz_percentile: number;
   cot_net: number;
   cot_net_pct: number;
+  vp_poc: number;
+  vp_vah: number;
+  vp_val: number;
 };
 
 export type Trade = {
@@ -145,6 +153,7 @@ export type BacktestDiagnostics = {
   blockedByEntryWindow: number;
   blockedByPeakHours: number;
   blockedByAvoidHours: number;
+  blockedByVolumeProfile: number;
   blockedByMaxTradesPerDay: number;
   blockedByMaxDrawdown: number;
   blockedByDailyLossLimit: number;

@@ -27,7 +27,7 @@ function buildMultiTFData(
 
   for (const candle of execCandles) {
     const parentTs = getParentH1Timestamp(candle.timestamp);
-    const features = featureMap.get(parentTs) ?? lastFeatures;
+    const features: import("../shared/schema").EnrichedCandle | undefined = featureMap.get(parentTs) ?? lastFeatures ?? undefined;
     if (!features) continue;
     lastFeatures = features;
 
@@ -44,6 +44,9 @@ function buildMultiTFData(
       daily_close: features.daily_close,
       bb_width_h4: features.bb_width_h4,
       bb_width_percentile: features.bb_width_percentile,
+      vp_poc: features.vp_poc,
+      vp_vah: features.vp_vah,
+      vp_val: features.vp_val,
       adx_h4: features.adx_h4,
       gvz: features.gvz,
       gvz_percentile: features.gvz_percentile,
@@ -98,7 +101,13 @@ export function runBacktest(
 
   const gvzData = uploadedData?.gvz;
   const cotData = uploadedData?.cot;
-  const h1Enriched = addFeatures(h1, fullH4, fullDaily, config.atrPeriod, 50, gvzData, cotData);
+  const vpConfig = config.volumeProfileEnabled ? {
+    enabled: true,
+    period: config.volumeProfilePeriod ?? 50,
+    bins: config.volumeProfileBins ?? 24,
+    valueAreaPct: config.volumeProfileValueAreaPct ?? 70,
+  } : undefined;
+  const h1Enriched = addFeatures(h1, fullH4, fullDaily, config.atrPeriod, 50, gvzData, cotData, vpConfig);
 
   const atrStopPeriod = config.atrStopPeriod ?? 10;
   const h1AtrForStops = calcATR(h1, atrStopPeriod);
@@ -163,6 +172,7 @@ export function runBacktest(
     blockedByEntryWindow: 0,
     blockedByPeakHours: 0,
     blockedByAvoidHours: 0,
+    blockedByVolumeProfile: 0,
     blockedByMaxTradesPerDay: 0,
     blockedByMaxDrawdown: 0,
     blockedByDailyLossLimit: 0,
@@ -498,11 +508,23 @@ export function runBacktest(
     const entryCostBuy = halfSpread + slippage;
     const entryCostSell = halfSpread + slippage;
 
+    const vpEnabled = config.volumeProfileEnabled && row.vp_poc > 0;
+    const vpPocProx = config.vpPocProximityPct ?? 0.15;
+
     if (regime === "range") {
       const rangeWidth = rangeHigh - rangeLow;
       if (config.minRangeATR > 0 && row.atr_h1 > 0 && rangeWidth < row.atr_h1 * config.minRangeATR) {
         diagnostics.blockedByNarrowRange++;
         continue;
+      }
+
+      if (vpEnabled) {
+        const pocDist = Math.abs(row.close - row.vp_poc);
+        const vpRange = row.vp_vah - row.vp_val;
+        if (vpRange > 0 && pocDist / vpRange < vpPocProx) {
+          diagnostics.blockedByVolumeProfile++;
+          continue;
+        }
       }
 
       const nearResistance = curr.high >= rangeHigh - config.retestBuffer;
@@ -590,6 +612,15 @@ export function runBacktest(
       if (config.maxTrendATRRatio > 0 && avgAtrH4 > 0 && row.atr_h4 / avgAtrH4 > config.maxTrendATRRatio) {
         diagnostics.blockedByExtremeATR++;
         continue;
+      }
+
+      if (vpEnabled) {
+        const buyBreakout = curr.close > rangeHigh && curr.close < row.vp_vah;
+        const sellBreakout = curr.close < rangeLow && curr.close > row.vp_val;
+        if (buyBreakout || sellBreakout) {
+          diagnostics.blockedByVolumeProfile++;
+          continue;
+        }
       }
 
       const priceAboveRange = curr.close > rangeHigh;

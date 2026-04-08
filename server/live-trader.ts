@@ -1,6 +1,6 @@
 import { EventEmitter } from "events";
 import { CTraderAPI, ProtoOATrendbarPeriod, type SpotPrice, type TradeSignal, type Position } from "./ctrader-api";
-import { calcATR, calcEMA, calcBBWidth, calcBBWidthPercentile, calcADX, classifyRegime, type EnrichedCandle } from "./regime-engine";
+import { calcATR, calcEMA, calcBBWidth, calcBBWidthPercentile, calcADX, classifyRegime, calcVolumeProfile, type EnrichedCandle } from "./regime-engine";
 import type { Candle, RegimeState } from "../shared/schema";
 import { getCachedData, appendLiveH1Bar, updateLiveH1Tip, updateLiveH4Tip, appendLiveH4Bar, getLatestGVZ, getGVZPercentileForValue, getLatestCOT, getCOTPercentileForValue } from "./data-fetcher";
 import { getLockedParams, getDefaultLockedParams } from "./locked-params";
@@ -334,6 +334,27 @@ export class LiveTrader extends EventEmitter {
       { name: "Tradeable Regime", met: this.regime !== "no_trade", detail: `Current regime: ${this.regime}` },
       { name: "Near Key Level", met: hasRangeData && (nearSupport || nearResistance || this.regime === "trend"), detail: !hasRangeData ? "Insufficient range data" : this.regime === "range" ? `Support: $${distToSupport.toFixed(2)} away | Resistance: $${distToResistance.toFixed(2)} away (buffer: ${LOCKED_PARAMS.retestBuffer})` : this.regime === "trend" ? "Trend mode — watching for breakout" : "Price not near any key level" },
     ];
+
+    if (LOCKED_PARAMS.volumeProfileEnabled && this.h4Bars.length >= 5) {
+      const vpPeriod = LOCKED_PARAMS.volumeProfilePeriod ?? 50;
+      const vpEndIdx = Math.max(0, this.h4Bars.length - 1);
+      const vpStartIdx = Math.max(0, vpEndIdx - vpPeriod + 1);
+      const vpCandles = this.h4Bars.slice(vpStartIdx, vpEndIdx + 1);
+      if (vpCandles.length >= 5) {
+        const vp = calcVolumeProfile(vpCandles, LOCKED_PARAMS.volumeProfileBins ?? 24, LOCKED_PARAMS.volumeProfileValueAreaPct ?? 70);
+        const pocDist = Math.abs(price - vp.poc);
+        const vpRange = vp.vah - vp.val;
+        const pocProx = LOCKED_PARAMS.vpPocProximityPct ?? 0.15;
+        const awayFromPoc = vpRange > 0 ? pocDist / vpRange >= pocProx : true;
+        conditions.push({
+          name: "Volume Profile",
+          met: awayFromPoc,
+          detail: awayFromPoc
+            ? `POC=$${vp.poc.toFixed(2)} | VAH=$${vp.vah.toFixed(2)} | VAL=$${vp.val.toFixed(2)} — clear of congestion`
+            : `Near POC ($${vp.poc.toFixed(2)}) — congestion zone, avoid entries`
+        });
+      }
+    }
 
     if (this.regime === "range" && wickAnalysis) {
       const wickMet = (nearSupport && wickAnalysis.bullishRejection) || (nearResistance && wickAnalysis.bearishRejection);
@@ -1084,6 +1105,26 @@ export class LiveTrader extends EventEmitter {
     const lots = (volume / 10000).toFixed(2);
     this.log("info", `Risk: $${riskAmount.toFixed(2)} | SL dist(ATR${atrStopPeriod}): $${slDistance.toFixed(2)} | Oz: ${ouncesToTrade.toFixed(3)} | Vol: ${volume} (${lots} lots)`);
 
+    let vpPoc = 0, vpVah = 0, vpVal = 0;
+    if (LOCKED_PARAMS.volumeProfileEnabled) {
+      const vpPeriod = LOCKED_PARAMS.volumeProfilePeriod ?? 50;
+      const vpBins = LOCKED_PARAMS.volumeProfileBins ?? 24;
+      const vpValueAreaPct = LOCKED_PARAMS.volumeProfileValueAreaPct ?? 70;
+      const vpEndIdx = Math.max(0, this.h4Bars.length - 1);
+      const vpStartIdx = Math.max(0, vpEndIdx - vpPeriod + 1);
+      const vpCandles = this.h4Bars.slice(vpStartIdx, vpEndIdx + 1);
+      if (vpCandles.length >= 5) {
+        const vp = calcVolumeProfile(vpCandles, vpBins, vpValueAreaPct);
+        vpPoc = vp.poc;
+        vpVah = vp.vah;
+        vpVal = vp.val;
+        this.log("info", `VP levels: POC=$${vpPoc.toFixed(2)} VAH=$${vpVah.toFixed(2)} VAL=$${vpVal.toFixed(2)}`);
+      }
+    }
+
+    const vpActive = LOCKED_PARAMS.volumeProfileEnabled && vpPoc > 0;
+    const vpPocProx = LOCKED_PARAMS.vpPocProximityPct ?? 0.15;
+
     let side: "buy" | "sell" | null = null;
 
     if (this.regime === "range") {
@@ -1092,6 +1133,15 @@ export class LiveTrader extends EventEmitter {
       if (minRangeATR > 0 && currentATR > 0 && rangeWidth < currentATR * minRangeATR) {
         this.log("info", `No signal: range too narrow ($${rangeWidth.toFixed(2)} < ${minRangeATR}x ATR $${(currentATR * minRangeATR).toFixed(2)})`);
         return null;
+      }
+
+      if (vpActive) {
+        const pocDist = Math.abs(price - vpPoc);
+        const vpRange = vpVah - vpVal;
+        if (vpRange > 0 && pocDist / vpRange < vpPocProx) {
+          this.log("info", `No signal: price near VP POC ($${vpPoc.toFixed(2)}, dist=${pocDist.toFixed(2)}) — congestion zone`);
+          return null;
+        }
       }
 
       const nearSupport = price <= rangeLow + LOCKED_PARAMS.retestBuffer;
@@ -1119,6 +1169,15 @@ export class LiveTrader extends EventEmitter {
       if (maxTrendATRRatio > 0 && avgTrH4 > 0 && currentAtrH4 / avgTrH4 > maxTrendATRRatio) {
         this.log("warning", `No signal: ATR too extreme (${(currentAtrH4 / avgTrH4).toFixed(1)}x avg, limit ${maxTrendATRRatio}x)`);
         return null;
+      }
+
+      if (vpActive) {
+        const buyStillInVA = price > rangeHigh && price < vpVah;
+        const sellStillInVA = price < rangeLow && price > vpVal;
+        if (buyStillInVA || sellStillInVA) {
+          this.log("info", `No signal: trend breakout still inside VP value area (VAH=$${vpVah.toFixed(2)}, VAL=$${vpVal.toFixed(2)})`);
+          return null;
+        }
       }
 
       const priceAboveRange = price > rangeHigh;
