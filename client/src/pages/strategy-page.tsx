@@ -50,9 +50,12 @@ export default function StrategyPage() {
   return (
     <div className="flex flex-col h-full overflow-auto">
       <div className="p-6 border-b bg-background/80 backdrop-blur-sm sticky top-0 z-10">
-        <h1 className="text-xl font-semibold" data-testid="heading-strategy">Strategy Documentation</h1>
+        <div className="flex items-center gap-2">
+          <h1 className="text-xl font-semibold" data-testid="heading-strategy">Strategy Documentation</h1>
+          <Badge className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-xs">v9</Badge>
+        </div>
         <p className="text-sm text-muted-foreground mt-0.5">
-          Gold Regime Playbook — 3-state regime engine with optimized parameters
+          Gold Regime Playbook v9 — Champion engine with immediate entry, no ADX/BB percentile filters, exact exit pricing
         </p>
       </div>
 
@@ -209,13 +212,25 @@ export default function StrategyPage() {
               <div className="w-7 h-7 rounded-md bg-primary/10 flex items-center justify-center">
                 <TrendingUp className="w-3.5 h-3.5 text-primary" />
               </div>
-              <CardTitle className="text-base">Strategy Overview</CardTitle>
+              <CardTitle className="text-base">Strategy Overview — v9 Champion</CardTitle>
             </div>
           </CardHeader>
           <CardContent className="space-y-4 text-sm">
             <p className="text-muted-foreground leading-relaxed">
-              The <strong className="text-foreground">Gold Regime Playbook</strong> trades XAUUSD using a strict 3-state regime classifier (Range / Trend / No-Trade). It uses H4 market structure for regime detection and H1 for execution, with liquidity-aware entries, rejection validation, and acceptance confirmation.
+              The <strong className="text-foreground">Gold Regime Playbook v9</strong> trades XAUUSD using a strict 3-state regime classifier (Range / Trend / No-Trade). It uses H4 market structure for regime detection and H1 for execution. V9 is the champion engine — it removed ADX trend filtering, BB percentile range filtering, exit spread double-counting, and introduced immediate entry (entryWindowBars=0) with ATR risk scaling at 0.65x.
             </p>
+            <div className="bg-amber-500/5 border border-amber-500/20 rounded-md p-3">
+              <div className="text-xs font-semibold text-amber-700 dark:text-amber-400 mb-2">V9 Key Changes (from V3)</div>
+              <ul className="text-xs text-muted-foreground space-y-1">
+                <li className="flex items-start gap-1.5"><span className="text-emerald-500 mt-0.5">+</span> Immediate entry — entryWindowBars = 0 (was 1)</li>
+                <li className="flex items-start gap-1.5"><span className="text-emerald-500 mt-0.5">+</span> ATR risk scale factor = 0.65 (high-vol risk reduction)</li>
+                <li className="flex items-start gap-1.5"><span className="text-red-500 mt-0.5">-</span> Removed ADX trend filter (was blocking valid trends)</li>
+                <li className="flex items-start gap-1.5"><span className="text-red-500 mt-0.5">-</span> Removed BB percentile range filter (was too restrictive)</li>
+                <li className="flex items-start gap-1.5"><span className="text-red-500 mt-0.5">-</span> Removed exit spread double-counting (exits use exact stop/target prices)</li>
+                <li className="flex items-start gap-1.5"><span className="text-red-500 mt-0.5">-</span> EMA200 filter disabled</li>
+                <li className="flex items-start gap-1.5"><span className="text-red-500 mt-0.5">-</span> Avoid hours disabled</li>
+              </ul>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {[
                 { label: "Symbol", value: "XAUUSD", sub: "Spot Gold / USD" },
@@ -240,7 +255,7 @@ export default function StrategyPage() {
                   <Gauge className="w-3.5 h-3.5 text-primary" />
                 </div>
                 <CardTitle className="text-base">Current Active Parameters</CardTitle>
-                <Badge variant="outline" className="text-[10px] ml-auto text-emerald-500 border-emerald-500/30">Live</Badge>
+                <Badge variant="outline" className="text-[10px] ml-auto text-emerald-500 border-emerald-500/30">Live v9</Badge>
               </div>
             </CardHeader>
             <CardContent className="text-sm">
@@ -252,10 +267,10 @@ export default function StrategyPage() {
                   { label: "Leverage", value: `${activeParams.leverage}x` },
                   { label: "Expansion", value: `${activeParams.expansionThreshold}x` },
                   { label: "Session", value: activeParams.sessionMode },
-                  { label: "GVZ Filter", value: activeParams.gvzEnabled !== false ? "ON" : "OFF" },
-                  { label: "COT Filter", value: activeParams.cotEnabled !== false ? "ON" : "OFF" },
-                  { label: "Avoid Hours", value: activeParams.avoidHoursEnabled !== false ? (activeParams.avoidHoursUTC || [21,22,23,0]).join(",") + " UTC" : "OFF" },
-                  { label: "Peak Hours", value: activeParams.peakHoursEnabled ? (activeParams.peakHoursUTC || []).join(",") + " UTC" : "OFF" },
+                  { label: "Entry Window", value: `${activeParams.entryWindowBars ?? 0} bars` },
+                  { label: "ATR Risk Scale", value: `${activeParams.atrRiskScaleFactor ?? 0.65}x` },
+                  { label: "EMA200 Filter", value: activeParams.ema200FilterEnabled ? "ON" : "OFF" },
+                  { label: "Avoid Hours", value: activeParams.avoidHoursEnabled ? (activeParams.avoidHoursUTC || []).join(",") + " UTC" : "OFF" },
                   { label: "Max DD", value: `${activeParams.maxDrawdownPct}%` },
                   { label: "Max Trades/Day", value: activeParams.maxTradesPerDay },
                 ].map(({ label, value }) => (
@@ -278,8 +293,8 @@ export default function StrategyPage() {
                 <div className="w-7 h-7 rounded-md bg-primary/10 flex items-center justify-center">
                   <Zap className="w-3.5 h-3.5 text-primary" />
                 </div>
-                <CardTitle className="text-base">Optimized Parameters</CardTitle>
-                <Badge variant="outline" className="text-[10px] ml-auto">Hill-Climb Tuned</Badge>
+                <CardTitle className="text-base">V9 Champion Parameters</CardTitle>
+                <Badge variant="outline" className="text-[10px] ml-auto">Locked</Badge>
               </div>
             </CardHeader>
             <CardContent className="text-sm">
@@ -289,14 +304,14 @@ export default function StrategyPage() {
                   { label: "ATR Stop", value: `${c.atrStopMultiplier}x`, desc: "Stop loss multiplier" },
                   { label: "Risk/Trade", value: `${c.riskPerTradePct}%`, desc: "Position sizing" },
                   { label: "Leverage", value: `${c.leverage}x`, desc: "Account leverage" },
+                  { label: "Entry Window", value: `${c.entryWindowBars ?? 0} bars`, desc: "Immediate entry (v9)" },
+                  { label: "ATR Risk Scale", value: `${c.atrRiskScaleFactor ?? 0.65}x`, desc: "High-vol risk reduction (v9)" },
                   { label: "Compression", value: c.compressionThreshold, desc: "BB width threshold" },
                   { label: "Expansion", value: `${c.expansionThreshold}x`, desc: "ATR expansion trigger" },
                   { label: "Range Bars", value: c.rangeWidthBars, desc: "H4 lookback bars" },
                   { label: "Midpoint Band", value: `${(c.midpointBandPct * 100).toFixed(0)}%`, desc: "No-trade zone width" },
                   { label: "Retest Buffer", value: c.retestBuffer, desc: "Breakout retest buffer" },
                   { label: "Wick Ratio", value: c.wickRatio, desc: "Min rejection wick" },
-                  { label: "2nd Trade Risk", value: `${c.secondTradeRiskFactor}x`, desc: "Reduced for 2nd daily" },
-                  { label: "ATR Risk Scale", value: `${c.atrRiskScaleFactor}x`, desc: "High-vol reduction" },
                 ].map(({ label, value, desc }) => (
                   <div key={label} className="bg-muted/40 rounded-md p-2.5">
                     <div className="flex items-baseline justify-between">
@@ -317,62 +332,45 @@ export default function StrategyPage() {
               <div className="w-7 h-7 rounded-md bg-primary/10 flex items-center justify-center">
                 <Activity className="w-3.5 h-3.5 text-primary" />
               </div>
-              <CardTitle className="text-base">3-State Regime Classifier</CardTitle>
+              <CardTitle className="text-base">V9 Regime Classifier (3-State)</CardTitle>
             </div>
           </CardHeader>
           <CardContent className="space-y-4 text-sm">
             <p className="text-muted-foreground leading-relaxed">
-              Each H1 bar is classified into exactly one of three states. The default is <strong className="text-foreground">no_trade</strong> when uncertain.
+              Each H1 bar is classified into exactly one of three states. The default is <strong className="text-foreground">no_trade</strong> when uncertain. V9 uses only ATR expansion and BB width compression — no ADX or BB percentile filters.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="border rounded-md p-3 space-y-1.5">
                 <Badge className="bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 border-0 text-xs mb-1">Range</Badge>
                 <ul className="text-xs text-muted-foreground space-y-1">
-                  <li>H4 ATR flat or below expansion</li>
-                  <li>H4 Bollinger width compressed</li>
-                  <li>Price inside H4 range</li>
-                  <li>NOT in midpoint zone</li>
+                  <li>ATR not expanding (flat or below avg)</li>
+                  <li>BB width &lt; compression threshold</li>
+                  <li>OR ATR &le; average ATR</li>
+                  <li>Price inside H4 range boundaries</li>
+                  <li>NOT in midpoint no-trade zone</li>
+                  <li className="text-red-400 line-through">No BB percentile filter (removed v9)</li>
                 </ul>
               </div>
               <div className="border rounded-md p-3 space-y-1.5">
                 <Badge className="bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 border-0 text-xs mb-1">Trend</Badge>
                 <ul className="text-xs text-muted-foreground space-y-1">
-                  <li>Price breaks H4 boundary</li>
-                  <li>ATR expanding vs average</li>
+                  <li>ATR expanding &gt; {c?.expansionThreshold || 1.15}x avg</li>
+                  <li>Price breaks above/below H4 range</li>
                   <li>Not just a wick sweep</li>
                   <li>Acceptance on retest</li>
+                  <li className="text-red-400 line-through">No ADX filter (removed v9)</li>
                 </ul>
               </div>
               <div className="border rounded-md p-3 space-y-1.5">
                 <Badge className="bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300 border-0 text-xs mb-1">No Trade</Badge>
                 <ul className="text-xs text-muted-foreground space-y-1">
-                  <li>Price in H4 midpoint zone</li>
-                  <li>ATR abnormally high</li>
+                  <li>Price in midpoint band</li>
+                  <li>ATR data insufficient</li>
                   <li>Signal ambiguous</li>
                   <li>News blackout active</li>
+                  <li>GVZ/COT/HMM filter blocks</li>
                 </ul>
               </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-3">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-md bg-primary/10 flex items-center justify-center">
-                <Ban className="w-3.5 h-3.5 text-primary" />
-              </div>
-              <CardTitle className="text-base">Midpoint No-Trade Filter</CardTitle>
-            </div>
-          </CardHeader>
-          <CardContent className="text-sm">
-            <p className="text-muted-foreground leading-relaxed mb-3">
-              Compute the recent H4 range high and low. The midpoint is the center of this range, surrounded by a configurable no-trade band ({c ? `${(c.midpointBandPct * 100).toFixed(0)}%` : "10%"} of range width on each side). No entries are taken while price is inside this band.
-            </p>
-            <div className="bg-muted/40 rounded-md p-3 font-mono text-xs space-y-1">
-              <div>mid = (range_high + range_low) / 2</div>
-              <div>band = range_width * midpoint_band_pct</div>
-              <div>no_trade if: mid - band &lt;= price &lt;= mid + band</div>
             </div>
           </CardContent>
         </Card>
@@ -383,10 +381,14 @@ export default function StrategyPage() {
               <div className="w-7 h-7 rounded-md bg-primary/10 flex items-center justify-center">
                 <Target className="w-3.5 h-3.5 text-primary" />
               </div>
-              <CardTitle className="text-base">Entry Rules (H1 Execution)</CardTitle>
+              <CardTitle className="text-base">V9 Entry Rules (H1 Execution)</CardTitle>
             </div>
           </CardHeader>
           <CardContent className="space-y-4 text-sm">
+            <div className="bg-emerald-500/5 border border-emerald-500/20 rounded-md p-2.5 mb-2">
+              <div className="text-xs font-medium text-emerald-700 dark:text-emerald-400">V9: Immediate Entry (entryWindowBars = 0)</div>
+              <div className="text-[10px] text-muted-foreground">Signals execute on the same bar — no waiting period. This increased the champion return by capturing entries that previously expired.</div>
+            </div>
             <div>
               <div className="flex items-center gap-2 mb-2">
                 <Badge className="bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 border-0 text-xs">Range Mode</Badge>
@@ -466,21 +468,46 @@ export default function StrategyPage() {
               <div className="w-7 h-7 rounded-md bg-primary/10 flex items-center justify-center">
                 <BarChart3 className="w-3.5 h-3.5 text-primary" />
               </div>
-              <CardTitle className="text-base">Stop Loss & Take Profit</CardTitle>
+              <CardTitle className="text-base">V9 Exit Rules — Exact Pricing</CardTitle>
             </div>
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
+            <div className="bg-amber-500/5 border border-amber-500/20 rounded-md p-2.5 mb-2">
+              <div className="text-xs font-medium text-amber-700 dark:text-amber-400">V9: No Spread Deduction on Exits</div>
+              <div className="text-[10px] text-muted-foreground">Exits use the exact stop loss and take profit prices. Spread is only applied on entry. This fixed the double-counting that was reducing returns in earlier versions.</div>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="bg-muted/40 rounded-md p-3 space-y-1">
                 <div className="font-medium text-xs">Stop Loss (ATR-based)</div>
-                <div className="font-mono text-base text-primary">SL = {c?.atrStopMultiplier || 2.75} x H1 ATR(14)</div>
-                <div className="text-xs text-muted-foreground">Dynamic, scales with volatility.</div>
+                <div className="font-mono text-base text-primary">SL = {c?.atrStopMultiplier || 2.75} x H1 ATR({c?.atrStopPeriod || 14})</div>
+                <div className="text-xs text-muted-foreground">Dynamic, scales with volatility. Exact price — no spread adjustment.</div>
               </div>
               <div className="bg-muted/40 rounded-md p-3 space-y-1">
                 <div className="font-medium text-xs">Take Profit (Fixed R:R)</div>
                 <div className="font-mono text-base text-primary">TP = Entry +/- (SL x {c?.rewardRatio || 4})</div>
-                <div className="text-xs text-muted-foreground">{c?.rewardRatio || 4}:1 reward-to-risk ratio.</div>
+                <div className="text-xs text-muted-foreground">{c?.rewardRatio || 4}:1 reward-to-risk ratio. Exact price — no spread adjustment.</div>
               </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-md bg-primary/10 flex items-center justify-center">
+                <Ban className="w-3.5 h-3.5 text-primary" />
+              </div>
+              <CardTitle className="text-base">Midpoint No-Trade Filter</CardTitle>
+            </div>
+          </CardHeader>
+          <CardContent className="text-sm">
+            <p className="text-muted-foreground leading-relaxed mb-3">
+              Compute the recent H4 range high and low. The midpoint is the center of this range, surrounded by a configurable no-trade band ({c ? `${(c.midpointBandPct * 100).toFixed(0)}%` : "10%"} of range width on each side). No entries are taken while price is inside this band.
+            </p>
+            <div className="bg-muted/40 rounded-md p-3 font-mono text-xs space-y-1">
+              <div>mid = (range_high + range_low) / 2</div>
+              <div>band = range_width * midpoint_band_pct</div>
+              <div>no_trade if: mid - band &lt;= price &lt;= mid + band</div>
             </div>
           </CardContent>
         </Card>
@@ -491,7 +518,7 @@ export default function StrategyPage() {
               <div className="w-7 h-7 rounded-md bg-primary/10 flex items-center justify-center">
                 <Gauge className="w-3.5 h-3.5 text-primary" />
               </div>
-              <CardTitle className="text-base">Risk Management</CardTitle>
+              <CardTitle className="text-base">V9 Risk Management</CardTitle>
             </div>
           </CardHeader>
           <CardContent className="text-sm">
@@ -500,8 +527,8 @@ export default function StrategyPage() {
                 { label: "Max Drawdown", value: `${c?.maxDrawdownPct || 25}%`, desc: "Circuit breaker — stops all trading" },
                 { label: "Daily Loss Cap", value: `${c?.maxDailyLossPct || 2}%`, desc: "Max daily realized loss" },
                 { label: "Consecutive Loss Pause", value: `${c?.maxConsecutiveLosses || 2} losses`, desc: `Sit out ${c?.postLossCooldownBars || 2} bars after streak` },
-                { label: "After-Loss Risk", value: `${c?.reducedRiskPerTradePct || 0.5}%`, desc: "Reduced sizing on next trade" },
-                { label: "ATR Risk Scaling", value: c?.atrRiskScaleEnabled ? "Enabled" : "Disabled", desc: `Scale to ${c?.atrRiskScaleFactor || 0.65}x when ATR > ${c?.atrRiskScaleThreshold || 1.25}x avg` },
+                { label: "ATR Risk Scaling", value: `${c?.atrRiskScaleFactor || 0.65}x`, desc: `Reduce position size when ATR > ${c?.atrRiskScaleThreshold || 1.25}x avg (V9 champion value)` },
+                { label: "Starting Balance", value: `$${c?.startingBalance || 1500}`, desc: "Initial account equity" },
                 { label: "2nd Trade Factor", value: `${c?.secondTradeRiskFactor || 0.75}x`, desc: "Reduced risk on 2nd+ daily trade" },
               ].map(({ label, value, desc }) => (
                 <div key={label} className="bg-muted/40 rounded-md p-2.5">
@@ -533,8 +560,12 @@ export default function StrategyPage() {
                 `Session filter: ${c?.sessionMode || "London+NewYork"} hours only.`,
                 `Event blackout: No entries within ${c?.newsBeforeMin || 30}/${c?.newsAfterMin || 30} min before/after news.`,
                 `No midpoint trades. Dead zone = ${c ? (c.midpointBandPct * 100).toFixed(0) : 10}% band around range center.`,
+                "Exits use exact stop/target prices — NO spread deduction (V9).",
+                "Immediate entry on signal — entryWindowBars = 0 (V9).",
                 "Do NOT move stop loss to breakeven. Trust ATR-based placement.",
                 "Do NOT take partial profits. Full target or full stop.",
+                "EMA200 filter disabled — do not filter by trend direction (V9).",
+                "Avoid hours disabled — trade all session hours (V9).",
                 "When uncertain about regime, classify as no_trade.",
               ].map((rule, i) => (
                 <li key={i} className="flex items-start gap-2">
