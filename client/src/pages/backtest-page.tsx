@@ -2229,17 +2229,18 @@ export default function BacktestPage() {
                           <td className="py-2 text-muted-foreground text-xs font-mono">
                             {new Date(bt.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
                           </td>
-                          <td className="py-2 text-muted-foreground text-[10px]" data-testid={`text-period-${bt.id.slice(0, 8)}`}>
+                          <td className="py-2 text-muted-foreground text-xs" data-testid={`text-period-${bt.id.slice(0, 8)}`}>
                             {(() => {
                               const s = bt.config.startDate;
                               const e = bt.config.endDate;
+                              const fmt = (d: string) => new Date(d).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "2-digit" });
                               if (s && e) {
-                                const sd = new Date(s);
-                                const ed = new Date(e);
-                                const diffD = Math.round((ed.getTime() - sd.getTime()) / 86400000);
-                                const w = Math.floor(diffD / 7);
-                                return `${sd.toLocaleDateString(undefined, { month: "short", day: "numeric" })} - ${ed.toLocaleDateString(undefined, { month: "short", day: "numeric" })} (${w}w)`;
+                                const diffD = Math.round((new Date(e).getTime() - new Date(s).getTime()) / 86400000);
+                                const months = Math.round(diffD / 30);
+                                return <span className="whitespace-nowrap">{fmt(s)} — {fmt(e)} <span className="text-muted-foreground/60">({months}mo)</span></span>;
                               }
+                              if (s) return <span className="whitespace-nowrap">{fmt(s)} — now</span>;
+                              if (e) return <span className="whitespace-nowrap">start — {fmt(e)}</span>;
                               return "Full range";
                             })()}
                           </td>
