@@ -42,6 +42,8 @@ const MAX_FIXES = 50;
 const MAX_RECONNECT_ATTEMPTS = 5;
 const MAX_DATA_REFRESH_ATTEMPTS = 3;
 const WATCHDOG_INTERVAL = 2 * 60 * 1000;
+const RECONNECT_COOLDOWN_MS = 10 * 60 * 1000;
+let lastReconnectReset: number = 0;
 
 let watchdogTimer: NodeJS.Timeout | null = null;
 let pendingErrors: SystemEvent[] = [];
@@ -189,30 +191,31 @@ async function autoFix() {
   const api = getActiveCTraderAPI();
   const trader = getActiveLiveTrader();
 
-  if (api && !api.isConnected && state.reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
+  if (state.reconnectAttempts >= MAX_RECONNECT_ATTEMPTS && (Date.now() - lastReconnectReset) > RECONNECT_COOLDOWN_MS) {
+    console.log(`[Watchdog] Resetting reconnect counter after ${RECONNECT_COOLDOWN_MS / 60000}min cooldown — will retry cTrader connection`);
+    state.reconnectAttempts = 0;
+    lastReconnectReset = Date.now();
+  }
+
+  const needsConnect = (!api && process.env.CTRADER_CLIENT_ID) || (api && !api.isConnected);
+
+  if (needsConnect && state.reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
     state.reconnectAttempts++;
-    logFix("cTrader reconnect", `Attempt ${state.reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS}`);
+    const label = api ? "cTrader reconnect" : "cTrader init";
+    logFix(label, `Attempt ${state.reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS}`);
     try {
       await autoConnectAndTrade();
       state.reconnectAttempts = 0;
-      logFix("cTrader reconnect", "Success — connection restored");
+      logFix(label, "Success — connection restored");
     } catch (err: any) {
-      logFix("cTrader reconnect", `Failed: ${err.message}`);
+      logFix(label, `Failed: ${err.message}`);
+      if (state.reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+        console.log(`[Watchdog] All ${MAX_RECONNECT_ATTEMPTS} reconnect attempts exhausted. Will retry after ${RECONNECT_COOLDOWN_MS / 60000}min cooldown.`);
+        lastReconnectReset = Date.now();
+      }
     }
   } else if (api && api.isConnected) {
     state.reconnectAttempts = 0;
-  }
-
-  if (!api && process.env.CTRADER_CLIENT_ID && state.reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
-    state.reconnectAttempts++;
-    logFix("cTrader init", `No API instance, attempting connection (${state.reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS})`);
-    try {
-      await autoConnectAndTrade();
-      state.reconnectAttempts = 0;
-      logFix("cTrader init", "Success");
-    } catch (err: any) {
-      logFix("cTrader init", `Failed: ${err.message}`);
-    }
   }
 
   if (trader && trader.isRunning) {
