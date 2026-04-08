@@ -19,6 +19,9 @@ export default function StrategyPage() {
   const { data: leaderboard, isLoading } = useQuery<LeaderboardEntry[]>({
     queryKey: ["/api/backtests/leaderboard"],
   });
+  const { data: activeParams } = useQuery<Record<string, any>>({
+    queryKey: ["/api/locked-params"],
+  });
 
   const champion = leaderboard
     ? leaderboard.reduce((safest, e) => e.stats.maxDrawdownPct < safest.stats.maxDrawdownPct ? e : safest, leaderboard[0])
@@ -228,6 +231,45 @@ export default function StrategyPage() {
             </div>
           </CardContent>
         </Card>
+
+        {activeParams && (
+          <Card data-testid="active-params-card">
+            <CardHeader className="pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-md bg-primary/10 flex items-center justify-center">
+                  <Gauge className="w-3.5 h-3.5 text-primary" />
+                </div>
+                <CardTitle className="text-base">Current Active Parameters</CardTitle>
+                <Badge variant="outline" className="text-[10px] ml-auto text-emerald-500 border-emerald-500/30">Live</Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="text-sm">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {[
+                  { label: "Reward:Risk", value: `${activeParams.rewardRatio}:1` },
+                  { label: "ATR Stop", value: `${activeParams.atrStopMultiplier}x` },
+                  { label: "Risk/Trade", value: `${activeParams.riskPerTradePct}%` },
+                  { label: "Leverage", value: `${activeParams.leverage}x` },
+                  { label: "Expansion", value: `${activeParams.expansionThreshold}x` },
+                  { label: "Session", value: activeParams.sessionMode },
+                  { label: "GVZ Filter", value: activeParams.gvzEnabled !== false ? "ON" : "OFF" },
+                  { label: "COT Filter", value: activeParams.cotEnabled !== false ? "ON" : "OFF" },
+                  { label: "Avoid Hours", value: activeParams.avoidHoursEnabled !== false ? (activeParams.avoidHoursUTC || [21,22,23,0]).join(",") + " UTC" : "OFF" },
+                  { label: "Peak Hours", value: activeParams.peakHoursEnabled ? (activeParams.peakHoursUTC || []).join(",") + " UTC" : "OFF" },
+                  { label: "Max DD", value: `${activeParams.maxDrawdownPct}%` },
+                  { label: "Max Trades/Day", value: activeParams.maxTradesPerDay },
+                ].map(({ label, value }) => (
+                  <div key={label} className="bg-muted/40 rounded-md p-2.5">
+                    <div className="flex items-baseline justify-between">
+                      <span className="text-xs text-muted-foreground">{label}</span>
+                      <span className="font-mono font-semibold text-xs text-foreground">{String(value)}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         {c && (
           <Card data-testid="optimized-params-card">

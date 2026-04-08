@@ -119,6 +119,11 @@ ${healthSummary || 'All systems healthy'}
 ## RECENT SYSTEM ERRORS (last hour)
 ${recentWatchdogErrors || 'No errors'}
 
+## MARKET HOURS
+XAUUSD market: Sunday 22:00 UTC – Friday 22:00 UTC. Closed all Saturday and Sunday until 22:00.
+Current time: ${new Date().toUTCString()}
+Market status: ${(() => { const d = new Date(); const day = d.getUTCDay(); const h = d.getUTCHours(); if (day === 6) return 'CLOSED (Saturday)'; if (day === 0 && h < 22) return 'CLOSED (Sunday pre-open)'; if (day === 5 && h >= 22) return 'CLOSED (Friday post-close)'; return 'OPEN'; })()}
+
 ## CURRENT STATE
 - Price: $${state.currentPrice.toFixed(2)}
 - Regime: ${state.regime}

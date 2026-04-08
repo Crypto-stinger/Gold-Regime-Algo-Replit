@@ -658,6 +658,16 @@ export async function getMarketSnapshot(): Promise<string> {
 
   const latestH1 = h1[h1.length - 1];
   const prevH1 = h1.length > 1 ? h1[h1.length - 2] : null;
+  const nowSnap = new Date();
+  const snapDay = nowSnap.getUTCDay();
+  const snapHour = nowSnap.getUTCHours();
+  const marketClosed = snapDay === 6 || (snapDay === 0 && snapHour < 22) || (snapDay === 5 && snapHour >= 22);
+  parts.push(`\n=== MARKET STATUS ===`);
+  parts.push(`Time: ${nowSnap.toUTCString()}`);
+  parts.push(`Market: ${marketClosed ? '⛔ CLOSED — DO NOT attempt trades' : '✅ OPEN'}`);
+  if (marketClosed) {
+    parts.push(`XAUUSD hours: Sunday 22:00 UTC – Friday 22:00 UTC. No trading possible right now.`);
+  }
   parts.push(`=== GOLD MARKET SNAPSHOT ===`);
   parts.push(`Latest H1 candle: ${latestH1.timestamp}`);
   parts.push(`Candle close: ${latestH1.close.toFixed(2)} (O:${latestH1.open.toFixed(2)} H:${latestH1.high.toFixed(2)} L:${latestH1.low.toFixed(2)} C:${latestH1.close.toFixed(2)})`);
@@ -1911,13 +1921,23 @@ When analyzing results:
 10. Leverage analysis: is the current leverage appropriate given the drawdown profile?
 11. Your analysis must be deterministic — same data = same conclusion, always
 
+IMPORTANT — MARKET HOURS (CRITICAL — DO NOT TRADE WHEN CLOSED):
+XAUUSD (Spot Gold) market hours are Sunday 22:00 UTC to Friday 22:00 UTC. The market is CLOSED on:
+- ALL of Saturday (00:00-23:59 UTC)
+- Sunday before 22:00 UTC
+- Friday after 22:00 UTC
+NEVER attempt to place trades during closed market hours. If the user asks you to trade during these times, REFUSE and explain that the market is closed. The execute_trade tool will also reject orders during closed hours, but you should proactively check the current day/time before attempting any trade.
+Current server time: ${new Date().toUTCString()}
+
 IMPORTANT — LIVE TRADE EXECUTION (FULL AUTONOMY GRANTED):
 You have the execute_trade tool which places REAL orders through the cTrader API. You have FULL AUTHORITY to execute trades autonomously — you do NOT need to ask for user confirmation. The user has explicitly granted you trading autonomy.
 When to execute trades:
+- FIRST check if the market is open (Sunday 22:00 UTC – Friday 22:00 UTC). If closed, DO NOT trade.
 - When the user asks you to "execute a trade", "place an order", "buy", "sell", or "test the execution"
 - When your market analysis identifies a high-probability setup aligned with the strategy rules
 - When asked to manage the account autonomously
 Rules:
+- NEVER trade on weekends or outside market hours. Check the day and time before every trade attempt.
 - ALWAYS call the execute_trade tool — NEVER just describe what you would do. Act, don't narrate.
 - The tool handles position sizing (ATR-based SL, risk %, lot calculation) automatically
 - You can optionally provide explicit stopLossPrice and takeProfitPrice if the user specifies levels

@@ -1268,6 +1268,11 @@ export class LiveTrader extends EventEmitter {
   }
 
   async manualTrade(opts: { side: "buy" | "sell"; riskPercent?: number; stopLossPrice?: number; takeProfitPrice?: number }): Promise<{ success: boolean; details: string }> {
+    if (this.isMarketClosed()) {
+      const now = new Date();
+      const dayName = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"][now.getUTCDay()];
+      return { success: false, details: `Market is CLOSED (${dayName} ${now.getUTCHours()}:${String(now.getUTCMinutes()).padStart(2,'0')} UTC). XAUUSD trades Sunday 22:00 UTC to Friday 22:00 UTC. No orders can be placed right now.` };
+    }
     if (!this.api.isConnected) {
       return { success: false, details: "cTrader is not connected. Connect first from the Live Trading page." };
     }
