@@ -481,7 +481,7 @@ export default function BacktestPage() {
   return (
     <div className="flex flex-col h-full overflow-auto">
       <div className="p-6 border-b bg-background/80 backdrop-blur-sm sticky top-0 z-10">
-        <h1 className="text-xl font-semibold" data-testid="heading-backtest">Configure Backtest v3</h1>
+        <h1 className="text-xl font-semibold" data-testid="heading-backtest">Configure Backtest v9</h1>
         <p className="text-sm text-muted-foreground mt-0.5">
           XAUUSD backtesting lab — regime classifier or RSI bot strategy with live data, risk controls, and AI optimization
         </p>
@@ -1601,7 +1601,7 @@ export default function BacktestPage() {
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-semibold">
-                {values.strategyMode === "rsi_bot" ? "RSI Bot Strategy Rules" : "v3 Regime Strategy Rules"}
+                {values.strategyMode === "rsi_bot" ? "RSI Bot Strategy Rules" : "v9 Regime Strategy Rules"}
               </CardTitle>
               <CardDescription className="text-xs">
                 {values.strategyMode === "rsi_bot" ? "cTrader RSI Bot" : "Gold Regime Playbook"}

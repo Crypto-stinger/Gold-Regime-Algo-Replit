@@ -669,7 +669,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const c = result.config;
     const lines = [
       "===================================================",
-      "       GOLD REGIME LAB v2 - BACKTEST REPORT        ",
+      "       GOLD REGIME LAB v9 - BACKTEST REPORT        ",
       "===================================================",
       "",
       `Date Generated: ${new Date(result.createdAt).toLocaleString()}`,
