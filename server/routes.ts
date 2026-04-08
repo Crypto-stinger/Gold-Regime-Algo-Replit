@@ -477,6 +477,18 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       );
       if (!isDuplicate) {
         await storage.saveBacktestResult(result);
+        const allResults = await storage.listBacktestResults();
+        const sorted = [...allResults].sort((a, b) => (b.stats.returnPct || 0) - (a.stats.returnPct || 0));
+        const previousBest = sorted.find(r => r.id !== result.id);
+        await storage.logStrategyChange({
+          backtestId: result.id,
+          action: "backtest_saved",
+          description: `${result.stats.returnPct}% return, ${result.stats.totalTrades} trades, ${result.stats.maxDrawdownPct}% DD, WR ${result.stats.winRate}%`,
+          configSnapshot: result.config,
+          statsSnapshot: result.stats,
+          previousBestId: previousBest?.id,
+          previousBestStats: previousBest?.stats,
+        });
       } else {
         console.log(`[Backtest] Skipping duplicate save: ${result.stats.returnPct}% ret, ${result.stats.totalTrades} trades`);
       }
@@ -545,6 +557,62 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.delete("/api/backtest/:id", async (req, res) => {
     try {
       await storage.deleteBacktestResult(req.params.id);
+      res.json({ success: true, archived: true });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post("/api/backtest/:id/archive", async (req, res) => {
+    try {
+      const reason = req.body?.reason || "archived";
+      await storage.archiveBacktestResult(req.params.id, reason);
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post("/api/backtest/:id/restore", async (req, res) => {
+    try {
+      await storage.restoreBacktestResult(req.params.id);
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post("/api/backtest/:id/label", async (req, res) => {
+    try {
+      const label = req.body?.label || "";
+      await storage.labelBacktestResult(req.params.id, label);
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/backtests/archived", async (_req, res) => {
+    try {
+      const results = await storage.listArchivedBacktests();
+      res.json(results);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/strategy-changelog", async (_req, res) => {
+    try {
+      const log = await storage.getStrategyChangelog();
+      res.json(log);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post("/api/strategy-changelog", async (req, res) => {
+    try {
+      await storage.logStrategyChange(req.body);
       res.json({ success: true });
     } catch (err: any) {
       res.status(500).json({ error: err.message });

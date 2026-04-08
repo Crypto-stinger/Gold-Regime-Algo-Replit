@@ -39,6 +39,12 @@ export interface IStorage {
   getBacktestResult(id: string): Promise<BacktestResult | undefined>;
   listBacktestResults(): Promise<BacktestResult[]>;
   deleteBacktestResult(id: string): Promise<void>;
+  archiveBacktestResult(id: string, reason?: string): Promise<void>;
+  restoreBacktestResult(id: string): Promise<void>;
+  listArchivedBacktests(): Promise<BacktestResult[]>;
+  labelBacktestResult(id: string, label: string): Promise<void>;
+  logStrategyChange(entry: { backtestId?: string; action: string; description?: string; configSnapshot?: any; statsSnapshot?: any; previousBestId?: string; previousBestStats?: any }): Promise<void>;
+  getStrategyChangelog(): Promise<any[]>;
   upsertCandles(timeframe: string, candles: Candle[]): Promise<number>;
   getCandles(timeframe: string): Promise<Candle[]>;
   getCandleCount(timeframe: string): Promise<number>;
@@ -131,6 +137,25 @@ const priceTableReady = (async () => {
       monthly_returns JSONB,
       diagnostics JSONB,
       data_source TEXT,
+      archived BOOLEAN NOT NULL DEFAULT FALSE,
+      archive_reason TEXT,
+      label TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await pool.query(`ALTER TABLE backtest_results ADD COLUMN IF NOT EXISTS archived BOOLEAN NOT NULL DEFAULT FALSE`);
+  await pool.query(`ALTER TABLE backtest_results ADD COLUMN IF NOT EXISTS archive_reason TEXT`);
+  await pool.query(`ALTER TABLE backtest_results ADD COLUMN IF NOT EXISTS label TEXT`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS strategy_changelog (
+      id SERIAL PRIMARY KEY,
+      backtest_id VARCHAR(64),
+      action TEXT NOT NULL,
+      description TEXT,
+      config_snapshot JSONB,
+      stats_snapshot JSONB,
+      previous_best_id VARCHAR(64),
+      previous_best_stats JSONB,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
@@ -396,13 +421,63 @@ export class DatabaseStorage implements IStorage {
 
   async listBacktestResults(): Promise<BacktestResult[]> {
     const { rows } = await pool.query(
-      `SELECT * FROM backtest_results ORDER BY created_at DESC`
+      `SELECT * FROM backtest_results WHERE archived = FALSE ORDER BY created_at DESC`
     );
     return rows.map((row) => this.rowToResult(row));
   }
 
   async deleteBacktestResult(id: string): Promise<void> {
-    await pool.query(`DELETE FROM backtest_results WHERE id = $1`, [id]);
+    await pool.query(
+      `UPDATE backtest_results SET archived = TRUE, archive_reason = 'user_deleted' WHERE id = $1`,
+      [id]
+    );
+  }
+
+  async archiveBacktestResult(id: string, reason?: string): Promise<void> {
+    await pool.query(
+      `UPDATE backtest_results SET archived = TRUE, archive_reason = $2 WHERE id = $1`,
+      [id, reason || 'archived']
+    );
+  }
+
+  async restoreBacktestResult(id: string): Promise<void> {
+    await pool.query(
+      `UPDATE backtest_results SET archived = FALSE, archive_reason = NULL WHERE id = $1`,
+      [id]
+    );
+  }
+
+  async listArchivedBacktests(): Promise<BacktestResult[]> {
+    const { rows } = await pool.query(
+      `SELECT * FROM backtest_results WHERE archived = TRUE ORDER BY created_at DESC`
+    );
+    return rows.map((row) => this.rowToResult(row));
+  }
+
+  async labelBacktestResult(id: string, label: string): Promise<void> {
+    await pool.query(
+      `UPDATE backtest_results SET label = $2 WHERE id = $1`,
+      [id, label]
+    );
+  }
+
+  async logStrategyChange(entry: { backtestId?: string; action: string; description?: string; configSnapshot?: any; statsSnapshot?: any; previousBestId?: string; previousBestStats?: any }): Promise<void> {
+    await pool.query(
+      `INSERT INTO strategy_changelog (backtest_id, action, description, config_snapshot, stats_snapshot, previous_best_id, previous_best_stats)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [entry.backtestId || null, entry.action, entry.description || null,
+       entry.configSnapshot ? JSON.stringify(entry.configSnapshot) : null,
+       entry.statsSnapshot ? JSON.stringify(entry.statsSnapshot) : null,
+       entry.previousBestId || null,
+       entry.previousBestStats ? JSON.stringify(entry.previousBestStats) : null]
+    );
+  }
+
+  async getStrategyChangelog(): Promise<any[]> {
+    const { rows } = await pool.query(
+      `SELECT * FROM strategy_changelog ORDER BY created_at DESC`
+    );
+    return rows;
   }
 
   private rowToResult(row: any): BacktestResult {
@@ -437,6 +512,9 @@ export class DatabaseStorage implements IStorage {
       monthlyReturns: row.monthly_returns,
       diagnostics: { ...defaultDiagnostics, ...(row.diagnostics ?? {}) },
       dataSource: row.data_source,
+      archived: row.archived ?? false,
+      archiveReason: row.archive_reason ?? null,
+      label: row.label ?? null,
       createdAt: row.created_at instanceof Date
         ? row.created_at.toISOString()
         : row.created_at,

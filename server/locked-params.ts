@@ -130,6 +130,11 @@ const V8_CHAMPION: Record<string, any> = {
   atrRiskScaleFactor: 0.65,
 };
 
+const V9_CHAMPION_FIX: Record<string, any> = {
+  entryWindowBars: 0,
+  atrRiskScaleFactor: 0.65,
+};
+
 export async function getLockedParams(): Promise<Record<string, any>> {
   if (cachedParams) return { ...cachedParams };
   const dbParams = await storage.getLockedParams();
@@ -191,12 +196,26 @@ export async function getLockedParams(): Promise<Record<string, any>> {
       merged._v8Applied = true;
       needsSave = true;
     }
+    if (!dbParams._v9Applied) {
+      for (const [key, val] of Object.entries(V9_CHAMPION_FIX)) {
+        merged[key] = val;
+      }
+      merged._v9Applied = true;
+      needsSave = true;
+      try {
+        await storage.logStrategyChange({
+          action: "params_changed",
+          description: "V9 Champion Fix: entryWindowBars=0 (was 3), atrRiskScaleFactor=0.65 (was 0.5). Fixed to match original champion that produced 13,042% return.",
+          configSnapshot: V9_CHAMPION_FIX,
+        });
+      } catch (e) {}
+    }
     cachedParams = merged;
     if (needsSave) {
       await storage.setLockedParams(cachedParams);
     }
   } else {
-    cachedParams = { ...DEFAULT_LOCKED_PARAMS, ...V7_UPGRADES, ...V8_CHAMPION, _v2Applied: true, _v3Applied: true, _v4Applied: true, _v5Applied: true, _v6Applied: true, _v7Applied: true, _v8Applied: true };
+    cachedParams = { ...DEFAULT_LOCKED_PARAMS, ...V7_UPGRADES, ...V8_CHAMPION, ...V9_CHAMPION_FIX, _v2Applied: true, _v3Applied: true, _v4Applied: true, _v5Applied: true, _v6Applied: true, _v7Applied: true, _v8Applied: true, _v9Applied: true };
     await storage.setLockedParams(cachedParams);
   }
   return { ...cachedParams };

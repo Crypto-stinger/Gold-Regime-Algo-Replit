@@ -25,6 +25,7 @@ import {
   FileCheck, CheckCircle2, Shield, RefreshCw, Globe, Newspaper, BarChart3,
   Wifi, WifiOff, Database, CalendarDays, HardDrive, Zap, Brain,
   Sparkles, Play, X, Activity, Trophy, Ban, Search, Trash2, Clock, Eye, Rocket, Save, ArrowRight,
+  Archive, RotateCcw, BookOpen, ChevronDown, ChevronRight,
 } from "lucide-react";
 import {
   Area, AreaChart, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer,
@@ -98,6 +99,8 @@ export default function BacktestPage() {
   const [autoTunePolling, setAutoTunePolling] = useState(false);
   const [autoTuneResult, setAutoTuneResult] = useState<AutoTuneResult | null>(null);
   const [selectedResultId, setSelectedResultId] = useState<string | null>(null);
+  const [showArchive, setShowArchive] = useState(false);
+  const [showChangelog, setShowChangelog] = useState(false);
 
   type BacktestSummary = Omit<BacktestResult, "trades" | "equityCurve"> & { tradeCount: number };
 
@@ -116,6 +119,16 @@ export default function BacktestPage() {
     refetchOnMount: "always",
   });
 
+  const { data: archivedBacktests } = useQuery<BacktestSummary[]>({
+    queryKey: ["/api/backtests/archived"],
+    enabled: showArchive,
+  });
+
+  const { data: changelog } = useQuery<any[]>({
+    queryKey: ["/api/strategy-changelog"],
+    enabled: showChangelog,
+  });
+
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
       await apiRequest("DELETE", `/api/backtest/${id}`);
@@ -123,6 +136,25 @@ export default function BacktestPage() {
     onSuccess: (_data, deletedId) => {
       if (selectedResultId === deletedId) setSelectedResultId(null);
       queryClient.invalidateQueries({ queryKey: ["/api/backtests"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/backtests/archived"] });
+      toast({ title: "Backtest archived", description: "Preserved in archive for future reference" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Archive failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const restoreMutation = useMutation({
+    mutationFn: async (id: string) => {
+      await apiRequest("POST", `/api/backtest/${id}/restore`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/backtests"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/backtests/archived"] });
+      toast({ title: "Backtest restored", description: "Moved back to active results" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Restore failed", description: err.message, variant: "destructive" });
     },
   });
 
@@ -2254,14 +2286,14 @@ export default function BacktestPage() {
                                 variant="ghost"
                                 size="sm"
                                 className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
-                                title="Delete backtest"
+                                title="Archive backtest"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  if (confirm("Delete this backtest result?")) {
+                                  if (confirm("Archive this backtest? It will be preserved in the archive for future reference.")) {
                                     deleteMutation.mutate(bt.id);
                                   }
                                 }}
-                                data-testid={`button-delete-${bt.id.slice(0, 8)}`}
+                                data-testid={`button-archive-${bt.id.slice(0, 8)}`}
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </Button>
@@ -2273,6 +2305,127 @@ export default function BacktestPage() {
                   </tbody>
                 </table>
               </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Archive & Changelog Section */}
+        <div className="flex gap-2 mt-4">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowArchive(!showArchive)}
+            data-testid="button-toggle-archive"
+          >
+            {showArchive ? <ChevronDown className="w-4 h-4 mr-1" /> : <ChevronRight className="w-4 h-4 mr-1" />}
+            <Archive className="w-4 h-4 mr-1" />
+            Archive ({archivedBacktests?.length ?? "..."})
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowChangelog(!showChangelog)}
+            data-testid="button-toggle-changelog"
+          >
+            {showChangelog ? <ChevronDown className="w-4 h-4 mr-1" /> : <ChevronRight className="w-4 h-4 mr-1" />}
+            <BookOpen className="w-4 h-4 mr-1" />
+            Strategy Changelog
+          </Button>
+        </div>
+
+        {showArchive && (
+          <Card className="mt-2">
+            <CardHeader className="py-3 px-4">
+              <CardTitle className="text-sm flex items-center gap-2">
+                <Archive className="w-4 h-4" />
+                Archived Backtests
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="px-4 pb-4">
+              {!archivedBacktests?.length ? (
+                <p className="text-xs text-muted-foreground">No archived backtests yet. Backtests you remove are preserved here.</p>
+              ) : (
+                <div className="overflow-auto max-h-60">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b text-muted-foreground">
+                        <th className="text-left py-1 px-2">Date</th>
+                        <th className="text-right py-1 px-2">Return</th>
+                        <th className="text-right py-1 px-2">DD</th>
+                        <th className="text-right py-1 px-2">Trades</th>
+                        <th className="text-right py-1 px-2">WR</th>
+                        <th className="text-left py-1 px-2">Reason</th>
+                        <th className="text-right py-1 px-2">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {archivedBacktests.map((bt: any) => (
+                        <tr key={bt.id} className="border-b border-muted/30 hover:bg-muted/20">
+                          <td className="py-1 px-2">{new Date(bt.createdAt).toLocaleDateString()}</td>
+                          <td className="py-1 px-2 text-right font-mono">{Number(bt.stats?.returnPct ?? 0).toFixed(1)}%</td>
+                          <td className="py-1 px-2 text-right font-mono">{Number(bt.stats?.maxDrawdownPct ?? 0).toFixed(1)}%</td>
+                          <td className="py-1 px-2 text-right">{bt.stats?.totalTrades ?? 0}</td>
+                          <td className="py-1 px-2 text-right">{Number(bt.stats?.winRate ?? 0).toFixed(0)}%</td>
+                          <td className="py-1 px-2 text-muted-foreground">{bt.archiveReason || "—"}</td>
+                          <td className="py-1 px-2 text-right">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-6 px-2 text-xs"
+                              onClick={() => restoreMutation.mutate(bt.id)}
+                              data-testid={`button-restore-${bt.id?.slice(0, 8)}`}
+                            >
+                              <RotateCcw className="w-3 h-3 mr-1" /> Restore
+                            </Button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {showChangelog && (
+          <Card className="mt-2">
+            <CardHeader className="py-3 px-4">
+              <CardTitle className="text-sm flex items-center gap-2">
+                <BookOpen className="w-4 h-4" />
+                Strategy Evolution Log
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="px-4 pb-4">
+              {!changelog?.length ? (
+                <p className="text-xs text-muted-foreground">No changelog entries yet. Every backtest you run will be recorded here.</p>
+              ) : (
+                <div className="overflow-auto max-h-80 space-y-2">
+                  {changelog.map((entry: any, i: number) => (
+                    <div key={entry.id || i} className="border rounded p-2 text-xs bg-muted/10">
+                      <div className="flex items-center justify-between">
+                        <span className="font-medium text-foreground">
+                          {entry.action === "backtest_saved" ? "Backtest Saved" :
+                           entry.action === "params_changed" ? "Params Changed" :
+                           entry.action}
+                        </span>
+                        <span className="text-muted-foreground">
+                          {new Date(entry.created_at || entry.createdAt).toLocaleString()}
+                        </span>
+                      </div>
+                      <p className="text-muted-foreground mt-1">{entry.description}</p>
+                      {entry.previous_best_stats && (() => {
+                        const pbs = typeof entry.previous_best_stats === 'string' ? JSON.parse(entry.previous_best_stats) : entry.previous_best_stats;
+                        return (
+                          <p className="text-muted-foreground mt-1 italic">
+                            Previous best: {Number(pbs?.returnPct ?? 0).toFixed(1)}% return, {Number(pbs?.maxDrawdownPct ?? 0).toFixed(1)}% DD
+                          </p>
+                        );
+                      })()}
+                    </div>
+                  ))}
+                </div>
+              )}
             </CardContent>
           </Card>
         )}
