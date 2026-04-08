@@ -291,7 +291,7 @@ const BACKTEST_TOOL_DEFINITION = {
         spreadPoints: { type: "number", description: "Bid/Ask spread in price points for XAUUSD (0-5, default 0.30). Set this to match your broker's typical spread for realistic results." },
         slippagePoints: { type: "number", description: "Execution slippage in price points (0-5, default 0.10)" },
         commissionPerLot: { type: "number", description: "Per-lot commission in dollars (0-50, default 0)" },
-        startDate: { type: "string", description: "Backtest start date in YYYY-MM-DD format. IMPORTANT: Always set this to match what the user requested. If user says 'from Jan 2026', use '2026-01-01'. If not specified by the user, default to 6 months ago." },
+        startDate: { type: "string", description: "Backtest start date in YYYY-MM-DD format. IMPORTANT: Always set this to match what the user requested. If user says 'from Jan 2026', use '2026-01-01'. If not specified by the user, ALWAYS default to '2026-01-01'. NEVER use dates before 2026-01-01." },
         endDate: { type: "string", description: "Backtest end date in YYYY-MM-DD format. IMPORTANT: Always set this to match what the user requested. If not specified, use today's date." },
       },
       required: [],
@@ -1208,7 +1208,8 @@ GVZ Regime Filter: gvzEnabled(bool, default true — uses CBOE Gold Volatility I
 IMPORTANT — BACKTEST DATE RANGE:
 - ALWAYS set startDate and endDate when running backtests. Today is ${new Date().toISOString().substring(0, 10)}.
 - If the user specifies a date range (e.g., "from Jan 2026" or "last 3 months"), use EXACTLY those dates.
-- If the user does NOT specify dates, default to the last 6 months: startDate="${new Date(Date.now() - 180 * 86400000).toISOString().substring(0, 10)}", endDate="${new Date().toISOString().substring(0, 10)}".
+- If the user does NOT specify dates, ALWAYS default to: startDate="2026-01-01", endDate="${new Date().toISOString().substring(0, 10)}".
+- NEVER use a startDate before 2026-01-01. The strategy is calibrated for 2026+ data only.
 - NEVER run a backtest without setting startDate and endDate. Without them, the backtest uses ALL available data which may go back years and distort results.
 - When iterating/optimizing across multiple runs, keep the SAME date range for fair comparison.
 
