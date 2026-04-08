@@ -183,9 +183,15 @@ export default function BacktestPage() {
   });
 
   const handleImplement = (config: Record<string, any>) => {
-    const { startDate, endDate, ...params } = config;
-    form.reset({ ...form.getValues(), ...params });
-    toast({ title: "Config applied", description: "Parameters loaded from selected backtest." });
+    const currentValues = form.getValues();
+    const merged = { ...currentValues, ...config };
+    if (config.startDate) merged.startDate = config.startDate;
+    if (config.endDate) merged.endDate = config.endDate;
+    form.reset(merged);
+    const dateInfo = config.startDate || config.endDate
+      ? ` Date range: ${config.startDate || "—"} to ${config.endDate || "now"}.`
+      : " Using current date range.";
+    toast({ title: "Config applied", description: `All parameters loaded from selected backtest.${dateInfo}` });
   };
 
   const { data: marketStatus, refetch: refetchStatus } = useQuery<MarketStatus>({
