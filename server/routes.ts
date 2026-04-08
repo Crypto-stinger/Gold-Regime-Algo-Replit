@@ -466,7 +466,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         : runBacktest(parsed.data, dataPayload);
 
       const existing = await storage.listBacktestResults();
-      const isDuplicate = existing.some(e =>
+      const archived = await storage.listArchivedBacktests();
+      const allExisting = [...existing, ...archived];
+      const isDuplicate = allExisting.some(e =>
         e.config.startDate === result.config.startDate &&
         e.config.endDate === result.config.endDate &&
         e.stats.returnPct === result.stats.returnPct &&

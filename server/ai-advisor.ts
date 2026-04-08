@@ -1468,6 +1468,39 @@ export async function getChatResponse(
         return `  [${s.category}] "${s.name}" — ${s.stats.totalTrades}t, ${s.stats.winRate}%WR, ${s.stats.returnPct}%ret, R/DD=${rdr}, RR=${s.config.rewardRatio}`;
       }).join('\n')}`
     : '';
+
+  let backtestHistoryContext = '';
+  try {
+    const activeBacktests = await storage.listBacktestResults();
+    const archivedBacktests = await storage.listArchivedBacktests();
+    const allBacktests = [...activeBacktests, ...archivedBacktests]
+      .sort((a, b) => (b.stats.returnPct || 0) - (a.stats.returnPct || 0));
+    const top20 = allBacktests.slice(0, 20);
+    if (top20.length > 0) {
+      backtestHistoryContext = `\n\nBACKTEST HISTORY (${activeBacktests.length} active, ${archivedBacktests.length} archived — showing top 20 by return):\n` +
+        top20.map((b: any) => {
+          const archived = b.archived ? ' [ARCHIVED]' : '';
+          const label = b.label ? ` "${b.label}"` : '';
+          const dates = b.config.startDate && b.config.endDate ? `${b.config.startDate} to ${b.config.endDate}` : 'full range';
+          return `  ${b.stats.returnPct}%ret, ${b.stats.totalTrades}t, ${b.stats.winRate}%WR, ${b.stats.maxDrawdownPct}%DD, PF=${b.stats.profitFactor}, dates=${dates}${label}${archived}`;
+        }).join('\n');
+    }
+  } catch {}
+
+  let changelogContext = '';
+  try {
+    const changelog = await storage.getStrategyChangelog();
+    const recentChanges = changelog.slice(0, 10);
+    if (recentChanges.length > 0) {
+      changelogContext = `\n\nSTRATEGY CHANGELOG (recent ${recentChanges.length} entries):\n` +
+        recentChanges.map((e: any) => {
+          const date = new Date(e.created_at).toISOString().substring(0, 16);
+          const desc = e.description || e.action;
+          return `  ${date} | ${e.action}: ${desc}`;
+        }).join('\n');
+    }
+  } catch {}
+
   const journalContext = await formatJournalForPrompt();
   let lockedParamsContext = '';
   try {
@@ -1530,9 +1563,9 @@ export async function getChatResponse(
     { role: "system", content: buildChatSystemPrompt() },
   ];
 
-  const hasContext = contextData || savedStrategiesSummary || journalContext || lockedParamsContext || analystContext || liveLearningsContext || liveDecisionContext || liveStatusContext;
+  const hasContext = contextData || savedStrategiesSummary || backtestHistoryContext || changelogContext || journalContext || lockedParamsContext || analystContext || liveLearningsContext || liveDecisionContext || liveStatusContext;
   if (hasContext) {
-    messages.push({ role: "user", content: `[CONTEXT — current state and history]\n${contextData}${savedStrategiesSummary}${journalContext}${lockedParamsContext}${analystContext}${liveLearningsContext}${liveDecisionContext}${liveStatusContext}` });
+    messages.push({ role: "user", content: `[CONTEXT — current state and history]\n${contextData}${savedStrategiesSummary}${backtestHistoryContext}${changelogContext}${journalContext}${lockedParamsContext}${analystContext}${liveLearningsContext}${liveDecisionContext}${liveStatusContext}` });
     messages.push({ role: "assistant", content: "I have the full context loaded including live trading status, backtest history, and optimization journal. I can see open positions, current regime, and what changes previously worked or didn't. What would you like me to do?" });
   }
 

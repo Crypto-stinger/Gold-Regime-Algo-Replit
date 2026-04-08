@@ -1893,7 +1893,7 @@ export default function BacktestPage() {
                               <div className={`text-2xl font-bold leading-tight ${stats && stats.netPnl >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`} data-testid="value-net-return">
                                 {stats ? `${stats.returnPct > 0 ? "+" : ""}${stats.returnPct}%` : "--"}
                               </div>
-                              {stats && <div className="text-xs text-muted-foreground mt-0.5">${stats.netPnl >= 0 ? "+" : ""}{stats.netPnl.toFixed(2)} P&L</div>}
+                              {stats && <div className="text-xs text-muted-foreground mt-0.5">${Number(stats.netPnl) >= 0 ? "+" : ""}{Number(stats.netPnl).toFixed(2)} P&L</div>}
                             </div>
                             <div className="w-9 h-9 rounded-md bg-primary/10 flex items-center justify-center shrink-0 mt-0.5"><Activity className="w-4 h-4 text-primary" /></div>
                           </div>
@@ -1925,7 +1925,7 @@ export default function BacktestPage() {
                               <div className={`text-2xl font-bold leading-tight ${stats && stats.profitFactor >= 1.5 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`} data-testid="value-profit-factor">
                                 {stats ? `${stats.profitFactor}x` : "--"}
                               </div>
-                              {stats && <div className="text-xs text-muted-foreground mt-0.5">Max DD: {stats.maxDrawdownPct.toFixed(1)}%</div>}
+                              {stats && <div className="text-xs text-muted-foreground mt-0.5">Max DD: {Number(stats.maxDrawdownPct).toFixed(1)}%</div>}
                             </div>
                             <div className="w-9 h-9 rounded-md bg-primary/10 flex items-center justify-center shrink-0 mt-0.5"><Trophy className="w-4 h-4 text-primary" /></div>
                           </div>
