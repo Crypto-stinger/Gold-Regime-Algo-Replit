@@ -550,6 +550,10 @@ export class LiveTrader extends EventEmitter {
     if (event.executionType === "ORDER_FILLED" || event.executionType === 1) {
       this.log("order", `Order filled: ${JSON.stringify(event).substring(0, 200)}`);
       this.tradesToday++;
+      if (this.lastTradeDecisionId) {
+        storage.updateTradeDecisionOutcome(this.lastTradeDecisionId, "filled")
+          .catch(err => console.error("[Decision] fill mark error:", err.message));
+      }
     }
     if (event.executionType === "ORDER_CANCELLED" || event.executionType === 4) {
       this.log("warning", `Order cancelled: ${event.errorCode || "unknown"}`);

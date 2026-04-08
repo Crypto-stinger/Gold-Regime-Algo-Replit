@@ -763,10 +763,10 @@ export class DatabaseStorage implements IStorage {
     await priceTableReady;
     const { rows } = await pool.query(`
       SELECT
-        COUNT(*) FILTER (WHERE decision = 'entry' AND timestamp >= CURRENT_DATE)::int as today,
-        COUNT(*) FILTER (WHERE decision = 'entry' AND timestamp >= date_trunc('week', CURRENT_DATE))::int as this_week,
-        COUNT(*) FILTER (WHERE decision = 'entry' AND timestamp >= date_trunc('month', CURRENT_DATE))::int as this_month,
-        COUNT(*) FILTER (WHERE decision = 'entry')::int as all_time
+        COUNT(*) FILTER (WHERE decision = 'entry' AND outcome IS NOT NULL AND timestamp >= CURRENT_DATE)::int as today,
+        COUNT(*) FILTER (WHERE decision = 'entry' AND outcome IS NOT NULL AND timestamp >= date_trunc('week', CURRENT_DATE))::int as this_week,
+        COUNT(*) FILTER (WHERE decision = 'entry' AND outcome IS NOT NULL AND timestamp >= date_trunc('month', CURRENT_DATE))::int as this_month,
+        COUNT(*) FILTER (WHERE decision = 'entry' AND outcome IS NOT NULL)::int as all_time
       FROM trade_decisions
     `);
     return {
