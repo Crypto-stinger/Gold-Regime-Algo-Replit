@@ -5,6 +5,7 @@ import { runBacktest } from "./backtest";
 import { runRSIBacktest } from "./rsi-backtest";
 import { backtestConfigSchema } from "../shared/schema";
 import { fetchXAUUSD, fetchLowerTimeframes, fetchAllTimeframes, fetchEconomicEvents, fetchAsianMarkets, getCachedData, getDataStatus, hasApiKeys, loadCachedDataFromDB, getDbPriceStatus, ensureDataReady, getLatestGVZ, getGVZPercentileForValue, fetchGVZData, getLatestCOT, fetchCOTData, getLatestSGE, fetchSGEData, getSGEData } from "./data-fetcher";
+import { getHMMState, isHMMTrained, getLastHMMClassification } from "./hmm-engine";
 import { getAdvisorAnalysis, analyzeRequestSchema, chatRequestSchema, checkRateLimit, getChatResponse, getChatHistory, clearChatHistory, getMarketSnapshot, recordChatBacktestResult, getDailyAnalysis } from "./ai-advisor";
 import { runAutoTune, getAutoTuneProgress } from "./auto-tuner";
 import { generateCTraderBot, generateStrategyJSON, lockCriticalParameters } from "./ctrader-export";
@@ -1994,6 +1995,17 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         sentiment: latestCOT.sentiment,
       } : null;
 
+      const hmmRaw = getHMMState();
+      const trained = isHMMTrained();
+      const lastHMM = getLastHMMClassification();
+      const hmmInfo = {
+        trained,
+        currentState: lastHMM?.state ?? null,
+        confidence: lastHMM?.confidence ?? null,
+        trainingSamples: hmmRaw?.nSamples ?? 0,
+        states: lastHMM?.probabilities ?? null,
+      };
+
       res.json({
         connected: activeCTraderAPI?.isConnected || false,
         connection: connectionStatus,
@@ -2001,6 +2013,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         tradeCounts,
         gvz: gvzInfo,
         cot: cotInfo,
+        hmm: hmmInfo,
       });
     } catch (err: any) {
       res.status(500).json({ error: err.message });

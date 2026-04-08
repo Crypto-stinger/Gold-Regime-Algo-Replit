@@ -1,4 +1,5 @@
 import type { Candle, EnrichedCandle, RegimeState } from "../shared/schema";
+import { classifyHMMRegime, classifyHMMPerBar, hmmToRegimeSignal, trainHMM, isHMMTrained, type HMMResult } from "./hmm-engine";
 
 export function calcATR(candles: Candle[], period: number): number[] {
   const trs: number[] = [];
@@ -218,6 +219,20 @@ export function addFeatures(
       vp_val: vpVal,
       sge_premium: sgePremium,
     });
+  }
+
+  if (enriched.length >= 50) {
+    if (!isHMMTrained()) {
+      trainHMM(enriched);
+    }
+    const perBarResults = classifyHMMPerBar(enriched);
+    for (let i = 0; i < perBarResults.length; i++) {
+      const canIdx = i + 1;
+      if (canIdx < enriched.length) {
+        enriched[canIdx].hmm_state = perBarResults[i].state;
+        enriched[canIdx].hmm_confidence = perBarResults[i].confidence;
+      }
+    }
   }
 
   return enriched;
@@ -475,7 +490,8 @@ export function classifyRegime(
   midpointBandPct: number,
   gvzConfig?: { enabled: boolean; rangeThreshold: number; trendThreshold: number },
   cotConfig?: { enabled: boolean; bullishThreshold: number; bearishThreshold: number },
-  sgeConfig?: { enabled: boolean; bullishThreshold: number; bearishThreshold: number }
+  sgeConfig?: { enabled: boolean; bullishThreshold: number; bearishThreshold: number },
+  hmmConfig?: { enabled: boolean; confidenceThreshold: number }
 ): RegimeState {
   const price = row.close;
   const atrH4 = row.atr_h4;
@@ -488,6 +504,7 @@ export function classifyRegime(
   const hasGVZ = !isNaN(row.gvz) && gvzConfig?.enabled;
   const hasCOT = (row.cot_net !== 0 || row.cot_net_pct !== 50) && cotConfig?.enabled;
   const hasSGE = sgePrem !== 0 && sgeConfig?.enabled;
+  const hasHMM = hmmConfig?.enabled && row.hmm_state && (row.hmm_confidence ?? 0) >= (hmmConfig?.confidenceThreshold ?? 0.6);
   const rangeWidth = rangeHigh - rangeLow;
 
   if (isNaN(atrH4) || isNaN(avgAtrH4) || avgAtrH4 <= 0 || rangeWidth <= 0) {
@@ -520,6 +537,9 @@ export function classifyRegime(
     if (hasSGE && sgePrem > (sgeConfig!.bullishThreshold) && priceBelowRange) {
       return "no_trade";
     }
+    if (hasHMM && row.hmm_state === "low_vol") {
+      return "no_trade";
+    }
     return "trend";
   }
 
@@ -535,6 +555,9 @@ export function classifyRegime(
 
   if (atrFlat && priceInsideRange && (compressed || atrH4 <= avgAtrH4)) {
     if (hasGVZ && gvzPct > (gvzConfig!.trendThreshold)) {
+      return "no_trade";
+    }
+    if (hasHMM && row.hmm_state === "high_vol") {
       return "no_trade";
     }
     return "range";

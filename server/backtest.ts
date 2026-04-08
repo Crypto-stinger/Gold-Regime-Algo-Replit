@@ -52,6 +52,8 @@ function buildMultiTFData(
       gvz_percentile: features.gvz_percentile,
       cot_net: features.cot_net,
       cot_net_pct: features.cot_net_pct,
+      hmm_state: features.hmm_state,
+      hmm_confidence: features.hmm_confidence,
     });
   }
   return result;
@@ -414,6 +416,7 @@ export function runBacktest(
       { enabled: config.gvzEnabled !== false, rangeThreshold: config.gvzRangeThreshold ?? 25, trendThreshold: config.gvzTrendThreshold ?? 75 },
       { enabled: config.cotEnabled !== false, bullishThreshold: config.cotBullishThreshold ?? 75, bearishThreshold: config.cotBearishThreshold ?? 25 },
       { enabled: config.sgeEnabled !== false, bullishThreshold: config.sgeBullishThreshold ?? 10, bearishThreshold: config.sgeBearishThreshold ?? -5 },
+      { enabled: config.hmmEnabled !== false, confidenceThreshold: config.hmmConfidenceThreshold ?? 0.6 },
     );
     regimeCounts[regime]++;
 

@@ -12,7 +12,7 @@ import {
   AlertTriangle, CheckCircle, Loader2, ArrowUpDown, Shield,
   Activity, DollarSign, BarChart3, Clock, Zap, Target,
   ChevronDown, ChevronUp, Eye, EyeOff, Calendar,
-  CircleDot, Radio, Gauge, FlaskConical
+  CircleDot, Radio, Gauge, FlaskConical, Brain
 } from "lucide-react";
 
 interface TradeLog {
@@ -63,6 +63,7 @@ interface LiveStatus {
   tradeCounts?: { today: number; thisWeek: number; thisMonth: number; allTime: number };
   gvz?: { value: number; date: string; percentile: number };
   cot?: { netPosition: number; noncommLong: number; noncommShort: number; openInterest: number; date: string; percentile: number; sentiment: string };
+  hmm?: { trained: boolean; currentState: string | null; confidence: number | null; trainingSamples: number; states: Record<string, number> | null };
 }
 
 const PnlValue = memo(function PnlValue({ value, size = "md", prefix = "$" }: { value: number; size?: "sm" | "md" | "lg" | "xl"; prefix?: string }) {
@@ -347,6 +348,10 @@ export default function LiveTradingPage() {
     const cotPercentile = status?.cot?.percentile ?? null;
     const cotDate = status?.cot?.date ?? null;
     const cotSentiment = status?.cot?.sentiment ?? null;
+    const hmmTrained = status?.hmm?.trained ?? false;
+    const hmmState = status?.hmm?.currentState ?? null;
+    const hmmConfidence = status?.hmm?.confidence ?? null;
+    const hmmSamples = status?.hmm?.trainingSamples ?? 0;
 
     return {
       regime, currentPrice, positions, logs, params, dailyPnl, totalPnl,
@@ -355,6 +360,7 @@ export default function LiveTradingPage() {
       currentDD, ddPercent, maxDailyLoss, dailyLossPercent, lastUpdate,
       balance, leverage, gvzValue, gvzPercentile, gvzDate,
       cotNetPosition, cotPercentile, cotDate, cotSentiment,
+      hmmTrained, hmmState, hmmConfidence, hmmSamples,
     };
   }, [status]);
 
@@ -365,6 +371,7 @@ export default function LiveTradingPage() {
     currentDD, ddPercent, maxDailyLoss, dailyLossPercent, lastUpdate,
     balance, leverage, gvzValue, gvzPercentile, gvzDate,
     cotNetPosition, cotPercentile, cotDate, cotSentiment,
+    hmmTrained, hmmState, hmmConfidence, hmmSamples,
   } = derived;
 
   const RegimeIcon = rc.icon;
@@ -648,6 +655,39 @@ export default function LiveTradingPage() {
               </div>
             </div>
           )}
+
+          <div className="lt-card mt-3 flex items-center gap-4" data-testid="card-hmm">
+            <div className="w-10 h-10 rounded-lg flex items-center justify-center" style={{ background: "rgba(187,119,255,0.1)", border: "1px solid rgba(187,119,255,0.25)" }}>
+              <Brain className="w-5 h-5 text-[#bb77ff]" />
+            </div>
+            <div className="flex-1">
+              <div className="text-[10px] uppercase tracking-widest text-[#8899aa] mb-0.5">HMM (Hidden Markov Model)</div>
+              <div className="flex items-center gap-3">
+                {hmmTrained ? (
+                  <>
+                    <span className="text-lg font-bold font-mono text-white" data-testid="text-hmm-state">
+                      {hmmState === "low_vol" ? "LOW VOL" : hmmState === "medium_vol" ? "MED VOL" : hmmState === "high_vol" ? "HIGH VOL" : "N/A"}
+                    </span>
+                    {hmmConfidence !== null && (
+                      <span className="text-xs font-mono px-2 py-0.5 rounded" data-testid="text-hmm-confidence"
+                        style={{
+                          background: hmmConfidence > 0.8 ? "rgba(0,229,136,0.15)" : hmmConfidence > 0.6 ? "rgba(255,170,0,0.15)" : "rgba(136,153,170,0.15)",
+                          color: hmmConfidence > 0.8 ? "#00e588" : hmmConfidence > 0.6 ? "#ffaa00" : "#8899aa",
+                        }}>
+                        {(hmmConfidence * 100).toFixed(0)}%
+                      </span>
+                    )}
+                    <span className="text-[10px] text-[#667788] font-mono">{hmmSamples} samples</span>
+                  </>
+                ) : (
+                  <span className="text-sm font-mono text-[#667788]" data-testid="text-hmm-untrained">Awaiting training data...</span>
+                )}
+              </div>
+            </div>
+            <div className="text-[10px] text-[#667788] text-right" data-testid="text-hmm-regime-hint">
+              {hmmTrained && hmmState === "low_vol" ? "Confirms Range" : hmmTrained && hmmState === "high_vol" ? "Confirms Trend" : hmmTrained ? "Transitional" : "Tier 3"}
+            </div>
+          </div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <PnlPeriodCard label="Today" value={dailyPnl} trades={tradesToday} testId="card-pnl-daily" />

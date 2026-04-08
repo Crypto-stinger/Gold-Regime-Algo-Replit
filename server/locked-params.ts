@@ -63,6 +63,8 @@ const DEFAULT_LOCKED_PARAMS: Record<string, any> = {
   sgeEnabled: true,
   sgeBullishThreshold: 10,
   sgeBearishThreshold: -5,
+  hmmEnabled: true,
+  hmmConfidenceThreshold: 0.6,
 };
 
 let cachedParams: Record<string, any> | null = null;
@@ -98,6 +100,11 @@ const V5_UPGRADES: Record<string, any> = {
   sgeEnabled: true,
   sgeBullishThreshold: 10,
   sgeBearishThreshold: -5,
+};
+
+const V6_UPGRADES: Record<string, any> = {
+  hmmEnabled: true,
+  hmmConfidenceThreshold: 0.6,
 };
 
 export async function getLockedParams(): Promise<Record<string, any>> {
@@ -140,12 +147,19 @@ export async function getLockedParams(): Promise<Record<string, any>> {
       merged._v5Applied = true;
       needsSave = true;
     }
+    if (!dbParams._v6Applied) {
+      for (const [key, val] of Object.entries(V6_UPGRADES)) {
+        merged[key] = val;
+      }
+      merged._v6Applied = true;
+      needsSave = true;
+    }
     cachedParams = merged;
     if (needsSave) {
       await storage.setLockedParams(cachedParams);
     }
   } else {
-    cachedParams = { ...DEFAULT_LOCKED_PARAMS, _v2Applied: true, _v3Applied: true, _v4Applied: true, _v5Applied: true };
+    cachedParams = { ...DEFAULT_LOCKED_PARAMS, _v2Applied: true, _v3Applied: true, _v4Applied: true, _v5Applied: true, _v6Applied: true };
     await storage.setLockedParams(cachedParams);
   }
   return { ...cachedParams };

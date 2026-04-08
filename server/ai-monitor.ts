@@ -1,6 +1,7 @@
 import { openai as replit_openai } from "./replit_integrations/audio/client";
 import { storage } from "./storage";
 import { getCachedData, getDataFreshness, getLatestGVZ, getGVZPercentileForValue, getLatestCOT, getLatestSGE } from "./data-fetcher";
+import { getHMMState } from "./hmm-engine";
 import { getLockedParams } from "./locked-params";
 import { calcATR, calcBBWidth, calcVolumeProfile } from "./regime-engine";
 import { getWatchdogStatus } from "./system-watchdog";
@@ -130,6 +131,7 @@ Market status: ${(() => { const d = new Date(); const day = d.getUTCDay(); const
 - GVZ (Gold Volatility Index): ${(() => { const g = getLatestGVZ(); return g ? `${Number(g.value).toFixed(1)} (P${getGVZPercentileForValue(Number(g.value))}, date=${g.date})` : 'N/A'; })()}
 - COT (Commitment of Traders): ${(() => { const c = getLatestCOT(); return c ? `Net ${c.netPosition.toLocaleString()} (P${c.percentile}, ${c.sentiment}, date=${c.date})` : 'N/A'; })()}
 - SGE Premium: ${(() => { const s = getLatestSGE(); return s ? `$${s.premium.toFixed(2)}/oz (date=${s.date}) — ${s.premium > 10 ? 'BULLISH (strong Chinese demand)' : s.premium < -5 ? 'BEARISH (discount)' : 'NEUTRAL'}` : 'N/A'; })()}
+- HMM (Hidden Markov Model): ${(() => { const h = getHMMState(); if (!h || !h.trained) return 'Not trained yet'; return `Trained on ${h.nSamples} samples at ${h.trainedAt}. States: ${h.emissions.join(' | ')}`; })()}
 - Volume Profile: ${(() => { if (params.volumeProfileEnabled === false) return 'DISABLED'; const h4 = getCachedData().h4; if (h4.length < 5) return 'Insufficient data'; const vpP = params.volumeProfilePeriod ?? 50; const vpB = params.volumeProfileBins ?? 24; const vpVA = params.volumeProfileValueAreaPct ?? 70; const end = Math.max(0, h4.length - 1); const start = Math.max(0, end - vpP + 1); const vp = calcVolumeProfile(h4.slice(start, end + 1), vpB, vpVA); if (vp.poc <= 0) return 'Insufficient data'; const p = state.currentPrice; const dist = Math.abs(p - vp.poc); const vaRange = vp.vah - vp.val; const proxRatio = vaRange > 0 ? dist / vaRange : 1; const nearPoc = proxRatio < (params.vpPocProximityPct ?? 0.15); const inside = p >= vp.val && p <= vp.vah; return `POC=$${vp.poc.toFixed(2)} VAH=$${vp.vah.toFixed(2)} VAL=$${vp.val.toFixed(2)} | Price ${inside ? 'INSIDE' : p > vp.vah ? 'ABOVE' : 'BELOW'} value area | ${nearPoc ? '⚠️ NEAR POC (congestion)' : '✅ Clear of POC'}`; })()}
 - Positions: ${state.positions.length} open
 - Today's P&L: $${state.dailyPnl.toFixed(2)}
@@ -163,6 +165,16 @@ COT Filter: ${params.cotEnabled !== false ? 'ENABLED' : 'DISABLED'} | Bullish th
 Avoid Hours: ${params.avoidHoursEnabled !== false ? 'ENABLED' : 'DISABLED'} | Hours (UTC): ${(params.avoidHoursUTC || [21,22,23,0]).join(',')}
 Peak Hours: ${params.peakHoursEnabled ? 'ENABLED' : 'DISABLED'}${params.peakHoursEnabled && params.peakHoursUTC?.length ? ' | Hours (UTC): ' + params.peakHoursUTC.join(',') : ''}
 Volume Profile: ${params.volumeProfileEnabled !== false ? 'ENABLED' : 'DISABLED'} | Period: ${params.volumeProfilePeriod ?? 50} H4 bars | Bins: ${params.volumeProfileBins ?? 24} | Value Area: ${params.volumeProfileValueAreaPct ?? 70}% | POC Proximity: ${((params.vpPocProximityPct ?? 0.15) * 100).toFixed(0)}%
+HMM: ${params.hmmEnabled !== false ? 'ENABLED' : 'DISABLED'} | Confidence threshold: ${((params.hmmConfidenceThreshold ?? 0.6) * 100).toFixed(0)}%
+
+## HMM (HIDDEN MARKOV MODEL) INTERPRETATION GUIDE
+The HMM is a probabilistic regime detection model that learns 3 hidden market volatility states from observable features (ATR ratio, BB width percentile, ADX, log returns):
+- LOW_VOL state: Low ATR, low BB width, low ADX — classic range/consolidation environment. CONFIRMS range regime, BLOCKS trend trades.
+- MEDIUM_VOL state: Moderate readings across features — transitional state. Neither confirms nor blocks either regime.
+- HIGH_VOL state: High ATR, expanding BB width, high ADX — breakout/trending environment. CONFIRMS trend regime, BLOCKS range trades.
+- The HMM is trained via Baum-Welch on historical enriched candle data and uses learned emission distributions + transition probabilities.
+- Confidence threshold (default 60%): Only applies regime filter when HMM confidence exceeds this threshold.
+- HMM DISAGREEMENT with technical regime = trade blocked (no_trade). This is a probabilistic safety layer on top of the rule-based regime detection.
 
 ## GVZ INTERPRETATION GUIDE
 The GVZ (Gold Volatility Index) is the CBOE's implied volatility index for gold options — it measures how much the market EXPECTS gold to move.

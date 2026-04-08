@@ -78,6 +78,8 @@ export const backtestConfigSchema = z.object({
   sgeEnabled: z.boolean().default(true),
   sgeBullishThreshold: z.number().min(0).max(100).default(10),
   sgeBearishThreshold: z.number().min(-50).max(10).default(-5),
+  hmmEnabled: z.boolean().default(true),
+  hmmConfidenceThreshold: z.number().min(0).max(1).default(0.6),
 });
 
 export type BacktestConfig = z.infer<typeof backtestConfigSchema>;
@@ -108,6 +110,8 @@ export type EnrichedCandle = Candle & {
   vp_vah: number;
   vp_val: number;
   sge_premium: number;
+  hmm_state?: string;
+  hmm_confidence?: number;
 };
 
 export type Trade = {

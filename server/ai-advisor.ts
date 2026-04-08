@@ -5,6 +5,7 @@ import { backtestConfigSchema } from "../shared/schema";
 import type { AsianMarketSnapshot, EconomicEvent } from "./data-fetcher";
 import { runBacktest } from "./backtest";
 import { getCachedData, getDataFreshness, fetchLivePrice, ensureDataReady, getLatestGVZ, getGVZPercentileForValue, getLatestCOT, getLatestSGE } from "./data-fetcher";
+import { getHMMState } from "./hmm-engine";
 import { storage, type JournalEntry } from "./storage";
 import { calcATR, calcBBWidth, calcEMA, calcSMA, calcMACD, calcADX, calcOBV, calcVWAP, calcVolumeSMA, calcVolumeProfile } from "./regime-engine";
 import crypto from "crypto";
@@ -780,6 +781,15 @@ export async function getMarketSnapshot(): Promise<string> {
     parts.push(`Note: Premium >$10-15 = bullish bias (Chinese buying pressure). Sustained discount = cautionary for longs.`);
   }
 
+  const hmmState = getHMMState();
+  if (hmmState) {
+    parts.push(`\n=== HMM (HIDDEN MARKOV MODEL) ===`);
+    parts.push(`Trained: ${hmmState.trained ? 'YES' : 'NO'} (${hmmState.nSamples} samples, ${hmmState.trainedAt})`);
+    for (const em of hmmState.emissions) {
+      parts.push(`  ${em}`);
+    }
+  }
+
   const { getLockedParams: getSnapshotParams } = await import("./locked-params");
   const snapParams = await getSnapshotParams();
   const currentHour = new Date().getUTCHours();
@@ -1287,6 +1297,7 @@ STRATEGY OVERVIEW:
 - COT (Commitment of Traders) integration: CFTC weekly positioning data. Non-commercial net position percentile (3-year rolling, 156 weeks). COT P>75 = BULLISH positioning, blocks short breakouts. COT P<25 = BEARISH positioning, blocks long breakouts. This prevents trading against the smart money flow. Controlled by cotEnabled, cotBullishThreshold (default 75), cotBearishThreshold (default 25).
 - SGE (Shanghai Gold Exchange) premium filter: SGE premium = Shanghai gold price - international spot price in $/oz. Premium >$10 = strong Chinese demand = bullish bias (blocks trend shorts). Discount <-$5 = weak demand = caution on longs (blocks trend longs). Data from SGE benchmark + FRED USD/CNY exchange rate. Controlled by sgeEnabled, sgeBullishThreshold (default $10), sgeBearishThreshold (default -$5).
 - Volume Profile integration: Distributes H4 candle volume across price bins to find POC (Point of Control — highest volume price, acts as magnet), VAH (Value Area High — resistance), VAL (Value Area Low — support). Range trades are blocked near POC (congestion zone where price chops). Trend trades are blocked if breakout price is still inside the value area (buy blocked if price < VAH, sell blocked if price > VAL). Controlled by volumeProfileEnabled, volumeProfilePeriod (default 50), volumeProfileBins (default 24), volumeProfileValueAreaPct (default 70), vpPocProximityPct (default 0.15).
+- HMM (Hidden Markov Model) integration: Probabilistic 3-state Gaussian HMM trained via Baum-Welch on observable features (ATR ratio, BB width percentile, ADX, log returns). States: low_vol (confirms range, blocks trend), medium_vol (transitional, neutral), high_vol (confirms trend, blocks range). Only filters when confidence > hmmConfidenceThreshold (default 60%). Trained on enriched candle data at startup. Controlled by hmmEnabled, hmmConfidenceThreshold (default 0.6).
 
 KEY PARAMETERS (with ranges):
 Entry/Structure: rewardRatio(1-20), atrStopMultiplier(0.5-5), compressionThreshold(0.001-0.1), expansionThreshold(1.01-3), rangeWidthBars(5-50), midpointBandPct(0.01-0.5), retestBuffer(0.5-50), wickRatio(0.3-5), executionTimeframe(1h|15min|1min — execution candle size; H4 always used for regime), sessionMode(London+NewYork|London|NewYork|Asian|Asian+London|Asian+London+NewYork|All), entryWindowBars(0-12, 0=disabled — limits entries to first N hours after session open), maxTradesPerDay(1-10)
@@ -1297,6 +1308,7 @@ COT Regime Filter: cotEnabled(bool, default true — uses CFTC Commitment of Tra
 Session Timing: avoidHoursEnabled(bool, default true — blocks entries during low-liquidity hours), avoidHoursUTC(array of 0-23, default [21,22,23,0] — UTC hours to avoid), peakHoursEnabled(bool, default false — optional whitelist restricting entries to best hours only), peakHoursUTC(array of 0-23, default [] — UTC hours to allow when enabled)
 Volume Profile: volumeProfileEnabled(bool, default true — distributes volume across price levels to find POC/VAH/VAL), volumeProfilePeriod(10-200, default 50 — H4 bar lookback), volumeProfileBins(10-100, default 24 — number of price bins), volumeProfileValueAreaPct(50-95, default 70 — % of total volume defining value area), vpPocProximityPct(0.01-0.5, default 0.15 — distance from POC as fraction of VA range; if closer, entry is blocked as congestion)
 SGE Premium Filter: sgeEnabled(bool, default true — uses Shanghai Gold Exchange premium to filter trades), sgeBullishThreshold(0-100, default 10 — premium above this in $/oz = bullish, blocks trend shorts), sgeBearishThreshold(-50-10, default -5 — premium below this in $/oz = bearish, blocks trend longs)
+HMM Regime Filter: hmmEnabled(bool, default true — probabilistic Hidden Markov Model regime confirmation), hmmConfidenceThreshold(0.3-0.95, default 0.6 — minimum HMM state probability to apply filter)
 
 IMPORTANT — BACKTEST DATE RANGE:
 - ALWAYS set startDate and endDate when running backtests. Today is ${new Date().toISOString().substring(0, 10)}.
