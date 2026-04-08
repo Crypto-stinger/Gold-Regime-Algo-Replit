@@ -648,9 +648,9 @@ export class CTraderAPI extends EventEmitter {
 
       const connectTimeout = setTimeout(() => {
         this._connecting = false;
-        reject(new Error("Connection timeout after 15s"));
+        reject(new Error("Connection timeout after 30s"));
         try { this.ws?.close(); } catch {}
-      }, 15000);
+      }, 30000);
 
       this.ws.on("open", () => {
         console.log("[cTrader] WebSocket connected");
@@ -932,10 +932,11 @@ export class CTraderAPI extends EventEmitter {
 
   private async authenticateAccount(): Promise<void> {
     console.log("[cTrader] Authenticating account...");
+    await new Promise(resolve => setTimeout(resolve, 500));
     await this.sendAndWait(ProtoOAPayloadType.ACCOUNT_AUTH_REQ, {
       ctidTraderAccountId: this.config.accountId,
       accessToken: this.config.accessToken,
-    });
+    }, 15000);
     this.accountAuthed = true;
     console.log("[cTrader] Account authenticated:", this.config.accountId);
   }

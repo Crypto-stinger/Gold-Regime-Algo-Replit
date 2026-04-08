@@ -51,50 +51,61 @@ export async function autoConnectAndTrade(): Promise<void> {
   }
 
   connectionInProgress = true;
-  try {
-    console.log("[auto-connect] Credentials found. Connecting to cTrader...");
+  const config: CTraderConfig = {
+    clientId: clientId.trim(),
+    clientSecret: clientSecret.trim(),
+    accessToken: accessToken.trim(),
+    accountId: parsedAccountId,
+    isLive: process.env.CTRADER_IS_LIVE === "true",
+  };
 
-    const config: CTraderConfig = {
-      clientId: clientId.trim(),
-      clientSecret: clientSecret.trim(),
-      accessToken: accessToken.trim(),
-      accountId: parsedAccountId,
-      isLive: process.env.CTRADER_IS_LIVE === "true",
-    };
+  const MAX_RETRIES = 3;
+  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+    try {
+      console.log(`[auto-connect] Connecting to cTrader (attempt ${attempt}/${MAX_RETRIES})...`);
 
-    activeCTraderAPI = new CTraderAPI(config);
-    await activeCTraderAPI.connect();
+      activeCTraderAPI = new CTraderAPI(config);
+      await activeCTraderAPI.connect();
 
-    const symbolId = await activeCTraderAPI.findXAUUSDSymbol();
-    await activeCTraderAPI.subscribeSpots(symbolId);
-    const trader = await activeCTraderAPI.getTraderInfo();
+      const symbolId = await activeCTraderAPI.findXAUUSDSymbol();
+      await activeCTraderAPI.subscribeSpots(symbolId);
+      const trader = await activeCTraderAPI.getTraderInfo();
 
-    console.log(`[auto-connect] Connected to cTrader successfully. Account: ${config.accountId}, Balance: ${activeCTraderAPI.getStatus().balance ?? "N/A"}`);
+      console.log(`[auto-connect] Connected to cTrader successfully. Account: ${config.accountId}, Balance: ${activeCTraderAPI.getStatus().balance ?? "N/A"}`);
 
-    console.log("[auto-connect] Starting live trader...");
-    activeLiveTrader = new LiveTrader(activeCTraderAPI);
-    registerLiveTrader(activeLiveTrader);
-    setupLiveTraderReconnect(activeCTraderAPI, activeLiveTrader);
-    await activeLiveTrader.start();
-    console.log("[auto-connect] Live trader started successfully — trading is now active");
+      console.log("[auto-connect] Starting live trader...");
+      activeLiveTrader = new LiveTrader(activeCTraderAPI);
+      registerLiveTrader(activeLiveTrader);
+      setupLiveTraderReconnect(activeCTraderAPI, activeLiveTrader);
+      await activeLiveTrader.start();
+      console.log("[auto-connect] Live trader started successfully — trading is now active");
 
-    const { startAIMonitor } = await import("./ai-monitor");
-    startAIMonitor(activeLiveTrader);
-    console.log("[auto-connect] AI monitor started — continuous learning active");
-  } catch (err: any) {
-    console.error(`[auto-connect] Failed to auto-connect/start: ${err.message}`);
-    if (activeLiveTrader) {
-      try { activeLiveTrader.stop(); } catch {}
-      activeLiveTrader = null;
-      registerLiveTrader(null);
+      const { startAIMonitor } = await import("./ai-monitor");
+      startAIMonitor(activeLiveTrader);
+      console.log("[auto-connect] AI monitor started — continuous learning active");
+      connectionInProgress = false;
+      return;
+    } catch (err: any) {
+      console.error(`[auto-connect] Attempt ${attempt}/${MAX_RETRIES} failed: ${err.message}`);
+      if (activeLiveTrader) {
+        try { activeLiveTrader.stop(); } catch {}
+        activeLiveTrader = null;
+        registerLiveTrader(null);
+      }
+      if (activeCTraderAPI) {
+        try { activeCTraderAPI.disconnect(); } catch {}
+        activeCTraderAPI = null;
+      }
+      if (attempt < MAX_RETRIES) {
+        const delay = 5000 * attempt;
+        console.log(`[auto-connect] Retrying in ${delay / 1000}s...`);
+        await new Promise(resolve => setTimeout(resolve, delay));
+      } else {
+        console.error(`[auto-connect] All ${MAX_RETRIES} attempts failed. Will rely on watchdog for reconnection.`);
+      }
     }
-    if (activeCTraderAPI) {
-      try { activeCTraderAPI.disconnect(); } catch {}
-      activeCTraderAPI = null;
-    }
-  } finally {
-    connectionInProgress = false;
   }
+  connectionInProgress = false;
 }
 
 function setupLiveTraderReconnect(api: CTraderAPI, trader: LiveTrader) {
