@@ -7,7 +7,7 @@ const DEFAULT_LOCKED_PARAMS: Record<string, any> = {
   atrStopMultiplier: 2.75,
   rewardRatio: 4,
   compressionThreshold: 0.022,
-  expansionThreshold: 1.3,
+  expansionThreshold: 1.05,
   rangeWidthBars: 7,
   midpointBandPct: 0.1,
   entryWindowBars: 0,
@@ -18,7 +18,7 @@ const DEFAULT_LOCKED_PARAMS: Record<string, any> = {
   leverage: 10,
   maxDrawdownPct: 25,
   maxDailyLossPct: 2,
-  maxConsecutiveLosses: 2,
+  maxConsecutiveLosses: 5,
   maxTradesPerDay: 5,
   trailingStopEnabled: true,
   trailingStopTriggerR: 1,
@@ -45,26 +45,26 @@ const DEFAULT_LOCKED_PARAMS: Record<string, any> = {
   spreadPoints: 0.30,
   slippagePoints: 0.10,
   commissionPerLot: 0,
-  gvzEnabled: true,
-  gvzRangeThreshold: 25,
-  gvzTrendThreshold: 75,
-  cotEnabled: true,
+  gvzEnabled: false,
+  gvzRangeThreshold: 15,
+  gvzTrendThreshold: 90,
+  cotEnabled: false,
   cotBullishThreshold: 75,
   cotBearishThreshold: 25,
   avoidHoursEnabled: true,
   avoidHoursUTC: [21, 22, 23, 0],
   peakHoursEnabled: false,
   peakHoursUTC: [],
-  volumeProfileEnabled: true,
+  volumeProfileEnabled: false,
   volumeProfilePeriod: 50,
   volumeProfileBins: 24,
   volumeProfileValueAreaPct: 70,
   vpPocProximityPct: 0.15,
-  sgeEnabled: true,
-  sgeBullishThreshold: 10,
-  sgeBearishThreshold: -5,
-  hmmEnabled: true,
-  hmmConfidenceThreshold: 0.6,
+  sgeEnabled: false,
+  sgeBullishThreshold: 20,
+  sgeBearishThreshold: -15,
+  hmmEnabled: false,
+  hmmConfidenceThreshold: 0.85,
 };
 
 let cachedParams: Record<string, any> | null = null;
@@ -80,8 +80,8 @@ const V2_UPGRADES: Record<string, any> = {
 };
 
 const V3_UPGRADES: Record<string, any> = {
-  expansionThreshold: 1.3,
-  cotEnabled: true,
+  expansionThreshold: 1.05,
+  cotEnabled: false,
   cotBullishThreshold: 75,
   cotBearishThreshold: 25,
   avoidHoursEnabled: true,
@@ -89,7 +89,7 @@ const V3_UPGRADES: Record<string, any> = {
 };
 
 const V4_UPGRADES: Record<string, any> = {
-  volumeProfileEnabled: true,
+  volumeProfileEnabled: false,
   volumeProfilePeriod: 50,
   volumeProfileBins: 24,
   volumeProfileValueAreaPct: 70,
@@ -97,14 +97,14 @@ const V4_UPGRADES: Record<string, any> = {
 };
 
 const V5_UPGRADES: Record<string, any> = {
-  sgeEnabled: true,
-  sgeBullishThreshold: 10,
-  sgeBearishThreshold: -5,
+  sgeEnabled: false,
+  sgeBullishThreshold: 20,
+  sgeBearishThreshold: -15,
 };
 
 const V6_UPGRADES: Record<string, any> = {
-  hmmEnabled: true,
-  hmmConfidenceThreshold: 0.6,
+  hmmEnabled: false,
+  hmmConfidenceThreshold: 0.85,
 };
 
 const V7_UPGRADES: Record<string, any> = {

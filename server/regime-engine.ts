@@ -498,6 +498,8 @@ export function calcVolumeSMA(candles: Candle[], period: number): number[] {
   return calcSMA(vols, period);
 }
 
+export const regimeBlockCounters = { gvzTrend: 0, gvzRange: 0, cotTrend: 0, sgeTrend: 0, hmmTrend: 0, hmmRange: 0, wouldBeTrend: 0, wouldBeRange: 0 };
+
 export function classifyRegime(
   row: EnrichedCandle,
   avgAtrH4: number,
@@ -541,22 +543,29 @@ export function classifyRegime(
   const adxConfirmsTrend = isNaN(adxH4) || adxH4 > 25;
 
   if (atrExpanding && (priceAboveRange || priceBelowRange) && adxConfirmsTrend) {
+    regimeBlockCounters.wouldBeTrend++;
     if (hasGVZ && gvzPct < (gvzConfig!.rangeThreshold)) {
+      regimeBlockCounters.gvzTrend++;
       return "no_trade";
     }
     if (hasCOT && cotPct < (cotConfig!.bearishThreshold) && priceAboveRange) {
+      regimeBlockCounters.cotTrend++;
       return "no_trade";
     }
     if (hasCOT && cotPct > (cotConfig!.bullishThreshold) && priceBelowRange) {
+      regimeBlockCounters.cotTrend++;
       return "no_trade";
     }
     if (hasSGE && sgePrem < (sgeConfig!.bearishThreshold) && priceAboveRange) {
+      regimeBlockCounters.sgeTrend++;
       return "no_trade";
     }
     if (hasSGE && sgePrem > (sgeConfig!.bullishThreshold) && priceBelowRange) {
+      regimeBlockCounters.sgeTrend++;
       return "no_trade";
     }
     if (hasHMM && row.hmm_state === "low_vol") {
+      regimeBlockCounters.hmmTrend++;
       return "no_trade";
     }
     return "trend";
@@ -573,10 +582,13 @@ export function classifyRegime(
   const priceInsideRange = price >= rangeLow && price <= rangeHigh;
 
   if (atrFlat && priceInsideRange && (compressed || atrH4 <= avgAtrH4)) {
+    regimeBlockCounters.wouldBeRange++;
     if (hasGVZ && gvzPct > (gvzConfig!.trendThreshold)) {
+      regimeBlockCounters.gvzRange++;
       return "no_trade";
     }
     if (hasHMM && row.hmm_state === "high_vol") {
+      regimeBlockCounters.hmmRange++;
       return "no_trade";
     }
     return "range";
