@@ -4,7 +4,7 @@ import type { BacktestResult, BacktestConfig, BacktestStats, Trade } from "../sh
 import { backtestConfigSchema } from "../shared/schema";
 import type { AsianMarketSnapshot, EconomicEvent } from "./data-fetcher";
 import { runBacktest } from "./backtest";
-import { getCachedData, getDataFreshness, fetchLivePrice, ensureDataReady, getLatestGVZ, getGVZPercentileForValue, getLatestCOT } from "./data-fetcher";
+import { getCachedData, getDataFreshness, fetchLivePrice, ensureDataReady, getLatestGVZ, getGVZPercentileForValue, getLatestCOT, getLatestSGE } from "./data-fetcher";
 import { storage, type JournalEntry } from "./storage";
 import { calcATR, calcBBWidth, calcEMA, calcSMA, calcMACD, calcADX, calcOBV, calcVWAP, calcVolumeSMA, calcVolumeProfile } from "./regime-engine";
 import crypto from "crypto";
@@ -516,6 +516,13 @@ The bot uses GVZ (CBOE Gold Volatility Index) percentile rank to confirm regime 
 - When GVZ and technical indicators disagree, the bot enters NO_TRADE to avoid false signals
 When assessing regime and volatility, incorporate the GVZ data from the market snapshot. If GVZ is elevated (P>60), bias toward TREND/ELEVATED readings. If low (P<40), bias toward RANGE/LOW.
 
+SGE PREMIUM FILTER CONTEXT:
+The bot uses the Shanghai Gold Exchange (SGE) premium — the price difference between Shanghai gold and international spot price in $/oz — as a daily directional bias filter:
+- SGE premium >$10/oz = strong Chinese physical demand = BULLISH bias → blocks trend short breakouts (don't sell against Chinese buying)
+- SGE premium < -$5/oz = SGE discount = BEARISH/cautionary → blocks trend long breakouts
+- Normal range ($-5 to $10) = NEUTRAL — no directional filter applied
+When assessing market bias, incorporate the SGE premium from the market snapshot. Persistent high premiums ($15-30+) signal exceptional demand. Discounts are rare and signal weak demand or capital outflows.
+
 Return ONLY valid JSON matching this exact structure:
 {
   "marketOverview": {
@@ -762,6 +769,15 @@ export async function getMarketSnapshot(): Promise<string> {
     parts.push(`Net Position Percentile (3yr): P${cotData.percentile}`);
     parts.push(`Sentiment: ${cotData.sentiment}`);
     parts.push(`Regime signal: ${cotData.percentile > 75 ? 'BULLISH POSITIONING — confirms upside trend' : cotData.percentile < 25 ? 'BEARISH POSITIONING — confirms downside trend or counter-trend caution' : 'NEUTRAL POSITIONING — no strong directional bias from speculators'}`);
+  }
+
+  const sgeData = getLatestSGE();
+  if (sgeData) {
+    parts.push(`\n=== SGE (SHANGHAI GOLD EXCHANGE) PREMIUM ===`);
+    parts.push(`Date: ${sgeData.date}`);
+    parts.push(`Premium: $${sgeData.premium.toFixed(2)}/oz`);
+    parts.push(`Signal: ${sgeData.premium > 10 ? 'BULLISH — strong Chinese demand (premium >$10), supports longs' : sgeData.premium < -5 ? 'BEARISH — SGE discount, caution on longs' : 'NEUTRAL — normal premium range'}`);
+    parts.push(`Note: Premium >$10-15 = bullish bias (Chinese buying pressure). Sustained discount = cautionary for longs.`);
   }
 
   const { getLockedParams: getSnapshotParams } = await import("./locked-params");
@@ -1269,6 +1285,7 @@ STRATEGY OVERVIEW:
 - lotSize is auto-calculated from riskPerTradePct — do NOT set lotSize directly
 - GVZ (Gold Volatility Index) integration: CBOE GVZ percentile rank (252-day) confirms regime classification. GVZ P<25 = low vol confirms RANGE, P>75 = high vol confirms TREND. When BB width and GVZ disagree, regime defaults to NO_TRADE. Controlled by gvzEnabled, gvzRangeThreshold (default 25), gvzTrendThreshold (default 75).
 - COT (Commitment of Traders) integration: CFTC weekly positioning data. Non-commercial net position percentile (3-year rolling, 156 weeks). COT P>75 = BULLISH positioning, blocks short breakouts. COT P<25 = BEARISH positioning, blocks long breakouts. This prevents trading against the smart money flow. Controlled by cotEnabled, cotBullishThreshold (default 75), cotBearishThreshold (default 25).
+- SGE (Shanghai Gold Exchange) premium filter: SGE premium = Shanghai gold price - international spot price in $/oz. Premium >$10 = strong Chinese demand = bullish bias (blocks trend shorts). Discount <-$5 = weak demand = caution on longs (blocks trend longs). Data from SGE benchmark + FRED USD/CNY exchange rate. Controlled by sgeEnabled, sgeBullishThreshold (default $10), sgeBearishThreshold (default -$5).
 - Volume Profile integration: Distributes H4 candle volume across price bins to find POC (Point of Control — highest volume price, acts as magnet), VAH (Value Area High — resistance), VAL (Value Area Low — support). Range trades are blocked near POC (congestion zone where price chops). Trend trades are blocked if breakout price is still inside the value area (buy blocked if price < VAH, sell blocked if price > VAL). Controlled by volumeProfileEnabled, volumeProfilePeriod (default 50), volumeProfileBins (default 24), volumeProfileValueAreaPct (default 70), vpPocProximityPct (default 0.15).
 
 KEY PARAMETERS (with ranges):
@@ -1279,6 +1296,7 @@ GVZ Regime Filter: gvzEnabled(bool, default true — uses CBOE Gold Volatility I
 COT Regime Filter: cotEnabled(bool, default true — uses CFTC Commitment of Traders positioning), cotBullishThreshold(50-95, default 75 — net position percentile above this = bullish, blocks short breakouts), cotBearishThreshold(5-50, default 25 — net position percentile below this = bearish, blocks long breakouts)
 Session Timing: avoidHoursEnabled(bool, default true — blocks entries during low-liquidity hours), avoidHoursUTC(array of 0-23, default [21,22,23,0] — UTC hours to avoid), peakHoursEnabled(bool, default false — optional whitelist restricting entries to best hours only), peakHoursUTC(array of 0-23, default [] — UTC hours to allow when enabled)
 Volume Profile: volumeProfileEnabled(bool, default true — distributes volume across price levels to find POC/VAH/VAL), volumeProfilePeriod(10-200, default 50 — H4 bar lookback), volumeProfileBins(10-100, default 24 — number of price bins), volumeProfileValueAreaPct(50-95, default 70 — % of total volume defining value area), vpPocProximityPct(0.01-0.5, default 0.15 — distance from POC as fraction of VA range; if closer, entry is blocked as congestion)
+SGE Premium Filter: sgeEnabled(bool, default true — uses Shanghai Gold Exchange premium to filter trades), sgeBullishThreshold(0-100, default 10 — premium above this in $/oz = bullish, blocks trend shorts), sgeBearishThreshold(-50-10, default -5 — premium below this in $/oz = bearish, blocks trend longs)
 
 IMPORTANT — BACKTEST DATE RANGE:
 - ALWAYS set startDate and endDate when running backtests. Today is ${new Date().toISOString().substring(0, 10)}.

@@ -101,13 +101,14 @@ export function runBacktest(
 
   const gvzData = uploadedData?.gvz;
   const cotData = uploadedData?.cot;
+  const sgeData = uploadedData?.sge;
   const vpConfig = config.volumeProfileEnabled ? {
     enabled: true,
     period: config.volumeProfilePeriod ?? 50,
     bins: config.volumeProfileBins ?? 24,
     valueAreaPct: config.volumeProfileValueAreaPct ?? 70,
   } : undefined;
-  const h1Enriched = addFeatures(h1, fullH4, fullDaily, config.atrPeriod, 50, gvzData, cotData, vpConfig);
+  const h1Enriched = addFeatures(h1, fullH4, fullDaily, config.atrPeriod, 50, gvzData, cotData, vpConfig, sgeData);
 
   const atrStopPeriod = config.atrStopPeriod ?? 10;
   const h1AtrForStops = calcATR(h1, atrStopPeriod);
@@ -412,6 +413,7 @@ export function runBacktest(
       config.midpointBandPct,
       { enabled: config.gvzEnabled !== false, rangeThreshold: config.gvzRangeThreshold ?? 25, trendThreshold: config.gvzTrendThreshold ?? 75 },
       { enabled: config.cotEnabled !== false, bullishThreshold: config.cotBullishThreshold ?? 75, bearishThreshold: config.cotBearishThreshold ?? 25 },
+      { enabled: config.sgeEnabled !== false, bullishThreshold: config.sgeBullishThreshold ?? 10, bearishThreshold: config.sgeBearishThreshold ?? -5 },
     );
     regimeCounts[regime]++;
 

@@ -84,7 +84,8 @@ export function addFeatures(
   dailyEmaPeriod: number,
   gvzData?: { date: string; value: number }[],
   cotData?: { date: string; netPosition: number; openInterest: number }[],
-  vpConfig?: { enabled: boolean; period: number; bins: number; valueAreaPct: number }
+  vpConfig?: { enabled: boolean; period: number; bins: number; valueAreaPct: number },
+  sgeData?: { date: string; premium: number }[]
 ): EnrichedCandle[] {
   const h1Atrs = calcATR(h1, atrPeriod);
   const h4Atrs = calcATR(h4, atrPeriod);
@@ -166,6 +167,16 @@ export function addFeatures(
       }
     }
 
+    let sgePremium = 0;
+    if (sgeData && sgeData.length > 0) {
+      for (let j = sgeData.length - 1; j >= 0; j--) {
+        if (sgeData[j].date <= h1DateStr) {
+          sgePremium = sgeData[j].premium;
+          break;
+        }
+      }
+    }
+
     let vpPoc = 0, vpVah = 0, vpVal = 0;
     if (vpConfig?.enabled) {
       const vpPeriod = vpConfig.period || 50;
@@ -205,6 +216,7 @@ export function addFeatures(
       vp_poc: vpPoc,
       vp_vah: vpVah,
       vp_val: vpVal,
+      sge_premium: sgePremium,
     });
   }
 
@@ -462,7 +474,8 @@ export function classifyRegime(
   expansionThreshold: number,
   midpointBandPct: number,
   gvzConfig?: { enabled: boolean; rangeThreshold: number; trendThreshold: number },
-  cotConfig?: { enabled: boolean; bullishThreshold: number; bearishThreshold: number }
+  cotConfig?: { enabled: boolean; bullishThreshold: number; bearishThreshold: number },
+  sgeConfig?: { enabled: boolean; bullishThreshold: number; bearishThreshold: number }
 ): RegimeState {
   const price = row.close;
   const atrH4 = row.atr_h4;
@@ -471,8 +484,10 @@ export function classifyRegime(
   const adxH4 = row.adx_h4;
   const gvzPct = row.gvz_percentile ?? 50;
   const cotPct = row.cot_net_pct ?? 50;
+  const sgePrem = row.sge_premium ?? 0;
   const hasGVZ = !isNaN(row.gvz) && gvzConfig?.enabled;
   const hasCOT = (row.cot_net !== 0 || row.cot_net_pct !== 50) && cotConfig?.enabled;
+  const hasSGE = sgePrem !== 0 && sgeConfig?.enabled;
   const rangeWidth = rangeHigh - rangeLow;
 
   if (isNaN(atrH4) || isNaN(avgAtrH4) || avgAtrH4 <= 0 || rangeWidth <= 0) {
@@ -497,6 +512,12 @@ export function classifyRegime(
       return "no_trade";
     }
     if (hasCOT && cotPct > (cotConfig!.bullishThreshold) && priceBelowRange) {
+      return "no_trade";
+    }
+    if (hasSGE && sgePrem < (sgeConfig!.bearishThreshold) && priceAboveRange) {
+      return "no_trade";
+    }
+    if (hasSGE && sgePrem > (sgeConfig!.bullishThreshold) && priceBelowRange) {
       return "no_trade";
     }
     return "trend";

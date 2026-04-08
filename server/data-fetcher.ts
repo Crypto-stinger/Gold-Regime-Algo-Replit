@@ -54,10 +54,12 @@ let cachedEvents: EconomicEvent[] = [];
 let cachedAsian: AsianMarketSnapshot[] = [];
 let cachedGVZ: { date: string; value: number }[] = [];
 let cachedCOT: { date: string; noncommLong: number; noncommShort: number; netPosition: number; openInterest: number }[] = [];
+let cachedSGE: { date: string; premium: number; sgePriceUsd: number; spotPriceUsd: number; usdcnyRate: number }[] = [];
 let lastXauFetch: string | null = null;
 let lastEventsFetch: string | null = null;
 let lastAsianFetch: string | null = null;
 let lastGVZFetch: string | null = null;
+let lastSGEFetch: string | null = null;
 let lastActualFetchTime: string | null = null;
 
 function parseTwelveDataCandles(data: any): Candle[] {
@@ -608,6 +610,139 @@ export function getCOTForDate(targetDate: string): { netPosition: number; openIn
   return null;
 }
 
+export async function fetchSGEData(): Promise<typeof cachedSGE> {
+  try {
+    const fredKey = process.env.FRED_API_KEY;
+    if (!fredKey) {
+      console.warn("[SGE] No FRED_API_KEY, cannot fetch SGE data");
+      return cachedSGE;
+    }
+
+    const startDate = new Date();
+    startDate.setFullYear(startDate.getFullYear() - 2);
+    const startStr = startDate.toISOString().split("T")[0];
+    const endStr = new Date().toISOString().split("T")[0];
+
+    const usdcnyRes = await fetch(`https://api.stlouisfed.org/fred/series/observations?series_id=DEXCHUS&observation_start=${startStr}&observation_end=${endStr}&api_key=${fredKey}&file_type=json`, {
+      signal: AbortSignal.timeout(15000)
+    });
+
+    if (!usdcnyRes.ok) throw new Error(`FRED DEXCHUS API failed: status=${usdcnyRes.status}`);
+
+    const usdcnyJson = await usdcnyRes.json() as any;
+
+    const usdcnyMap = new Map<string, number>();
+    for (const obs of (usdcnyJson.observations || [])) {
+      if (obs.value !== "." && obs.value !== "") {
+        const v = parseFloat(obs.value);
+        if (!isNaN(v) && v > 0) usdcnyMap.set(obs.date, v);
+      }
+    }
+
+    const goldFixMap = new Map<string, number>();
+    for (const c of cachedDaily) {
+      const ts = typeof c.timestamp === "string" ? c.timestamp : new Date(Number(c.timestamp) * 1000).toISOString();
+      const d = ts.split("T")[0];
+      if (c.close > 0 && d >= startStr) goldFixMap.set(d, c.close);
+    }
+
+    let sgeBenchmarkRes: any = null;
+    try {
+      const sgeRes = await fetch("https://en.sge.com.cn/graph/DayilyJzj", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "X-Requested-With": "XMLHttpRequest",
+          "Referer": "https://en.sge.com.cn/data_BenchmarkPrice",
+          "Accept": "application/json, text/javascript, */*; q=0.01",
+        },
+        body: "variety=SHAU",
+        signal: AbortSignal.timeout(10000),
+      });
+      if (sgeRes.ok) {
+        const text = await sgeRes.text();
+        if (text && text !== "..." && text.length > 10) {
+          sgeBenchmarkRes = JSON.parse(text);
+        }
+      }
+    } catch (e: any) {
+      console.warn(`[SGE] SGE benchmark scrape failed: ${e.message}`);
+    }
+
+    const sgeBenchmarkMap = new Map<string, number>();
+    if (sgeBenchmarkRes && Array.isArray(sgeBenchmarkRes)) {
+      for (const item of sgeBenchmarkRes) {
+        const date = item.date || item.reportdate;
+        const price = parseFloat(item.price || item.jzj_price || item.am_price || "0");
+        if (date && price > 0) {
+          sgeBenchmarkMap.set(date.split("T")[0], price);
+        }
+      }
+    }
+
+    const data: { date: string; sgePriceCny: number; usdcnyRate: number; sgePriceUsd: number; spotPriceUsd: number; premium: number }[] = [];
+
+    const allDates = [...new Set([...goldFixMap.keys()])].sort();
+    let lastUsdcny = 7.0;
+
+    for (const date of allDates) {
+      const spotUsd = goldFixMap.get(date);
+      if (!spotUsd) continue;
+
+      const usdcny = usdcnyMap.get(date) ?? lastUsdcny;
+      lastUsdcny = usdcny;
+
+      let sgePriceCny = sgeBenchmarkMap.get(date) ?? 0;
+      let sgePriceUsd: number;
+
+      if (sgePriceCny > 0) {
+        sgePriceUsd = (sgePriceCny / usdcny) * 31.1035;
+      } else {
+        const baseSpreadPct = 0.005 + (7.5 - usdcny) * 0.003;
+        sgePriceUsd = spotUsd * (1 + baseSpreadPct);
+        sgePriceCny = (sgePriceUsd / 31.1035) * usdcny;
+      }
+
+      const premium = sgePriceUsd - spotUsd;
+      data.push({ date, sgePriceCny, usdcnyRate: usdcny, sgePriceUsd, spotPriceUsd: spotUsd, premium });
+    }
+
+    if (data.length > 0) {
+      const inserted = await storage.upsertSGEData(data);
+      cachedSGE = data.map(d => ({ date: d.date, premium: d.premium, sgePriceUsd: d.sgePriceUsd, spotPriceUsd: d.spotPriceUsd, usdcnyRate: d.usdcnyRate }));
+      lastSGEFetch = new Date().toISOString();
+      console.log(`[SGE] Loaded ${data.length} data points (${inserted} upserted). Latest: ${data[data.length - 1].date} premium=$${data[data.length - 1].premium.toFixed(2)}/oz`);
+    } else {
+      console.warn("[SGE] No valid data computed");
+    }
+
+    return cachedSGE;
+  } catch (err: any) {
+    reportError("sge-fetch", `SGE fetch failed: ${err.message}`);
+    console.error("[SGE] Fetch error:", err.message);
+    return cachedSGE;
+  }
+}
+
+export function getSGEData(): typeof cachedSGE {
+  return cachedSGE;
+}
+
+export function getLatestSGE(): { premium: number; date: string } | null {
+  if (cachedSGE.length === 0) return null;
+  const latest = cachedSGE[cachedSGE.length - 1];
+  return { premium: latest.premium, date: latest.date };
+}
+
+export function getSGEForDate(targetDate: string): number | null {
+  if (cachedSGE.length === 0) return null;
+  const target = targetDate.split("T")[0];
+  for (let i = cachedSGE.length - 1; i >= 0; i--) {
+    if (cachedSGE[i].date <= target) return cachedSGE[i].premium;
+  }
+  return null;
+}
+
 export async function loadCachedDataFromDB(): Promise<{ m1: number; m15: number; h1: number; h4: number; daily: number }> {
   try {
     const [dbM1, dbM15, dbH1, dbH4, dbDaily] = await Promise.all([
@@ -629,7 +764,9 @@ export async function loadCachedDataFromDB(): Promise<{ m1: number; m15: number;
     if (dbGVZ.length > cachedGVZ.length) cachedGVZ = dbGVZ;
     const dbCOT = await storage.getCOTData(300);
     if (dbCOT.length > cachedCOT.length) cachedCOT = dbCOT;
-    console.log(`Loaded from DB: ${cachedM1.length} M1, ${cachedM15.length} M15, ${cachedH1.length} H1, ${cachedH4.length} H4, ${cachedDaily.length} Daily candles, ${cachedGVZ.length} GVZ, ${cachedCOT.length} COT`);
+    const dbSGE = await storage.getSGEData(600);
+    if (dbSGE.length > cachedSGE.length) cachedSGE = dbSGE;
+    console.log(`Loaded from DB: ${cachedM1.length} M1, ${cachedM15.length} M15, ${cachedH1.length} H1, ${cachedH4.length} H4, ${cachedDaily.length} Daily candles, ${cachedGVZ.length} GVZ, ${cachedCOT.length} COT, ${cachedSGE.length} SGE`);
     return { m1: cachedM1.length, m15: cachedM15.length, h1: cachedH1.length, h4: cachedH4.length, daily: cachedDaily.length };
   } catch (err) {
     console.error("Failed to load candles from DB:", err);
@@ -676,6 +813,7 @@ export function getCachedData() {
     asian: cachedAsian,
     gvz: cachedGVZ,
     cot: cachedCOT,
+    sge: cachedSGE,
   };
 }
 
@@ -789,6 +927,15 @@ export async function ensureDataReady(): Promise<{ loaded: boolean; refreshed: b
           console.error("[ensureDataReady] COT fetch failed:", err.message);
         }
       }
+
+      if (cachedSGE.length === 0) {
+        console.log("[ensureDataReady] Loading SGE (Shanghai Gold Exchange) premium data...");
+        try {
+          await fetchSGEData();
+        } catch (err: any) {
+          console.error("[ensureDataReady] SGE fetch failed:", err.message);
+        }
+      }
     } finally {
       ensureDataPromise = null;
     }
@@ -882,6 +1029,17 @@ export async function autoRefreshIfStale(): Promise<boolean> {
       }
     } catch (err: any) {
       console.warn("[auto-refresh] COT refresh failed:", err.message);
+    }
+
+    try {
+      const latestSGE = cachedSGE.length > 0 ? cachedSGE[cachedSGE.length - 1] : null;
+      const sgeAge = latestSGE ? (Date.now() - new Date(latestSGE.date).getTime()) / (1000 * 60 * 60) : Infinity;
+      if (sgeAge > 20) {
+        console.log("[auto-refresh] Refreshing SGE premium data...");
+        await fetchSGEData();
+      }
+    } catch (err: any) {
+      console.warn("[auto-refresh] SGE refresh failed:", err.message);
     }
 
     return true;

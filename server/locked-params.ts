@@ -60,6 +60,9 @@ const DEFAULT_LOCKED_PARAMS: Record<string, any> = {
   volumeProfileBins: 24,
   volumeProfileValueAreaPct: 70,
   vpPocProximityPct: 0.15,
+  sgeEnabled: true,
+  sgeBullishThreshold: 10,
+  sgeBearishThreshold: -5,
 };
 
 let cachedParams: Record<string, any> | null = null;
@@ -89,6 +92,12 @@ const V4_UPGRADES: Record<string, any> = {
   volumeProfileBins: 24,
   volumeProfileValueAreaPct: 70,
   vpPocProximityPct: 0.15,
+};
+
+const V5_UPGRADES: Record<string, any> = {
+  sgeEnabled: true,
+  sgeBullishThreshold: 10,
+  sgeBearishThreshold: -5,
 };
 
 export async function getLockedParams(): Promise<Record<string, any>> {
@@ -124,12 +133,19 @@ export async function getLockedParams(): Promise<Record<string, any>> {
       merged._v4Applied = true;
       needsSave = true;
     }
+    if (!dbParams._v5Applied) {
+      for (const [key, val] of Object.entries(V5_UPGRADES)) {
+        merged[key] = val;
+      }
+      merged._v5Applied = true;
+      needsSave = true;
+    }
     cachedParams = merged;
     if (needsSave) {
       await storage.setLockedParams(cachedParams);
     }
   } else {
-    cachedParams = { ...DEFAULT_LOCKED_PARAMS, _v2Applied: true, _v3Applied: true, _v4Applied: true };
+    cachedParams = { ...DEFAULT_LOCKED_PARAMS, _v2Applied: true, _v3Applied: true, _v4Applied: true, _v5Applied: true };
     await storage.setLockedParams(cachedParams);
   }
   return { ...cachedParams };

@@ -75,6 +75,9 @@ export const backtestConfigSchema = z.object({
   volumeProfileBins: z.number().min(10).max(100).default(24),
   volumeProfileValueAreaPct: z.number().min(50).max(95).default(70),
   vpPocProximityPct: z.number().min(0.01).max(0.5).default(0.15),
+  sgeEnabled: z.boolean().default(true),
+  sgeBullishThreshold: z.number().min(0).max(100).default(10),
+  sgeBearishThreshold: z.number().min(-50).max(10).default(-5),
 });
 
 export type BacktestConfig = z.infer<typeof backtestConfigSchema>;
@@ -104,6 +107,7 @@ export type EnrichedCandle = Candle & {
   vp_poc: number;
   vp_vah: number;
   vp_val: number;
+  sge_premium: number;
 };
 
 export type Trade = {
@@ -253,4 +257,5 @@ export type UploadedData = {
   events?: { timestamp: string }[];
   gvz?: { date: string; value: number }[];
   cot?: { date: string; noncommLong: number; noncommShort: number; netPosition: number; openInterest: number }[];
+  sge?: { date: string; premium: number }[];
 };

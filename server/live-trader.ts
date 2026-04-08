@@ -2,7 +2,7 @@ import { EventEmitter } from "events";
 import { CTraderAPI, ProtoOATrendbarPeriod, type SpotPrice, type TradeSignal, type Position } from "./ctrader-api";
 import { calcATR, calcEMA, calcBBWidth, calcBBWidthPercentile, calcADX, classifyRegime, calcVolumeProfile, type EnrichedCandle } from "./regime-engine";
 import type { Candle, RegimeState } from "../shared/schema";
-import { getCachedData, appendLiveH1Bar, updateLiveH1Tip, updateLiveH4Tip, appendLiveH4Bar, getLatestGVZ, getGVZPercentileForValue, getLatestCOT, getCOTPercentileForValue } from "./data-fetcher";
+import { getCachedData, appendLiveH1Bar, updateLiveH1Tip, updateLiveH4Tip, appendLiveH4Bar, getLatestGVZ, getGVZPercentileForValue, getLatestCOT, getCOTPercentileForValue, getLatestSGE } from "./data-fetcher";
 import { getLockedParams, getDefaultLockedParams } from "./locked-params";
 import { inSession as sharedInSession } from "./filters";
 import { storage } from "./storage";
@@ -762,6 +762,9 @@ export class LiveTrader extends EventEmitter {
     const cotNet = latestCOT ? latestCOT.netPosition : 0;
     const cotPct = latestCOT ? getCOTPercentileForValue(cotNet) : 50;
 
+    const latestSGE = getLatestSGE();
+    const sgePrem = latestSGE ? latestSGE.premium : 0;
+
     const enrichedRow = {
       timestamp: new Date().toISOString(),
       open: price, high: price, low: price, close: price, volume: 0,
@@ -770,6 +773,7 @@ export class LiveTrader extends EventEmitter {
       bb_width_percentile: bbPct, adx_h4: adxVal,
       gvz: gvzVal, gvz_percentile: gvzPct,
       cot_net: cotNet, cot_net_pct: cotPct,
+      sge_premium: sgePrem,
     } as EnrichedCandle;
 
     const newRegime = classifyRegime(
@@ -777,7 +781,8 @@ export class LiveTrader extends EventEmitter {
       LOCKED_PARAMS.compressionThreshold, LOCKED_PARAMS.expansionThreshold,
       LOCKED_PARAMS.midpointBandPct,
       { enabled: LOCKED_PARAMS.gvzEnabled !== false, rangeThreshold: LOCKED_PARAMS.gvzRangeThreshold ?? 25, trendThreshold: LOCKED_PARAMS.gvzTrendThreshold ?? 75 },
-      { enabled: LOCKED_PARAMS.cotEnabled !== false, bullishThreshold: LOCKED_PARAMS.cotBullishThreshold ?? 75, bearishThreshold: LOCKED_PARAMS.cotBearishThreshold ?? 25 }
+      { enabled: LOCKED_PARAMS.cotEnabled !== false, bullishThreshold: LOCKED_PARAMS.cotBullishThreshold ?? 75, bearishThreshold: LOCKED_PARAMS.cotBearishThreshold ?? 25 },
+      { enabled: LOCKED_PARAMS.sgeEnabled !== false, bullishThreshold: LOCKED_PARAMS.sgeBullishThreshold ?? 10, bearishThreshold: LOCKED_PARAMS.sgeBearishThreshold ?? -5 }
     );
 
     if (newRegime !== this.regime) {

@@ -248,6 +248,17 @@ const priceTableReady = (async () => {
       comm_short INTEGER DEFAULT 0
     )
   `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS sge_data (
+      id SERIAL PRIMARY KEY,
+      date DATE NOT NULL UNIQUE,
+      sge_price_cny NUMERIC NOT NULL,
+      usdcny_rate NUMERIC NOT NULL,
+      sge_price_usd NUMERIC NOT NULL,
+      spot_price_usd NUMERIC NOT NULL,
+      premium NUMERIC NOT NULL
+    )
+  `);
 })().catch((err) => console.error("Failed to create tables:", err));
 
 export class DatabaseStorage implements IStorage {
@@ -907,6 +918,54 @@ export class DatabaseStorage implements IStorage {
       [date]
     );
     return rows[0] || null;
+  }
+
+  async upsertSGEData(data: { date: string; sgePriceCny: number; usdcnyRate: number; sgePriceUsd: number; spotPriceUsd: number; premium: number }[]): Promise<number> {
+    await priceTableReady;
+    if (data.length === 0) return 0;
+    let inserted = 0;
+    for (const row of data) {
+      try {
+        await pool.query(
+          `INSERT INTO sge_data (date, sge_price_cny, usdcny_rate, sge_price_usd, spot_price_usd, premium)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT (date) DO UPDATE SET sge_price_cny=$2, usdcny_rate=$3, sge_price_usd=$4, spot_price_usd=$5, premium=$6`,
+          [row.date, row.sgePriceCny, row.usdcnyRate, row.sgePriceUsd, row.spotPriceUsd, row.premium]
+        );
+        inserted++;
+      } catch (err: any) {
+        if (!err.message?.includes("duplicate")) {
+          console.error(`[SGE] Failed to insert ${row.date}: ${err.message}`);
+        }
+      }
+    }
+    return inserted;
+  }
+
+  async getSGEData(limit = 500): Promise<{ date: string; premium: number; sgePriceUsd: number; spotPriceUsd: number; usdcnyRate: number }[]> {
+    await priceTableReady;
+    const { rows } = await pool.query(
+      `SELECT date::text, premium::float, sge_price_usd::float as "sgePriceUsd", spot_price_usd::float as "spotPriceUsd", usdcny_rate::float as "usdcnyRate" FROM sge_data ORDER BY date DESC LIMIT $1`,
+      [limit]
+    );
+    return rows.reverse();
+  }
+
+  async getLatestSGE(): Promise<{ date: string; premium: number; sgePriceUsd: number } | null> {
+    await priceTableReady;
+    const { rows } = await pool.query(
+      `SELECT date::text, premium::float, sge_price_usd::float as "sgePriceUsd" FROM sge_data ORDER BY date DESC LIMIT 1`
+    );
+    return rows[0] || null;
+  }
+
+  async getSGEForDate(date: string): Promise<number | null> {
+    await priceTableReady;
+    const { rows } = await pool.query(
+      `SELECT premium::float FROM sge_data WHERE date <= $1 ORDER BY date DESC LIMIT 1`,
+      [date]
+    );
+    return rows[0]?.premium ?? null;
   }
 }
 
