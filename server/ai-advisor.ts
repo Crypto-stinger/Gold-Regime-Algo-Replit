@@ -291,6 +291,10 @@ const BACKTEST_TOOL_DEFINITION = {
         spreadPoints: { type: "number", description: "Bid/Ask spread in price points for XAUUSD (0-5, default 0.30). Set this to match your broker's typical spread for realistic results." },
         slippagePoints: { type: "number", description: "Execution slippage in price points (0-5, default 0.10)" },
         commissionPerLot: { type: "number", description: "Per-lot commission in dollars (0-50, default 0)" },
+        avoidHoursEnabled: { type: "boolean", description: "Block entries during low-liquidity hours (default true)" },
+        avoidHoursUTC: { type: "array", items: { type: "number" }, description: "UTC hours to avoid entries, e.g. [21,22,23,0] (default [21,22,23,0])" },
+        peakHoursEnabled: { type: "boolean", description: "Only allow entries during specified peak hours (default false)" },
+        peakHoursUTC: { type: "array", items: { type: "number" }, description: "UTC hours to allow entries when peakHoursEnabled=true, e.g. [8,9,10,13,14]" },
         startDate: { type: "string", description: "Backtest start date in YYYY-MM-DD format. IMPORTANT: Always set this to match what the user requested. If user says 'from Jan 2026', use '2026-01-01'. If not specified by the user, ALWAYS default to '2026-01-01'. NEVER use dates before 2026-01-01." },
         endDate: { type: "string", description: "Backtest end date in YYYY-MM-DD format. IMPORTANT: Always set this to match what the user requested. If not specified, use today's date." },
       },
@@ -749,6 +753,17 @@ export async function getMarketSnapshot(): Promise<string> {
     parts.push(`Sentiment: ${cotData.sentiment}`);
     parts.push(`Regime signal: ${cotData.percentile > 75 ? 'BULLISH POSITIONING — confirms upside trend' : cotData.percentile < 25 ? 'BEARISH POSITIONING — confirms downside trend or counter-trend caution' : 'NEUTRAL POSITIONING — no strong directional bias from speculators'}`);
   }
+
+  const { getLockedParams: getSnapshotParams } = await import("./locked-params");
+  const snapParams = await getSnapshotParams();
+  const currentHour = new Date().getUTCHours();
+  const avoidActive = snapParams.avoidHoursEnabled !== false && (snapParams.avoidHoursUTC || [21,22,23,0]).includes(currentHour);
+  const peakActive = snapParams.peakHoursEnabled && (snapParams.peakHoursUTC || []).length > 0;
+  const inPeakWindow = peakActive ? (snapParams.peakHoursUTC || []).includes(currentHour) : true;
+  parts.push(`\n=== SESSION TIMING ===`);
+  parts.push(`Current UTC hour: ${currentHour}`);
+  parts.push(`Avoid Hours: ${snapParams.avoidHoursEnabled !== false ? 'ENABLED' : 'DISABLED'} | Blocked hours: [${(snapParams.avoidHoursUTC || [21,22,23,0]).join(',')}] | Currently ${avoidActive ? '⛔ BLOCKED' : '✅ OK'}`);
+  parts.push(`Peak Hours: ${peakActive ? 'ENABLED' : 'DISABLED'}${peakActive ? ` | Allowed hours: [${(snapParams.peakHoursUTC || []).join(',')}] | Currently ${inPeakWindow ? '✅ IN WINDOW' : '⛔ OUTSIDE'}` : ''}`);
 
   const hasVolume = h1.some(c => (c.volume ?? 0) > 0);
   if (hasVolume) {
@@ -1219,6 +1234,7 @@ Risk: riskPerTradePct(0.1-10), leverage(1-200), maxDrawdownPct(5-100), maxDailyL
 Trading Costs (for cTrader realism): spreadPoints(0-5, default 0.30 — XAUUSD typical spread), slippagePoints(0-5, default 0.10), commissionPerLot(0-50, default 0)
 GVZ Regime Filter: gvzEnabled(bool, default true — uses CBOE Gold Volatility Index to confirm regimes), gvzRangeThreshold(5-50, default 25 — GVZ percentile below this confirms range), gvzTrendThreshold(50-95, default 75 — GVZ percentile above this confirms trend)
 COT Regime Filter: cotEnabled(bool, default true — uses CFTC Commitment of Traders positioning), cotBullishThreshold(50-95, default 75 — net position percentile above this = bullish, blocks short breakouts), cotBearishThreshold(5-50, default 25 — net position percentile below this = bearish, blocks long breakouts)
+Session Timing: avoidHoursEnabled(bool, default true — blocks entries during low-liquidity hours), avoidHoursUTC(array of 0-23, default [21,22,23,0] — UTC hours to avoid), peakHoursEnabled(bool, default false — optional whitelist restricting entries to best hours only), peakHoursUTC(array of 0-23, default [] — UTC hours to allow when enabled)
 
 IMPORTANT — BACKTEST DATE RANGE:
 - ALWAYS set startDate and endDate when running backtests. Today is ${new Date().toISOString().substring(0, 10)}.
@@ -1583,6 +1599,7 @@ export async function getChatResponse(
               'postLossCooldownBars', 'atrRiskScaleEnabled', 'atrRiskScaleFactor', 'atrRiskScaleThreshold',
               'secondTradeRiskFactor', 'newsBeforeMin', 'newsAfterMin',
               'spreadPoints', 'slippagePoints', 'commissionPerLot',
+              'avoidHoursEnabled', 'avoidHoursUTC', 'peakHoursEnabled', 'peakHoursUTC',
             ]);
             const { getLockedParams: getLP, updateLockedParams: updateLP } = await import("./locked-params");
             const currentParams = await getLP();

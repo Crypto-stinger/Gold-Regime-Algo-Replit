@@ -153,6 +153,8 @@ ATR Stop: ${params.atrStopMultiplier}x | RR: ${params.rewardRatio}:1 | Risk: ${p
 Session: ${params.sessionMode} | Compression: ${params.compressionThreshold} | Expansion: ${params.expansionThreshold}
 GVZ Filter: ${params.gvzEnabled !== false ? 'ENABLED' : 'DISABLED'} | Range threshold: P${params.gvzRangeThreshold ?? 25} | Trend threshold: P${params.gvzTrendThreshold ?? 75}
 COT Filter: ${params.cotEnabled !== false ? 'ENABLED' : 'DISABLED'} | Bullish threshold: P${params.cotBullishThreshold ?? 75} | Bearish threshold: P${params.cotBearishThreshold ?? 25}
+Avoid Hours: ${params.avoidHoursEnabled !== false ? 'ENABLED' : 'DISABLED'} | Hours (UTC): ${(params.avoidHoursUTC || [21,22,23,0]).join(',')}
+Peak Hours: ${params.peakHoursEnabled ? 'ENABLED' : 'DISABLED'}${params.peakHoursEnabled && params.peakHoursUTC?.length ? ' | Hours (UTC): ' + params.peakHoursUTC.join(',') : ''}
 
 ## GVZ INTERPRETATION GUIDE
 The GVZ (Gold Volatility Index) is the CBOE's implied volatility index for gold options — it measures how much the market EXPECTS gold to move.
