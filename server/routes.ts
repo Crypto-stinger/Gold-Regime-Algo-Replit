@@ -2,6 +2,9 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { runBacktest } from "./backtest";
+import { openai as replit_openai } from "./replit_integrations/audio/client";
+const openai = replit_openai;
+const AI_MODEL = process.env.OPENAI_MODEL || "gpt-4o";
 import { runRSIBacktest } from "./rsi-backtest";
 import { backtestConfigSchema } from "../shared/schema";
 import { fetchXAUUSD, fetchLowerTimeframes, fetchAllTimeframes, fetchEconomicEvents, fetchAsianMarkets, getCachedData, getDataStatus, hasApiKeys, loadCachedDataFromDB, getDbPriceStatus, ensureDataReady, getLatestGVZ, getGVZPercentileForValue, fetchGVZData, getLatestCOT, fetchCOTData, getLatestSGE, fetchSGEData, getSGEData } from "./data-fetcher";
@@ -1471,6 +1474,342 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   app.get("/api/batch-sweep/progress", (_req, res) => {
     res.json(sweepProgress || { running: false, done: false });
+  });
+
+  // ─── AI-Driven Optimization Loop ──────────────────────────────────
+  let aiOptProgress: {
+    running: boolean;
+    round: number;
+    totalRounds: number;
+    testsThisRound: number;
+    totalTestsThisRound: number;
+    globalBest: number;
+    improvements: number;
+    done: boolean;
+    error?: string;
+    log: string[];
+    result?: any;
+  } | null = null;
+
+  app.post("/api/ai-optimize", async (req, res) => {
+    try {
+      if (aiOptProgress?.running) {
+        return res.status(409).json({ error: "AI optimization already running", progress: aiOptProgress });
+      }
+
+      await ensureDataReady();
+      const cached = getCachedData();
+      if (cached.h1.length === 0 || cached.h4.length === 0) {
+        return res.status(400).json({ error: "No market data available." });
+      }
+
+      const data = {
+        m1: cached.m1, m15: cached.m15, h1: cached.h1, h4: cached.h4, daily: cached.daily,
+        events: cached.events.map(e => ({ timestamp: e.timestamp })),
+        gvz: cached.gvz.map((g: any) => ({ date: g.date, value: Number(g.value) })),
+        cot: cached.cot.map((c: any) => ({ date: c.date, noncommLong: c.noncommLong, noncommShort: c.noncommShort, netPosition: c.netPosition, openInterest: c.openInterest })),
+        sge: cached.sge?.map((s: any) => ({ date: s.date, premium: Number(s.premium) })),
+      };
+
+      const rounds = Math.min(req.body.rounds || 5, 10);
+      const existingResults = await storage.listBacktestResults();
+      const sorted = [...existingResults].sort((a, b) => b.stats.returnPct - a.stats.returnPct);
+      const globalBestStart = sorted[0]?.stats.returnPct || 0;
+
+      aiOptProgress = {
+        running: true, round: 0, totalRounds: rounds,
+        testsThisRound: 0, totalTestsThisRound: 0,
+        globalBest: globalBestStart, improvements: 0,
+        done: false, log: [`Starting AI optimization: ${rounds} rounds, current best ${globalBestStart}%`],
+      };
+
+      res.json({ started: true, rounds, currentBest: globalBestStart });
+
+      (async () => {
+        try {
+          let globalBest = globalBestStart;
+          let bestConfig = sorted[0]?.config || {};
+          const allLearnings: string[] = [];
+
+          for (let round = 1; round <= rounds; round++) {
+            aiOptProgress!.round = round;
+            aiOptProgress!.log.push(`\n── Round ${round}/${rounds} ──`);
+            console.log(`[AI-Optimize] Round ${round}/${rounds} starting. Best: ${globalBest}%`);
+
+            const recentResults = await storage.listBacktestResults();
+            const topResults = [...recentResults].sort((a, b) => b.stats.returnPct - a.stats.returnPct).slice(0, 5);
+            const worstResults = [...recentResults].sort((a, b) => a.stats.returnPct - b.stats.returnPct).slice(0, 3);
+
+            const existingLearnings = await storage.getLearnings(0.3);
+            const backtestLearnings = existingLearnings.filter(l =>
+              l.category === 'optimization' || l.category === 'backtest_insight'
+            ).slice(0, 20);
+
+            const prompt = `You are an expert gold trading strategy optimizer. Your goal is to MAXIMIZE return percentage while keeping drawdown reasonable (<25%).
+
+CURRENT BEST RESULT: ${globalBest}% return
+Target: We need to significantly improve returns. The previous champion was ~13,000%+ return — we need to push returns much higher.
+
+TOP 5 RESULTS (what works):
+${topResults.map((r, i) => `#${i+1}: ${r.stats.returnPct}% ret, ${r.stats.maxDrawdownPct}% DD, ${r.stats.totalTrades} trades, ${r.stats.winRate}% WR, PF=${r.stats.profitFactor}
+  Config: RR=${r.config.rewardRatio}, ATRstop=${r.config.atrStopMultiplier}, risk=${r.config.riskPerTradePct}%, lev=${r.config.leverage}x, compression=${r.config.compressionThreshold}, expansion=${r.config.expansionThreshold}, rangeWidth=${r.config.rangeWidthBars}, midpoint=${r.config.midpointBandPct}, wickRatio=${r.config.wickRatio}, entryWindow=${r.config.entryWindowBars}, retestBuffer=${r.config.retestBuffer}, atrRiskScale=${r.config.atrRiskScaleFactor}, atrRiskThreshold=${r.config.atrRiskScaleThreshold}, 2ndTradeRisk=${r.config.secondTradeRiskFactor}, session=${r.config.sessionMode}, maxConsecLosses=${r.config.maxConsecutiveLosses}, spread=${r.config.spreadPoints}, slippage=${r.config.slippagePoints}`).join('\n')}
+
+WORST 3 RESULTS (what doesn't work):
+${worstResults.map((r, i) => `#${i+1}: ${r.stats.returnPct}% ret, ${r.stats.maxDrawdownPct}% DD, ${r.stats.totalTrades} trades, PF=${r.stats.profitFactor}
+  Config: RR=${r.config.rewardRatio}, ATRstop=${r.config.atrStopMultiplier}, risk=${r.config.riskPerTradePct}%, compression=${r.config.compressionThreshold}, expansion=${r.config.expansionThreshold}, rangeWidth=${r.config.rangeWidthBars}, entryWindow=${r.config.entryWindowBars}`).join('\n')}
+
+${backtestLearnings.length > 0 ? `PREVIOUS OPTIMIZATION LEARNINGS:\n${backtestLearnings.map(l => `- [${l.category}] ${l.insight} (confidence: ${l.confidence}, reinforced: ${l.times_reinforced}x)`).join('\n')}` : 'No previous optimization learnings yet.'}
+
+${allLearnings.length > 0 ? `LEARNINGS FROM THIS SESSION:\n${allLearnings.join('\n')}` : ''}
+
+PARAMETER RANGES:
+- rewardRatio: 2-8 (higher = bigger wins but fewer)
+- atrStopMultiplier: 1.5-5 (wider stop = more room but bigger losses)
+- riskPerTradePct: 0.5-3 (higher = more leverage per trade)
+- leverage: 5-30 (account leverage multiplier)
+- compressionThreshold: 0.008-0.04 (BB width for range detection)
+- expansionThreshold: 1.0-2.0 (ATR expansion for trend detection)
+- rangeWidthBars: 3-20 (H4 lookback for range calculation)
+- midpointBandPct: 0.02-0.2 (no-trade zone width)
+- wickRatio: 0.2-0.9 (rejection candle wick requirement)
+- entryWindowBars: 0-8 (0=immediate, higher=wait for better entry)
+- retestBuffer: 2-30 (breakout retest validation)
+- atrRiskScaleFactor: 0.2-1.0 (risk reduction in high vol)
+- atrRiskScaleThreshold: 0.5-2.0 (when to trigger vol scaling)
+- secondTradeRiskFactor: 0.25-1.0 (2nd trade risk multiplier)
+- maxConsecutiveLosses: 1-5 (pause trading after N losses)
+- spreadPoints: 0-0.5 (simulated spread cost)
+- slippagePoints: 0-0.3 (simulated slippage)
+- sessionMode: "London+NewYork" | "London" | "Asian+London+NewYork"
+- maxTradesPerDay: 3-10
+
+IMPORTANT STRATEGY INSIGHTS:
+- More trades generally = more compounding = higher returns
+- Getting MORE valid signals is key: try adjusting compression, expansion, wickRatio, entryWindow, rangeWidth
+- Higher leverage and risk% compound faster but increase drawdown
+- The engine compounds gains: a 100% return means balance doubled, then trades are bigger
+
+Generate EXACTLY 8 different parameter configurations to test. Be creative and bold — try aggressive combinations, wider ranges, different sessions, tighter/looser filters. Each should be a meaningful experiment, not tiny tweaks.
+
+Respond with ONLY a JSON array of 8 config objects. Each object should have these fields:
+{"rewardRatio":4,"atrStopMultiplier":2.75,"riskPerTradePct":1.5,"leverage":10,"compressionThreshold":0.022,"expansionThreshold":1.15,"rangeWidthBars":7,"midpointBandPct":0.1,"wickRatio":0.5,"entryWindowBars":0,"retestBuffer":12,"atrRiskScaleFactor":0.65,"atrRiskScaleThreshold":1.25,"secondTradeRiskFactor":0.75,"maxConsecutiveLosses":2,"spreadPoints":0.3,"slippagePoints":0.1,"sessionMode":"London+NewYork","maxTradesPerDay":5,"hypothesis":"why this might work"}`;
+
+            let suggestions: any[] = [];
+            try {
+              const aiRes = await openai.chat.completions.create({
+                model: AI_MODEL,
+                messages: [{ role: "user", content: prompt }],
+                temperature: 0.8,
+                max_tokens: 4000,
+              });
+
+              const raw = aiRes.choices[0]?.message?.content || "[]";
+              const jsonMatch = raw.match(/\[[\s\S]*\]/);
+              if (jsonMatch) {
+                suggestions = JSON.parse(jsonMatch[0]);
+              }
+            } catch (e: any) {
+              aiOptProgress!.log.push(`AI suggestion failed: ${e.message}`);
+              console.error(`[AI-Optimize] AI call failed:`, e.message);
+              continue;
+            }
+
+            if (!Array.isArray(suggestions) || suggestions.length === 0) {
+              aiOptProgress!.log.push(`No valid suggestions from AI in round ${round}`);
+              continue;
+            }
+
+            aiOptProgress!.totalTestsThisRound = suggestions.length;
+            aiOptProgress!.testsThisRound = 0;
+
+            const roundResults: { config: any; stats: any; hypothesis: string }[] = [];
+
+            for (let i = 0; i < suggestions.length; i++) {
+              aiOptProgress!.testsThisRound = i + 1;
+              const s = suggestions[i];
+              const hypothesis = s.hypothesis || "No hypothesis provided";
+
+              const fullConfig: any = {
+                startDate: "2026-01-01",
+                endDate: "2026-04-08",
+                lotSize: 1,
+                atrPeriod: 14,
+                atrStopPeriod: 14,
+                atrStopMultiplier: s.atrStopMultiplier ?? 2.75,
+                rewardRatio: s.rewardRatio ?? 4,
+                compressionThreshold: s.compressionThreshold ?? 0.022,
+                expansionThreshold: s.expansionThreshold ?? 1.15,
+                rangeWidthBars: s.rangeWidthBars ?? 7,
+                midpointBandPct: s.midpointBandPct ?? 0.1,
+                entryWindowBars: s.entryWindowBars ?? 0,
+                wickRatio: s.wickRatio ?? 0.5,
+                sessionMode: s.sessionMode ?? "London+NewYork",
+                sessionORBEnabled: true,
+                riskPerTradePct: s.riskPerTradePct ?? 1.5,
+                leverage: s.leverage ?? 10,
+                maxDrawdownPct: 25,
+                maxDailyLossPct: 2,
+                maxConsecutiveLosses: s.maxConsecutiveLosses ?? 2,
+                maxTradesPerDay: s.maxTradesPerDay ?? 5,
+                trailingStopEnabled: false,
+                trailingStopTriggerR: 1,
+                startingBalance: 1500,
+                retestBuffer: s.retestBuffer ?? 12,
+                minRangeATR: 1.5,
+                maxTrendATRRatio: 5.0,
+                reduceSizeAfterLoss: true,
+                reducedRiskPerTradePct: 0.5,
+                gapFilterEnabled: true,
+                gapThresholdAtr: 0.5,
+                gapCooldownBars: 2,
+                postLossCooldownBars: 2,
+                atrRiskScaleEnabled: true,
+                atrRiskScaleFactor: s.atrRiskScaleFactor ?? 0.65,
+                atrRiskScaleThreshold: s.atrRiskScaleThreshold ?? 1.25,
+                regimeAdaptiveSizing: false,
+                secondTradeRiskFactor: s.secondTradeRiskFactor ?? 0.75,
+                newsBeforeMin: 30,
+                newsAfterMin: 30,
+                ema200FilterEnabled: false,
+                spreadPoints: s.spreadPoints ?? 0.3,
+                slippagePoints: s.slippagePoints ?? 0.1,
+                commissionPerLot: 0,
+                gvzEnabled: false,
+                cotEnabled: false,
+                avoidHoursEnabled: false,
+                peakHoursEnabled: false,
+                mrsGarchEnabled: false,
+              };
+
+              try {
+                const result = runBacktest(fullConfig, data);
+                const st = result.stats;
+
+                const existingAll = await storage.listBacktestResults();
+                const archivedAll = await storage.listArchivedBacktests();
+                const allExist = [...existingAll, ...archivedAll];
+                const isDup = allExist.some(e =>
+                  e.stats.returnPct === st.returnPct &&
+                  e.stats.maxDrawdownPct === st.maxDrawdownPct &&
+                  e.stats.totalTrades === st.totalTrades &&
+                  e.stats.netPnl === st.netPnl
+                );
+
+                if (!isDup) {
+                  await storage.saveBacktestResult(result);
+                }
+
+                const improved = st.returnPct > globalBest;
+                const logLine = `  Test ${i+1}: ${st.returnPct}% ret, ${st.maxDrawdownPct}% DD, ${st.totalTrades}t, ${st.winRate}%WR, PF=${st.profitFactor} ${improved ? "★ NEW BEST" : ""} | ${hypothesis}`;
+                aiOptProgress!.log.push(logLine);
+                console.log(`[AI-Optimize] R${round} ${logLine}`);
+
+                roundResults.push({ config: fullConfig, stats: st, hypothesis });
+
+                if (improved) {
+                  globalBest = st.returnPct;
+                  bestConfig = fullConfig;
+                  aiOptProgress!.globalBest = globalBest;
+                  aiOptProgress!.improvements++;
+                }
+              } catch (e: any) {
+                aiOptProgress!.log.push(`  Test ${i+1}: ERROR — ${e.message}`);
+              }
+
+              await new Promise(r => setTimeout(r, 10));
+            }
+
+            roundResults.sort((a, b) => b.stats.returnPct - a.stats.returnPct);
+            const best = roundResults[0];
+            const worst = roundResults[roundResults.length - 1];
+
+            if (best && worst) {
+              const learnings: string[] = [];
+
+              if (best.stats.returnPct > globalBestStart) {
+                learnings.push(`Round ${round}: IMPROVEMENT found. ${best.stats.returnPct}% return (was ${globalBestStart}%). Hypothesis: ${best.hypothesis}`);
+              }
+
+              const diffKeys = ['rewardRatio', 'atrStopMultiplier', 'riskPerTradePct', 'leverage',
+                'compressionThreshold', 'expansionThreshold', 'rangeWidthBars', 'midpointBandPct',
+                'wickRatio', 'entryWindowBars', 'retestBuffer', 'atrRiskScaleFactor',
+                'atrRiskScaleThreshold', 'secondTradeRiskFactor', 'maxConsecutiveLosses', 'sessionMode', 'maxTradesPerDay'];
+              
+              const bestVsWorst: string[] = [];
+              for (const k of diffKeys) {
+                if (best.config[k] !== worst.config[k]) {
+                  bestVsWorst.push(`${k}: best=${best.config[k]} vs worst=${worst.config[k]}`);
+                }
+              }
+
+              if (bestVsWorst.length > 0) {
+                const insightText = `Round ${round} best (${best.stats.returnPct}%) vs worst (${worst.stats.returnPct}%): ${bestVsWorst.join(', ')}`;
+                learnings.push(insightText);
+                await storage.saveLearning('optimization', insightText, 0.7, { round, best: best.stats, worst: worst.stats });
+              }
+
+              if (best.stats.totalTrades > worst.stats.totalTrades + 2) {
+                const insightTrades = `More trades correlated with higher returns: ${best.stats.totalTrades}t=${best.stats.returnPct}% vs ${worst.stats.totalTrades}t=${worst.stats.returnPct}%`;
+                learnings.push(insightTrades);
+                await storage.saveLearning('backtest_insight', insightTrades, 0.6, { round });
+              }
+
+              if (best.stats.profitFactor > worst.stats.profitFactor + 1) {
+                await storage.saveLearning('backtest_insight', 
+                  `Higher profit factor (${best.stats.profitFactor} vs ${worst.stats.profitFactor}) correlated with better returns. Config: RR=${best.config.rewardRatio}, ATRstop=${best.config.atrStopMultiplier}`,
+                  0.65, { round });
+              }
+
+              const highRetResults = roundResults.filter(r => r.stats.returnPct > globalBestStart * 0.9);
+              if (highRetResults.length >= 2) {
+                const commonParams: string[] = [];
+                for (const k of diffKeys) {
+                  const vals = highRetResults.map(r => r.config[k]);
+                  if (vals.every(v => v === vals[0])) {
+                    commonParams.push(`${k}=${vals[0]}`);
+                  }
+                }
+                if (commonParams.length > 0) {
+                  const insight = `Common params in top results round ${round}: ${commonParams.join(', ')}`;
+                  await storage.saveLearning('optimization', insight, 0.75, { round, count: highRetResults.length });
+                  learnings.push(insight);
+                }
+              }
+
+              allLearnings.push(...learnings);
+              aiOptProgress!.log.push(`  Round ${round} learnings: ${learnings.length} insights saved`);
+              console.log(`[AI-Optimize] Round ${round} done. Best this round: ${best.stats.returnPct}%, ${learnings.length} learnings saved`);
+            }
+          }
+
+          aiOptProgress!.running = false;
+          aiOptProgress!.done = true;
+          aiOptProgress!.result = {
+            totalRounds: rounds,
+            startBest: globalBestStart,
+            endBest: globalBest,
+            improved: globalBest > globalBestStart,
+            improvements: aiOptProgress!.improvements,
+            learningsSaved: allLearnings.length,
+          };
+          console.log(`[AI-Optimize] Complete: ${rounds} rounds, ${globalBestStart}% → ${globalBest}% (${aiOptProgress!.improvements} improvements)`);
+        } catch (err: any) {
+          console.error("[AI-Optimize] Error:", err);
+          if (aiOptProgress) {
+            aiOptProgress.running = false;
+            aiOptProgress.done = true;
+            aiOptProgress.error = err.message;
+          }
+        }
+      })();
+    } catch (err: any) {
+      console.error("[AI-Optimize] Error:", err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/ai-optimize/progress", (_req, res) => {
+    res.json(aiOptProgress || { running: false, done: false });
   });
 
   // ─── cTrader Export from Config ──────────────────────────────────

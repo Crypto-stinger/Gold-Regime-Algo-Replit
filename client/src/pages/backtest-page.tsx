@@ -98,6 +98,8 @@ export default function BacktestPage() {
   const [autoTuneMaxDD, setAutoTuneMaxDD] = useState(25);
   const [autoTunePolling, setAutoTunePolling] = useState(false);
   const [autoTuneResult, setAutoTuneResult] = useState<AutoTuneResult | null>(null);
+  const [aiOptRounds, setAiOptRounds] = useState(5);
+  const [aiOptPolling, setAiOptPolling] = useState(false);
   const [selectedResultId, setSelectedResultId] = useState<string | null>(null);
   const [showArchive, setShowArchive] = useState(false);
   const [showChangelog, setShowChangelog] = useState(false);
@@ -217,6 +219,42 @@ export default function BacktestPage() {
       toast({ title: "Auto-Tune complete", description: `${autoTuneStatus.iterations.length} iterations finished. Best Return/DD: ${Math.max(...autoTuneStatus.iterations.map(i => i.stats.returnDDRatio))}` });
     }
   }, [autoTunePolling, autoTuneStatus, queryClient, toast]);
+
+  const { data: aiOptStatus, refetch: refetchAiOptStatus } = useQuery<any>({
+    queryKey: ["/api/ai-optimize/progress"],
+    refetchInterval: aiOptPolling ? 2000 : false,
+  });
+  const aiOptRunning = aiOptStatus?.running ?? false;
+
+  useEffect(() => {
+    if (aiOptRunning && !aiOptPolling) {
+      setAiOptPolling(true);
+    }
+    if (aiOptPolling && aiOptStatus && !aiOptStatus.running && aiOptStatus.done) {
+      setAiOptPolling(false);
+      queryClient.invalidateQueries({ queryKey: ["/api/backtests"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/backtests/leaderboard"] });
+      const r = aiOptStatus.result;
+      toast({
+        title: "AI Deep Optimize complete",
+        description: r?.improved ? `Improved: ${r.startBest}% → ${r.endBest}% (${r.improvements} improvements, ${r.learningsSaved} learnings)` : `No improvement (best: ${r?.endBest}%)`,
+      });
+    }
+  }, [aiOptPolling, aiOptStatus, queryClient, toast]);
+
+  const aiOptMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/ai-optimize", { rounds: aiOptRounds });
+      return res.json();
+    },
+    onSuccess: () => {
+      setAiOptPolling(true);
+      refetchAiOptStatus();
+    },
+    onError: (e: Error) => {
+      toast({ title: "AI Optimize failed", description: e.message, variant: "destructive" });
+    },
+  });
 
   const form = useForm<BacktestConfig>({
     resolver: zodResolver(backtestConfigSchema),
@@ -1785,6 +1823,80 @@ export default function BacktestPage() {
                   </div>
                 );
               })()}
+            </CardContent>
+          </Card>
+
+          <Card className="border-amber-500/30">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                <Zap className="w-4 h-4 text-amber-500" />
+                AI Deep Optimize
+              </CardTitle>
+              <CardDescription className="text-xs">Multi-round AI-driven optimization with learning</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-muted-foreground">Rounds (8 tests each)</span>
+                <Input
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={aiOptRounds}
+                  onChange={(e) => setAiOptRounds(parseInt(e.target.value) || 5)}
+                  className="w-16 h-7 text-xs text-right"
+                  data-testid="input-ai-opt-rounds"
+                />
+              </div>
+              <Button
+                type="button"
+                className="w-full bg-amber-600 hover:bg-amber-700 text-white"
+                onClick={() => aiOptMutation.mutate()}
+                disabled={aiOptMutation.isPending || aiOptRunning}
+                data-testid="button-ai-optimize-start"
+              >
+                {aiOptMutation.isPending || aiOptRunning ? (
+                  <><Loader2 className="w-4 h-4 mr-2 animate-spin" />AI Optimizing (Round {aiOptStatus?.round || 0}/{aiOptStatus?.totalRounds || aiOptRounds})...</>
+                ) : (
+                  <><Brain className="w-4 h-4 mr-2" />Start AI Deep Optimize</>
+                )}
+              </Button>
+
+              {aiOptRunning && aiOptStatus && (
+                <div className="space-y-2 pt-2">
+                  <Progress
+                    value={aiOptStatus.totalRounds > 0 ? ((aiOptStatus.round - 1 + (aiOptStatus.testsThisRound / Math.max(aiOptStatus.totalTestsThisRound, 1))) / aiOptStatus.totalRounds) * 100 : 0}
+                    className="h-1.5"
+                    data-testid="progress-ai-opt"
+                  />
+                  <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+                    <span>Round {aiOptStatus.round}/{aiOptStatus.totalRounds} — Test {aiOptStatus.testsThisRound}/{aiOptStatus.totalTestsThisRound}</span>
+                    <span className="font-mono text-emerald-600 dark:text-emerald-400">Best: {aiOptStatus.globalBest}%</span>
+                  </div>
+                </div>
+              )}
+
+              {aiOptStatus?.log && aiOptStatus.log.length > 0 && (
+                <div className="max-h-64 overflow-y-auto space-y-0.5 pt-2 border-t">
+                  {aiOptStatus.log.map((line: string, i: number) => (
+                    <div key={i} className={`text-[10px] font-mono ${line.includes('★ NEW BEST') ? 'text-emerald-600 dark:text-emerald-400 font-bold' : line.startsWith('──') ? 'text-primary font-semibold mt-1' : 'text-muted-foreground'}`}>
+                      {line}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {aiOptStatus?.done && aiOptStatus.result && (
+                <div className="pt-2 border-t text-xs space-y-1">
+                  <div className="font-semibold text-primary">
+                    {aiOptStatus.result.improved
+                      ? `Improved: ${aiOptStatus.result.startBest}% → ${aiOptStatus.result.endBest}%`
+                      : `No improvement found (best: ${aiOptStatus.result.endBest}%)`}
+                  </div>
+                  <div className="text-muted-foreground">
+                    {aiOptStatus.result.improvements} improvements, {aiOptStatus.result.learningsSaved} learnings saved
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
 
