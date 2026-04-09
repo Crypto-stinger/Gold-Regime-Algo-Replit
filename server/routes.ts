@@ -64,7 +64,7 @@ export async function autoConnectAndTrade(): Promise<void> {
     isLive: process.env.CTRADER_IS_LIVE === "true",
   };
 
-  const MAX_RETRIES = 3;
+  const MAX_RETRIES = 6;
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
     try {
       console.log(`[auto-connect] Connecting to cTrader (attempt ${attempt}/${MAX_RETRIES})...`);
@@ -91,7 +91,9 @@ export async function autoConnectAndTrade(): Promise<void> {
       connectionInProgress = false;
       return;
     } catch (err: any) {
-      console.error(`[auto-connect] Attempt ${attempt}/${MAX_RETRIES} failed: ${err.message}`);
+      const isCantRoute = err.message?.includes("CANT_ROUTE_REQUEST");
+      const isTimeout = err.message?.includes("Timeout");
+      console.error(`[auto-connect] Attempt ${attempt}/${MAX_RETRIES} failed: ${err.message}${isCantRoute ? " (another session may be active — will retry with longer delay)" : ""}`);
       if (activeLiveTrader) {
         try { activeLiveTrader.stop(); } catch {}
         activeLiveTrader = null;
@@ -102,7 +104,7 @@ export async function autoConnectAndTrade(): Promise<void> {
         activeCTraderAPI = null;
       }
       if (attempt < MAX_RETRIES) {
-        const delay = 5000 * attempt;
+        const delay = isCantRoute ? 15000 * attempt : 5000 * attempt;
         console.log(`[auto-connect] Retrying in ${delay / 1000}s...`);
         await new Promise(resolve => setTimeout(resolve, delay));
       } else {
@@ -2429,6 +2431,12 @@ Respond with ONLY a JSON array of 8 objects:
         positionSizeMultiplier: lastGarch?.positionSizeMultiplier ?? null,
         regimeCount: garchModel ? Object.keys(garchModel.garchParams).length : 0,
       };
+
+      if (connectionStatus && (!connectionStatus.leverage || connectionStatus.leverage <= 0)) {
+        const { getLockedParams } = await import("./locked-params");
+        const lp = await getLockedParams();
+        connectionStatus.leverage = lp.leverage || 10;
+      }
 
       res.json({
         connected: activeCTraderAPI?.isConnected || false,
