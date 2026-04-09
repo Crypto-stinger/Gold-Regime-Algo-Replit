@@ -848,14 +848,18 @@ export class DatabaseStorage implements IStorage {
     return rows[0];
   }
 
-  async getTradeCountsByPeriod(): Promise<{ today: number; thisWeek: number; thisMonth: number; allTime: number }> {
+  async getTradeCountsByPeriod(): Promise<{ today: number; thisWeek: number; thisMonth: number; allTime: number; pnlToday: number; pnlThisWeek: number; pnlThisMonth: number; pnlAllTime: number }> {
     await priceTableReady;
     const { rows } = await pool.query(`
       SELECT
         COUNT(*) FILTER (WHERE decision = 'entry' AND outcome IS NOT NULL AND timestamp >= CURRENT_DATE)::int as today,
         COUNT(*) FILTER (WHERE decision = 'entry' AND outcome IS NOT NULL AND timestamp >= date_trunc('week', CURRENT_DATE))::int as this_week,
         COUNT(*) FILTER (WHERE decision = 'entry' AND outcome IS NOT NULL AND timestamp >= date_trunc('month', CURRENT_DATE))::int as this_month,
-        COUNT(*) FILTER (WHERE decision = 'entry' AND outcome IS NOT NULL)::int as all_time
+        COUNT(*) FILTER (WHERE decision = 'entry' AND outcome IS NOT NULL)::int as all_time,
+        COALESCE(SUM(pnl) FILTER (WHERE pnl IS NOT NULL AND timestamp >= CURRENT_DATE), 0)::float as pnl_today,
+        COALESCE(SUM(pnl) FILTER (WHERE pnl IS NOT NULL AND timestamp >= date_trunc('week', CURRENT_DATE)), 0)::float as pnl_this_week,
+        COALESCE(SUM(pnl) FILTER (WHERE pnl IS NOT NULL AND timestamp >= date_trunc('month', CURRENT_DATE)), 0)::float as pnl_this_month,
+        COALESCE(SUM(pnl) FILTER (WHERE pnl IS NOT NULL), 0)::float as pnl_all_time
       FROM trade_decisions
     `);
     return {
@@ -863,6 +867,10 @@ export class DatabaseStorage implements IStorage {
       thisWeek: rows[0]?.this_week || 0,
       thisMonth: rows[0]?.this_month || 0,
       allTime: rows[0]?.all_time || 0,
+      pnlToday: rows[0]?.pnl_today || 0,
+      pnlThisWeek: rows[0]?.pnl_this_week || 0,
+      pnlThisMonth: rows[0]?.pnl_this_month || 0,
+      pnlAllTime: rows[0]?.pnl_all_time || 0,
     };
   }
 

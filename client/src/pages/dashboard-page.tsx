@@ -60,7 +60,7 @@ type LiveStatus = {
     params: Record<string, any>;
     lastUpdate: string;
   } | null;
-  tradeCounts: { today: number; thisWeek: number; thisMonth: number; allTime: number };
+  tradeCounts: { today: number; thisWeek: number; thisMonth: number; allTime: number; pnlToday: number; pnlThisWeek: number; pnlThisMonth: number; pnlAllTime: number };
   gvz: { value: number; date: string; percentile: number } | null;
   cot: { netPosition: number; noncommLong: number; noncommShort: number; openInterest: number; date: string; percentile: number; sentiment: string } | null;
 };
@@ -565,10 +565,10 @@ function LiveTradingStatsPanel() {
         />
         <StatCard
           label="Total P&L"
-          value={trader ? `${trader.totalPnl >= 0 ? "+" : ""}$${trader.totalPnl.toFixed(2)}` : "--"}
+          value={tradeCounts ? `${(tradeCounts.pnlAllTime + (trader?.totalPnl || 0)) >= 0 ? "+" : ""}$${(tradeCounts.pnlAllTime + (trader?.totalPnl || 0)).toFixed(2)}` : "--"}
           sub={tradeCounts ? `${tradeCounts.allTime} all-time trades` : undefined}
-          positive={trader ? trader.totalPnl >= 0 : undefined}
-          icon={trader && trader.totalPnl >= 0 ? TrendingUp : TrendingDown}
+          positive={tradeCounts ? (tradeCounts.pnlAllTime + (trader?.totalPnl || 0)) >= 0 : undefined}
+          icon={(tradeCounts?.pnlAllTime || 0) + (trader?.totalPnl || 0) >= 0 ? TrendingUp : TrendingDown}
           loading={isLoading}
         />
         <StatCard

@@ -60,7 +60,7 @@ interface LiveStatus {
     params: Record<string, any>;
     lastUpdate: string;
   } | null;
-  tradeCounts?: { today: number; thisWeek: number; thisMonth: number; allTime: number };
+  tradeCounts?: { today: number; thisWeek: number; thisMonth: number; allTime: number; pnlToday: number; pnlThisWeek: number; pnlThisMonth: number; pnlAllTime: number };
   gvz?: { value: number; date: string; percentile: number };
   cot?: { netPosition: number; noncommLong: number; noncommShort: number; openInterest: number; date: string; percentile: number; sentiment: string };
   hmm?: { trained: boolean; currentState: string | null; confidence: number | null; trainingSamples: number; states: Record<string, number> | null };
@@ -360,6 +360,10 @@ export default function LiveTradingPage() {
     const garchPercentile = status?.mrsGarch?.volPercentile ?? null;
     const garchMultiplier = status?.mrsGarch?.positionSizeMultiplier ?? null;
     const garchStability = status?.mrsGarch?.regimeStability ?? null;
+    const pnlToday = status?.tradeCounts?.pnlToday || 0;
+    const pnlThisWeek = status?.tradeCounts?.pnlThisWeek || 0;
+    const pnlThisMonth = status?.tradeCounts?.pnlThisMonth || 0;
+    const pnlAllTime = status?.tradeCounts?.pnlAllTime || 0;
 
     return {
       regime, currentPrice, positions, logs, params, dailyPnl, totalPnl,
@@ -370,6 +374,7 @@ export default function LiveTradingPage() {
       cotNetPosition, cotPercentile, cotDate, cotSentiment,
       hmmTrained, hmmState, hmmConfidence, hmmSamples,
       garchTrained, garchVol, garchForecast, garchPercentile, garchMultiplier, garchStability,
+      pnlToday, pnlThisWeek, pnlThisMonth, pnlAllTime,
     };
   }, [status]);
 
@@ -382,6 +387,7 @@ export default function LiveTradingPage() {
     cotNetPosition, cotPercentile, cotDate, cotSentiment,
     hmmTrained, hmmState, hmmConfidence, hmmSamples,
     garchTrained, garchVol, garchForecast, garchPercentile, garchMultiplier, garchStability,
+    pnlToday, pnlThisWeek, pnlThisMonth, pnlAllTime,
   } = derived;
 
   const RegimeIcon = rc.icon;
@@ -612,7 +618,7 @@ export default function LiveTradingPage() {
                 <TrendingUp className="w-4 h-4 text-[#bb77ff]" />
                 <span className="text-xs uppercase tracking-wider text-[#8899aa]">Total P&L</span>
               </div>
-              <PnlValue value={totalPnl} size="lg" />
+              <PnlValue value={pnlAllTime + totalPnl} size="lg" />
             </div>
           </div>
 
@@ -737,10 +743,10 @@ export default function LiveTradingPage() {
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <PnlPeriodCard label="Today" value={dailyPnl} trades={tradesToday} testId="card-pnl-daily" />
-            <PnlPeriodCard label="This Week" value={totalPnl} trades={tradesThisWeek} testId="card-pnl-weekly" />
-            <PnlPeriodCard label="This Month" value={totalPnl} trades={tradesThisMonth} testId="card-pnl-monthly" />
-            <PnlPeriodCard label="All Time" value={totalPnl} trades={tradesAllTime} testId="card-pnl-yearly" />
+            <PnlPeriodCard label="Today" value={pnlToday} trades={tradesToday} testId="card-pnl-daily" />
+            <PnlPeriodCard label="This Week" value={pnlThisWeek} trades={tradesThisWeek} testId="card-pnl-weekly" />
+            <PnlPeriodCard label="This Month" value={pnlThisMonth} trades={tradesThisMonth} testId="card-pnl-monthly" />
+            <PnlPeriodCard label="All Time" value={pnlAllTime} trades={tradesAllTime} testId="card-pnl-yearly" />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
