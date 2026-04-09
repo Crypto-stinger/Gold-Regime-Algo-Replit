@@ -196,6 +196,25 @@ export default function BacktestPage() {
     toast({ title: "Config applied", description: `All parameters loaded from selected backtest.${dateInfo}` });
   };
 
+  const applyToLiveMutation = useMutation({
+    mutationFn: async (config: Record<string, any>) => {
+      const { startDate, endDate, executionTimeframe, startingBalance, dataSource, ...tradingParams } = config;
+      const res = await apiRequest("PUT", "/api/locked-params", {
+        ...tradingParams,
+        _source: "backtest_apply",
+        _rationale: `Applied from backtest results`,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/locked-params"] });
+      toast({ title: "Strategy applied to live trading", description: "Locked parameters updated. The live trader will use these settings." });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Failed to apply", description: err.message, variant: "destructive" });
+    },
+  });
+
   const { data: marketStatus, refetch: refetchStatus } = useQuery<MarketStatus>({
     queryKey: ["/api/market/status"],
   });
@@ -1959,7 +1978,26 @@ export default function BacktestPage() {
                   )}
                 </p>
               </div>
-              {fullResult && <ExportMenu result={fullResult} />}
+              <div className="flex items-center gap-2">
+                {fullResult && (
+                  <Button
+                    size="sm"
+                    variant="default"
+                    className="h-8 text-xs"
+                    onClick={() => {
+                      if (confirm("Apply this strategy's parameters to live trading? This will update the locked params used by the live trader.")) {
+                        applyToLiveMutation.mutate(fullResult.config as any);
+                      }
+                    }}
+                    disabled={applyToLiveMutation.isPending}
+                    data-testid="button-apply-live-result"
+                  >
+                    <Zap className="w-3.5 h-3.5 mr-1" />
+                    {applyToLiveMutation.isPending ? "Applying..." : "Apply to Live Trading"}
+                  </Button>
+                )}
+                {fullResult && <ExportMenu result={fullResult} />}
+              </div>
             </div>
 
             {(() => {
@@ -2379,7 +2417,7 @@ export default function BacktestPage() {
                                 variant="ghost"
                                 size="sm"
                                 className="h-6 w-6 p-0 text-muted-foreground hover:text-emerald-600"
-                                title="Use these params"
+                                title="Load into backtest form"
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   handleImplement(bt.config as any);
@@ -2387,6 +2425,21 @@ export default function BacktestPage() {
                                 data-testid={`button-implement-${bt.id.slice(0, 8)}`}
                               >
                                 <Rocket className="w-3.5 h-3.5" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-6 w-6 p-0 text-muted-foreground hover:text-orange-500"
+                                title="Apply to live trading"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (confirm("Apply this strategy's parameters to live trading? This will update the locked params used by the live trader.")) {
+                                    applyToLiveMutation.mutate(bt.config as any);
+                                  }
+                                }}
+                                data-testid={`button-apply-live-${bt.id.slice(0, 8)}`}
+                              >
+                                <Zap className="w-3.5 h-3.5" />
                               </Button>
                               <Button
                                 variant="ghost"
