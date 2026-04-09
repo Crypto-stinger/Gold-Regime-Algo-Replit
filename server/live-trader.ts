@@ -169,6 +169,7 @@ export class LiveTrader extends EventEmitter {
       positions: positionsWithPnl,
       dailyPnl: this.dailyPnl,
       totalPnl: this.totalPnl + totalUnrealizedPnl,
+      balance: this.accountBalance,
       tradestoday: this.tradesToday,
       consecutiveLosses: this.consecutiveLosses,
       logs: this.logs.slice(-100),

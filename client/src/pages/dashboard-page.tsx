@@ -61,6 +61,8 @@ type LiveStatus = {
     lastUpdate: string;
   } | null;
   tradeCounts: { today: number; thisWeek: number; thisMonth: number; allTime: number; pnlToday: number; pnlThisWeek: number; pnlThisMonth: number; pnlAllTime: number };
+  startingBalance?: number;
+  accountPnl?: number;
   gvz: { value: number; date: string; percentile: number } | null;
   cot: { netPosition: number; noncommLong: number; noncommShort: number; openInterest: number; date: string; percentile: number; sentiment: string } | null;
 };
@@ -539,6 +541,9 @@ function LiveTradingStatsPanel() {
 
   const trader = liveStatus?.trader;
   const tradeCounts = liveStatus?.tradeCounts;
+  const brokerBalance = liveStatus?.connection?.balance || liveStatus?.trader?.balance || 0;
+  const startBal = liveStatus?.startingBalance || 1500;
+  const accountPnl = (liveStatus?.accountPnl && liveStatus.accountPnl !== 0) ? liveStatus.accountPnl : (brokerBalance > 0 ? brokerBalance - startBal : 0);
   const gvz = liveStatus?.gvz;
   const cot = liveStatus?.cot;
 
@@ -564,11 +569,11 @@ function LiveTradingStatsPanel() {
           loading={isLoading}
         />
         <StatCard
-          label="Total P&L"
-          value={tradeCounts ? `${(tradeCounts.pnlAllTime + (trader?.totalPnl || 0)) >= 0 ? "+" : ""}$${(tradeCounts.pnlAllTime + (trader?.totalPnl || 0)).toFixed(2)}` : "--"}
+          label="Account P&L"
+          value={`${accountPnl >= 0 ? "+" : ""}$${accountPnl.toFixed(2)}`}
           sub={tradeCounts ? `${tradeCounts.allTime} all-time trades` : undefined}
-          positive={tradeCounts ? (tradeCounts.pnlAllTime + (trader?.totalPnl || 0)) >= 0 : undefined}
-          icon={(tradeCounts?.pnlAllTime || 0) + (trader?.totalPnl || 0) >= 0 ? TrendingUp : TrendingDown}
+          positive={accountPnl >= 0}
+          icon={accountPnl >= 0 ? TrendingUp : TrendingDown}
           loading={isLoading}
         />
         <StatCard

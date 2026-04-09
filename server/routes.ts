@@ -2438,11 +2438,19 @@ Respond with ONLY a JSON array of 8 objects:
         connectionStatus.leverage = lp.leverage || 10;
       }
 
+      const { getLockedParams: getLPForStatus } = await import("./locked-params");
+      const lpForStatus = await getLPForStatus();
+      const startingBalance = lpForStatus.startingBalance || 1500;
+      const brokerBalance = connectionStatus?.balance || traderState?.balance || 0;
+      const accountPnl = brokerBalance > 0 ? brokerBalance - startingBalance : 0;
+
       res.json({
         connected: activeCTraderAPI?.isConnected || false,
         connection: connectionStatus,
         trader: traderState,
         tradeCounts,
+        startingBalance,
+        accountPnl,
         gvz: gvzInfo,
         cot: cotInfo,
         hmm: hmmInfo,

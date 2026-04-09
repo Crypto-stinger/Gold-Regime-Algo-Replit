@@ -61,6 +61,8 @@ interface LiveStatus {
     lastUpdate: string;
   } | null;
   tradeCounts?: { today: number; thisWeek: number; thisMonth: number; allTime: number; pnlToday: number; pnlThisWeek: number; pnlThisMonth: number; pnlAllTime: number };
+  startingBalance?: number;
+  accountPnl?: number;
   gvz?: { value: number; date: string; percentile: number };
   cot?: { netPosition: number; noncommLong: number; noncommShort: number; openInterest: number; date: string; percentile: number; sentiment: string };
   hmm?: { trained: boolean; currentState: string | null; confidence: number | null; trainingSamples: number; states: Record<string, number> | null };
@@ -323,7 +325,7 @@ export default function LiveTradingPage() {
     const positions = status?.trader?.positions || status?.connection?.positions || [];
     const logs = status?.trader?.logs || [];
     const params = status?.trader?.params;
-    const balance = status?.connection?.balance || 0;
+    const balance = status?.connection?.balance || status?.trader?.balance || 0;
     const leverage = status?.connection?.leverage || 0;
     const dailyPnl = status?.trader?.dailyPnl || 0;
     const totalPnl = status?.trader?.totalPnl || 0;
@@ -364,6 +366,8 @@ export default function LiveTradingPage() {
     const pnlThisWeek = status?.tradeCounts?.pnlThisWeek || 0;
     const pnlThisMonth = status?.tradeCounts?.pnlThisMonth || 0;
     const pnlAllTime = status?.tradeCounts?.pnlAllTime || 0;
+    const startingBalance = status?.startingBalance || 1500;
+    const accountPnl = (status?.accountPnl && status.accountPnl !== 0) ? status.accountPnl : (balance > 0 ? balance - startingBalance : 0);
 
     return {
       regime, currentPrice, positions, logs, params, dailyPnl, totalPnl,
@@ -375,6 +379,7 @@ export default function LiveTradingPage() {
       hmmTrained, hmmState, hmmConfidence, hmmSamples,
       garchTrained, garchVol, garchForecast, garchPercentile, garchMultiplier, garchStability,
       pnlToday, pnlThisWeek, pnlThisMonth, pnlAllTime,
+      accountPnl, startingBalance,
     };
   }, [status]);
 
@@ -388,6 +393,7 @@ export default function LiveTradingPage() {
     hmmTrained, hmmState, hmmConfidence, hmmSamples,
     garchTrained, garchVol, garchForecast, garchPercentile, garchMultiplier, garchStability,
     pnlToday, pnlThisWeek, pnlThisMonth, pnlAllTime,
+    accountPnl, startingBalance,
   } = derived;
 
   const RegimeIcon = rc.icon;
@@ -611,14 +617,16 @@ export default function LiveTradingPage() {
                 <span className="text-xs uppercase tracking-wider text-[#8899aa]">Daily P&L</span>
               </div>
               <PnlValue value={dailyPnl} size="lg" />
+              {pnlToday !== 0 && <div className="text-[10px] text-[#8899aa] mt-1">Closed trades: {pnlToday >= 0 ? "+" : ""}${pnlToday.toFixed(2)}</div>}
             </div>
 
             <div className="lt-card" data-testid="card-total-pnl">
               <div className="flex items-center gap-2 mb-2">
                 <TrendingUp className="w-4 h-4 text-[#bb77ff]" />
-                <span className="text-xs uppercase tracking-wider text-[#8899aa]">Total P&L</span>
+                <span className="text-xs uppercase tracking-wider text-[#8899aa]">Account P&L</span>
               </div>
-              <PnlValue value={pnlAllTime + totalPnl} size="lg" />
+              <PnlValue value={accountPnl} size="lg" />
+              <div className="text-[10px] text-[#8899aa] mt-1">${startingBalance.toLocaleString()} → ${balance > 0 ? balance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}</div>
             </div>
           </div>
 
@@ -743,10 +751,10 @@ export default function LiveTradingPage() {
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <PnlPeriodCard label="Today" value={pnlToday} trades={tradesToday} testId="card-pnl-daily" />
+            <PnlPeriodCard label="Today" value={pnlToday + dailyPnl} trades={tradesToday} testId="card-pnl-daily" />
             <PnlPeriodCard label="This Week" value={pnlThisWeek} trades={tradesThisWeek} testId="card-pnl-weekly" />
             <PnlPeriodCard label="This Month" value={pnlThisMonth} trades={tradesThisMonth} testId="card-pnl-monthly" />
-            <PnlPeriodCard label="All Time" value={pnlAllTime} trades={tradesAllTime} testId="card-pnl-yearly" />
+            <PnlPeriodCard label="All Time (Account)" value={accountPnl} trades={tradesAllTime} testId="card-pnl-yearly" />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
