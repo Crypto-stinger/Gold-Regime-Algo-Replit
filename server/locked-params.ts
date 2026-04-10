@@ -212,7 +212,7 @@ export async function getLockedParams(): Promise<Record<string, any>> {
     }
     merged.leverage = 10;
     merged.maxDrawdownPct = 25;
-    if (!merged.startingBalance || merged.startingBalance < 100) merged.startingBalance = 3000;
+    if (!merged.startingBalance || merged.startingBalance < 3000) merged.startingBalance = 3000;
     cachedParams = merged;
     if (needsSave) {
       await storage.setLockedParams(cachedParams);
@@ -232,7 +232,7 @@ export async function updateLockedParams(newParams: Record<string, any>): Promis
   const merged = { ...current, ...newParams };
   merged.leverage = 10;
   merged.maxDrawdownPct = 25;
-  if (!merged.startingBalance || merged.startingBalance < 100) merged.startingBalance = 3000;
+  if (!merged.startingBalance || merged.startingBalance < 3000) merged.startingBalance = 3000;
   await storage.setLockedParams(merged);
   cachedParams = { ...merged };
   return { ...merged };

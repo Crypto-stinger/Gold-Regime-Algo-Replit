@@ -1,6 +1,6 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
-import { storage } from "./storage";
+import { storage, pool } from "./storage";
 import { runBacktest } from "./backtest";
 import { openai as replit_openai } from "./replit_integrations/audio/client";
 const openai = replit_openai;
@@ -351,7 +351,6 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   app.get("/api/analyst-ideas", async (_req, res) => {
     try {
-      const { pool } = await import("./storage");
       const result = await pool.query(
         `SELECT id, source, title, url, content, chart_url, video_url, fetched_at FROM analyst_ideas WHERE source = 'goldviewfx' ORDER BY fetched_at DESC LIMIT 10`
       );
@@ -2844,10 +2843,7 @@ Respond with ONLY a JSON array of 8 objects:
 
   app.delete("/api/admin/backtests", async (_req, res) => {
     try {
-      const pool = (await import("pg")).default;
-      const p = new pool.Pool({ connectionString: process.env.DATABASE_URL });
-      const result = await p.query("DELETE FROM backtest_results");
-      await p.end();
+      const result = await pool.query("DELETE FROM backtest_results");
       res.json({ success: true, deleted: result.rowCount });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
