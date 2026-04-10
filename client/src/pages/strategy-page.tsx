@@ -100,7 +100,7 @@ export default function StrategyPage() {
                 {[
                   { label: "Profit Factor", value: champion.stats.profitFactor },
                   { label: "Session", value: c.sessionMode },
-                  { label: "Leverage", value: `${c.leverage}x` },
+                  { label: "Leverage", value: `${Math.min(c.leverage || 10, 10)}x` },
                   { label: "Risk/Trade", value: `${c.riskPerTradePct}%` },
                 ].map(({ label, value }) => (
                   <div key={label} className="bg-muted/40 rounded-md p-2">
@@ -264,7 +264,7 @@ export default function StrategyPage() {
                   { label: "Reward:Risk", value: `${activeParams.rewardRatio}:1` },
                   { label: "ATR Stop", value: `${activeParams.atrStopMultiplier}x` },
                   { label: "Risk/Trade", value: `${activeParams.riskPerTradePct}%` },
-                  { label: "Leverage", value: `${activeParams.leverage}x` },
+                  { label: "Leverage", value: `${Math.min(activeParams.leverage || 10, 10)}x` },
                   { label: "Expansion", value: `${activeParams.expansionThreshold}x` },
                   { label: "Session", value: activeParams.sessionMode },
                   { label: "Entry Window", value: `${activeParams.entryWindowBars ?? 0} bars` },
@@ -303,7 +303,7 @@ export default function StrategyPage() {
                   { label: "Reward:Risk", value: `${c.rewardRatio}:1`, desc: "Take profit ratio" },
                   { label: "ATR Stop", value: `${c.atrStopMultiplier}x`, desc: "Stop loss multiplier" },
                   { label: "Risk/Trade", value: `${c.riskPerTradePct}%`, desc: "Position sizing" },
-                  { label: "Leverage", value: `${c.leverage}x`, desc: "Account leverage" },
+                  { label: "Leverage", value: `${Math.min(c.leverage || 10, 10)}x`, desc: "Account leverage (fixed at 1:10)" },
                   { label: "Entry Window", value: `${c.entryWindowBars ?? 0} bars`, desc: "Immediate entry (v9)" },
                   { label: "ATR Risk Scale", value: `${c.atrRiskScaleFactor ?? 0.65}x`, desc: "High-vol risk reduction (v9)" },
                   { label: "Compression", value: c.compressionThreshold, desc: "BB width threshold" },
@@ -528,7 +528,7 @@ export default function StrategyPage() {
                 { label: "Daily Loss Cap", value: `${c?.maxDailyLossPct || 2}%`, desc: "Max daily realized loss" },
                 { label: "Consecutive Loss Pause", value: `${c?.maxConsecutiveLosses || 2} losses`, desc: `Sit out ${c?.postLossCooldownBars || 2} bars after streak` },
                 { label: "ATR Risk Scaling", value: `${c?.atrRiskScaleFactor || 0.65}x`, desc: `Reduce position size when ATR > ${c?.atrRiskScaleThreshold || 1.25}x avg (V9 champion value)` },
-                { label: "Starting Balance", value: `$${c?.startingBalance || 1500}`, desc: "Initial account equity" },
+                { label: "Starting Balance", value: `$${c?.startingBalance || 3000}`, desc: "Initial account equity" },
                 { label: "2nd Trade Factor", value: `${c?.secondTradeRiskFactor || 0.75}x`, desc: "Reduced risk on 2nd+ daily trade" },
               ].map(({ label, value, desc }) => (
                 <div key={label} className="bg-muted/40 rounded-md p-2.5">

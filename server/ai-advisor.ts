@@ -279,7 +279,7 @@ const BACKTEST_TOOL_DEFINITION = {
         maxTradesPerDay: { type: "number", description: "Max trades per day (1-10)" },
         riskPerTradePct: { type: "number", description: "% of balance risked per trade (0.1-10)" },
         leverage: { type: "number", description: "Position size multiplier (1-10, MUST NOT exceed 10)" },
-        maxDrawdownPct: { type: "number", description: "Circuit breaker DD threshold (5-100)" },
+        maxDrawdownPct: { type: "number", description: "Circuit breaker DD threshold (5-25, MUST NOT exceed 25)" },
         maxDailyLossPct: { type: "number", description: "Daily loss cap % (0.5-20)" },
         maxConsecutiveLosses: { type: "number", description: "Pause after N consecutive losses (1-20)" },
         postLossCooldownBars: { type: "number", description: "Bars to sit out after consec loss limit (0-20)" },
@@ -1185,6 +1185,10 @@ async function executeBacktest(params: Record<string, any>): Promise<{ success: 
       console.log(`[AI Advisor] Clamping leverage from ${config.leverage} to 10 (max allowed)`);
       config.leverage = 10;
     }
+    if (config.maxDrawdownPct && config.maxDrawdownPct > 25) {
+      console.log(`[AI Advisor] Clamping maxDrawdownPct from ${config.maxDrawdownPct} to 25 (max allowed)`);
+      config.maxDrawdownPct = 25;
+    }
 
     const parsed = backtestConfigSchema.safeParse(config);
     if (!parsed.success) {
@@ -1339,7 +1343,7 @@ STRATEGY OVERVIEW:
 
 KEY PARAMETERS (with ranges):
 Entry/Structure: rewardRatio(1-20), atrStopMultiplier(0.5-5), compressionThreshold(0.001-0.1), expansionThreshold(1.01-3), rangeWidthBars(5-50), midpointBandPct(0.01-0.5), retestBuffer(0.5-50), wickRatio(0.3-5), executionTimeframe(1h|15min|1min — execution candle size; H4 always used for regime), sessionMode(London+NewYork|London|NewYork|Asian|Asian+London|Asian+London+NewYork|All), entryWindowBars(0-12, 0=disabled — limits entries to first N hours after session open), maxTradesPerDay(1-10)
-Risk: riskPerTradePct(0.1-10), leverage(1-10, NEVER exceed 10), maxDrawdownPct(5-100), maxDailyLossPct(0.5-20), maxConsecutiveLosses(1-20), postLossCooldownBars(0-20), reduceSizeAfterLoss(bool), reducedRiskPerTradePct(0.1-10), atrRiskScaleEnabled(bool), atrRiskScaleThreshold(1.01-5), atrRiskScaleFactor(0.1-1), secondTradeRiskFactor(0.1-1)
+Risk: riskPerTradePct(0.1-10), leverage(FIXED at 10, NEVER change), maxDrawdownPct(FIXED at 25, NEVER change), maxDailyLossPct(0.5-20), maxConsecutiveLosses(1-20), postLossCooldownBars(0-20), reduceSizeAfterLoss(bool), reducedRiskPerTradePct(0.1-10), atrRiskScaleEnabled(bool), atrRiskScaleThreshold(1.01-5), atrRiskScaleFactor(0.1-1), secondTradeRiskFactor(0.1-1)
 Trading Costs (for cTrader realism): spreadPoints(0-5, default 0.30 — XAUUSD typical spread), slippagePoints(0-5, default 0.10), commissionPerLot(0-50, default 0)
 GVZ Regime Filter: gvzEnabled(bool, default true — uses CBOE Gold Volatility Index to confirm regimes), gvzRangeThreshold(5-50, default 25 — GVZ percentile below this confirms range), gvzTrendThreshold(50-95, default 75 — GVZ percentile above this confirms trend)
 COT Regime Filter: cotEnabled(bool, default true — uses CFTC Commitment of Traders positioning), cotBullishThreshold(50-95, default 75 — net position percentile above this = bullish, blocks short breakouts), cotBearishThreshold(5-50, default 25 — net position percentile below this = bearish, blocks long breakouts)
@@ -1996,7 +2000,7 @@ Entry/Structure:
 Risk Management:
 - riskPerTradePct (0.1-10, default 0.75) — % of balance risked per trade
 - leverage (1-10, default 1, MUST NOT exceed 10) — position size multiplier
-- maxDrawdownPct (5-100, default 25) — circuit breaker: stops all trading when DD exceeds this
+- maxDrawdownPct (FIXED at 25, cannot be changed) — circuit breaker: stops all trading when DD exceeds this
 - maxDailyLossPct (0.5-10, default 2.0) — stops trading for the day when daily loss exceeds this %
 - maxConsecutiveLosses (1-10, default 2) — pauses entries after N consecutive losses
 - postLossCooldownBars (0-10, default 2) — bars to sit out after hitting consecutive loss limit

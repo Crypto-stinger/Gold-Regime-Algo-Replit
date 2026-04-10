@@ -8,7 +8,7 @@ export type StrategyMode = "regime" | "rsi_bot";
 
 export const backtestConfigSchema = z.object({
   strategyMode: z.enum(["regime", "rsi_bot"]).default("regime"),
-  startingBalance: z.number().min(100).max(1000000).default(1500),
+  startingBalance: z.number().min(100).max(1000000).default(3000),
   lotSize: z.number().min(0.01).max(100).default(1),
   atrPeriod: z.number().min(5).max(50).default(14),
   atrStopMultiplier: z.number().min(0.5).max(5).default(2.0),
@@ -41,8 +41,8 @@ export const backtestConfigSchema = z.object({
   trailingStopEnabled: z.boolean().default(false),
   trailingStopTriggerR: z.number().min(0.5).max(10).default(1.0),
   riskPerTradePct: z.number().min(0.1).max(10).default(0.75),
-  leverage: z.number().min(1).max(200).default(1),
-  maxDrawdownPct: z.number().min(5).max(100).default(25),
+  leverage: z.number().min(1).max(10).default(10),
+  maxDrawdownPct: z.number().min(5).max(25).default(25),
   maxDailyLossPct: z.number().min(0.5).max(20).default(2.0),
   maxConsecutiveLosses: z.number().min(1).max(20).default(2),
 

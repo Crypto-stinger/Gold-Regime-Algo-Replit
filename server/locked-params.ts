@@ -210,12 +210,18 @@ export async function getLockedParams(): Promise<Record<string, any>> {
         });
       } catch (e) {}
     }
+    merged.leverage = 10;
+    merged.maxDrawdownPct = 25;
+    if (!merged.startingBalance || merged.startingBalance < 100) merged.startingBalance = 3000;
     cachedParams = merged;
     if (needsSave) {
       await storage.setLockedParams(cachedParams);
     }
   } else {
     cachedParams = { ...DEFAULT_LOCKED_PARAMS, ...V7_UPGRADES, ...V8_CHAMPION, ...V9_CHAMPION_FIX, _v2Applied: true, _v3Applied: true, _v4Applied: true, _v5Applied: true, _v6Applied: true, _v7Applied: true, _v8Applied: true, _v9Applied: true };
+    cachedParams.leverage = 10;
+    cachedParams.maxDrawdownPct = 25;
+    cachedParams.startingBalance = 3000;
     await storage.setLockedParams(cachedParams);
   }
   return { ...cachedParams };
@@ -224,6 +230,9 @@ export async function getLockedParams(): Promise<Record<string, any>> {
 export async function updateLockedParams(newParams: Record<string, any>): Promise<Record<string, any>> {
   const current = await getLockedParams();
   const merged = { ...current, ...newParams };
+  merged.leverage = 10;
+  merged.maxDrawdownPct = 25;
+  if (!merged.startingBalance || merged.startingBalance < 100) merged.startingBalance = 3000;
   await storage.setLockedParams(merged);
   cachedParams = { ...merged };
   return { ...merged };

@@ -306,6 +306,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       for (const [k, v] of Object.entries(req.body)) {
         if (allowedKeys.has(k)) filtered[k] = v;
       }
+      filtered.leverage = 10;
+      filtered.maxDrawdownPct = 25;
       if (Object.keys(filtered).length === 0) return res.status(400).json({ error: "No valid params provided" });
       const changedKeys: string[] = [];
       const oldValues: Record<string, any> = {};
@@ -441,6 +443,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const parsed = backtestConfigSchema.safeParse(rawConfig ?? req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid config", details: parsed.error.flatten() });
+      }
+
+      parsed.data.leverage = Math.min(parsed.data.leverage, 10);
+      parsed.data.maxDrawdownPct = Math.min(parsed.data.maxDrawdownPct, 25);
+      if (!parsed.data.startingBalance || parsed.data.startingBalance < 100) {
+        parsed.data.startingBalance = 3000;
       }
 
       let dataPayload = uploadedData;
@@ -1655,7 +1663,7 @@ Respond with ONLY a JSON array of 8 objects:
                 maxTradesPerDay: s.maxTradesPerDay ?? 5,
                 trailingStopEnabled: false,
                 trailingStopTriggerR: 1,
-                startingBalance: 1500,
+                startingBalance: 3000,
                 retestBuffer: s.retestBuffer ?? 12,
                 minRangeATR: 1.5,
                 maxTrendATRRatio: 5.0,

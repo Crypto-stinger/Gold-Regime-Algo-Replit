@@ -75,8 +75,8 @@ const paramGroups: ParamGroup[] = [
     description: "Position sizing, drawdown limits, and loss controls",
     params: [
       { key: "riskPerTradePct", label: "Risk Per Trade %", type: "number", min: 0.1, max: 10, step: 0.1, description: "Account % risked per trade" },
-      { key: "leverage", label: "Leverage", type: "number", min: 1, max: 200, step: 1 },
-      { key: "maxDrawdownPct", label: "Max Drawdown %", type: "number", min: 5, max: 100, step: 1 },
+      { key: "leverage", label: "Leverage", type: "number", min: 1, max: 10, step: 1 },
+      { key: "maxDrawdownPct", label: "Max Drawdown %", type: "number", min: 5, max: 25, step: 1 },
       { key: "maxDailyLossPct", label: "Max Daily Loss %", type: "number", min: 0.5, max: 20, step: 0.5 },
       { key: "maxConsecutiveLosses", label: "Max Consecutive Losses", type: "number", min: 1, max: 20, step: 1, description: "Pause trading after N consecutive losses" },
       { key: "maxTradesPerDay", label: "Max Trades/Day", type: "number", min: 1, max: 10, step: 1 },

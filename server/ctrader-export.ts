@@ -86,10 +86,10 @@ function generateParamSection(c: BacktestConfig, locked: boolean): string {
         [Parameter("Risk Per Trade %", Group = "Risk", DefaultValue = ${c.riskPerTradePct}, MinValue = 0.1, MaxValue = 10.0, Step = 0.05)]
         public double RiskPerTradePct { get; set; }
 
-        [Parameter("Leverage", Group = "Risk", DefaultValue = ${c.leverage}, MinValue = 1, MaxValue = 200)]
+        [Parameter("Leverage", Group = "Risk", DefaultValue = ${Math.min(c.leverage, 10)}, MinValue = 1, MaxValue = 10)]
         public int Leverage { get; set; }
 
-        [Parameter("Max Drawdown %", Group = "Risk", DefaultValue = ${c.maxDrawdownPct}, MinValue = 5, MaxValue = 100)]
+        [Parameter("Max Drawdown %", Group = "Risk", DefaultValue = ${Math.min(c.maxDrawdownPct, 25)}, MinValue = 5, MaxValue = 25)]
         public double MaxDrawdownPct { get; set; }
 
         [Parameter("Max Daily Loss %", Group = "Risk", DefaultValue = ${c.maxDailyLossPct}, MinValue = 0.5, MaxValue = 20.0, Step = 0.5)]
@@ -188,10 +188,10 @@ function generateParamSection(c: BacktestConfig, locked: boolean): string {
         [Parameter("Risk Per Trade %", Group = "Risk", DefaultValue = ${c.riskPerTradePct}, MinValue = 0.1, MaxValue = 10.0, Step = 0.05)]
         public double RiskPerTradePct { get; set; }
 
-        [Parameter("Leverage", Group = "Risk", DefaultValue = ${c.leverage}, MinValue = 1, MaxValue = 200)]
+        [Parameter("Leverage", Group = "Risk", DefaultValue = ${Math.min(c.leverage, 10)}, MinValue = 1, MaxValue = 10)]
         public int Leverage { get; set; }
 
-        [Parameter("Max Drawdown %", Group = "Risk", DefaultValue = ${c.maxDrawdownPct}, MinValue = 5, MaxValue = 100)]
+        [Parameter("Max Drawdown %", Group = "Risk", DefaultValue = ${Math.min(c.maxDrawdownPct, 25)}, MinValue = 5, MaxValue = 25)]
         public double MaxDrawdownPct { get; set; }
 
         [Parameter("Max Daily Loss %", Group = "Risk", DefaultValue = ${c.maxDailyLossPct}, MinValue = 0.5, MaxValue = 20.0, Step = 0.5)]
@@ -374,10 +374,10 @@ namespace cAlgo.Robots
         [Parameter("Risk Per Trade %", Group = "Risk", DefaultValue = ${c.riskPerTradePct}, MinValue = 0.1, MaxValue = 10.0, Step = 0.05)]
         public double RiskPerTradePct { get; set; }
 
-        [Parameter("Leverage", Group = "Risk", DefaultValue = ${c.leverage}, MinValue = 1, MaxValue = 200)]
+        [Parameter("Leverage", Group = "Risk", DefaultValue = ${Math.min(c.leverage, 10)}, MinValue = 1, MaxValue = 10)]
         public int Leverage { get; set; }
 
-        [Parameter("Max Drawdown %", Group = "Risk", DefaultValue = ${c.maxDrawdownPct}, MinValue = 5, MaxValue = 100)]
+        [Parameter("Max Drawdown %", Group = "Risk", DefaultValue = ${Math.min(c.maxDrawdownPct, 25)}, MinValue = 5, MaxValue = 25)]
         public double MaxDrawdownPct { get; set; }
 
         [Parameter("Max Daily Loss %", Group = "Risk", DefaultValue = ${c.maxDailyLossPct}, MinValue = 0.5, MaxValue = 20.0, Step = 0.5)]

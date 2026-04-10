@@ -191,6 +191,9 @@ export default function BacktestPage() {
   const handleImplement = (config: Record<string, any>) => {
     const currentValues = form.getValues();
     const merged = { ...currentValues, ...config };
+    merged.leverage = 10;
+    merged.maxDrawdownPct = 25;
+    merged.startingBalance = merged.startingBalance || 3000;
     if (config.startDate) merged.startDate = config.startDate;
     if (config.endDate) merged.endDate = config.endDate;
     form.reset(merged);
@@ -283,7 +286,7 @@ export default function BacktestPage() {
     resolver: zodResolver(backtestConfigSchema),
     defaultValues: {
       strategyMode: "regime",
-      startingBalance: 1500,
+      startingBalance: 3000,
       lotSize: 1,
       atrPeriod: 14,
       atrStopMultiplier: 2.75,
@@ -527,6 +530,9 @@ export default function BacktestPage() {
     else localStorage.removeItem("backtestStartDate");
     if (config.endDate) localStorage.setItem("backtestEndDate", config.endDate);
     else localStorage.removeItem("backtestEndDate");
+    config.leverage = 10;
+    config.maxDrawdownPct = 25;
+    config.startingBalance = config.startingBalance || 3000;
     backtestMutation.mutate(config);
   };
 
@@ -1441,31 +1447,27 @@ export default function BacktestPage() {
                     </FormItem>
                   )} />
 
-                  <FormField control={form.control} name="leverage" render={({ field }) => (
-                    <FormItem>
-                      <div className="flex items-center justify-between">
-                        <FormLabel className="text-sm">Leverage</FormLabel>
-                        <span className="text-sm font-semibold text-primary">{values.leverage}x</span>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-sm">Leverage</Label>
+                      <div className="flex items-center gap-1.5">
+                        <Badge variant="outline" className="text-xs border-primary/30 text-primary">Locked</Badge>
+                        <span className="text-sm font-semibold text-primary" data-testid="value-leverage-locked">10x</span>
                       </div>
-                      <FormControl>
-                        <Slider min={1} max={100} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-leverage" />
-                      </FormControl>
-                      <FormDescription className="text-xs">Multiplies position size (e.g., 10x turns 1.5% risk into 15% effective exposure)</FormDescription>
-                    </FormItem>
-                  )} />
+                    </div>
+                    <p className="text-xs text-muted-foreground">Fixed at 1:10 — cannot be changed for safety</p>
+                  </div>
 
-                  <FormField control={form.control} name="maxDrawdownPct" render={({ field }) => (
-                    <FormItem>
-                      <div className="flex items-center justify-between">
-                        <FormLabel className="text-sm">Max Drawdown Circuit Breaker</FormLabel>
-                        <span className="text-sm font-semibold text-destructive">{values.maxDrawdownPct}%</span>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-sm">Max Drawdown Circuit Breaker</Label>
+                      <div className="flex items-center gap-1.5">
+                        <Badge variant="outline" className="text-xs border-destructive/30 text-destructive">Locked</Badge>
+                        <span className="text-sm font-semibold text-destructive" data-testid="value-maxdd-locked">25%</span>
                       </div>
-                      <FormControl>
-                        <Slider min={5} max={100} step={5} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-max-drawdown" />
-                      </FormControl>
-                      <FormDescription className="text-xs">Stop opening new trades when drawdown from peak exceeds this %</FormDescription>
-                    </FormItem>
-                  )} />
+                    </div>
+                    <p className="text-xs text-muted-foreground">Fixed at 25% — stops trading when drawdown exceeds this</p>
+                  </div>
 
                   <FormField control={form.control} name="maxDailyLossPct" render={({ field }) => (
                     <FormItem>
