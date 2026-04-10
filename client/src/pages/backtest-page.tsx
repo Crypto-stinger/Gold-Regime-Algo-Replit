@@ -2031,7 +2031,7 @@ export default function BacktestPage() {
                               <div className={`text-2xl font-bold leading-tight ${stats && stats.netPnl >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`} data-testid="value-final-balance">
                                 {stats ? `$${stats.finalBalance.toLocaleString()}` : "--"}
                               </div>
-                              {stats && (fullResult?.config?.startingBalance || activeSummary?.config?.startingBalance) && <div className="text-xs text-muted-foreground mt-0.5">Started ${(fullResult?.config?.startingBalance ?? activeSummary?.config?.startingBalance ?? 0).toLocaleString()}</div>}
+                              {stats && <div className="text-xs text-muted-foreground mt-0.5">Started ${Math.max(fullResult?.config?.startingBalance ?? activeSummary?.config?.startingBalance ?? 3000, 3000).toLocaleString()}</div>}
                             </div>
                             <div className="w-9 h-9 rounded-md bg-primary/10 flex items-center justify-center shrink-0 mt-0.5">
                               {stats && stats.netPnl >= 0 ? <TrendingUp className="w-4 h-4 text-primary" /> : <TrendingDown className="w-4 h-4 text-primary" />}

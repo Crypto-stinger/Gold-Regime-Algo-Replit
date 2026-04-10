@@ -269,6 +269,11 @@ export default function LogsPage() {
   const [decisionFilter, setDecisionFilter] = useState<"all" | "entry" | "skip">("all");
   const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set());
 
+  const { data: counts } = useQuery<{ decisions: number; observations: number; learnings: number }>({
+    queryKey: ["/api/ai-monitor/counts"],
+    refetchInterval: 30000,
+  });
+
   const { data: decisions = [], isLoading: loadingDecisions } = useQuery<TradeDecision[]>({
     queryKey: ["/api/ai-monitor/decisions?limit=200"],
     enabled: tab === "decisions",
@@ -374,17 +379,17 @@ export default function LogsPage() {
             <TabsTrigger value="decisions" className="gap-1.5" data-testid="tab-decisions">
               <BarChart3 className="w-3.5 h-3.5" />
               Decisions
-              <Badge variant="secondary" className="text-[10px] ml-1">{decisions.length}</Badge>
+              <Badge variant="secondary" className="text-[10px] ml-1">{tab === "decisions" ? decisions.length : (counts?.decisions ?? "…")}</Badge>
             </TabsTrigger>
             <TabsTrigger value="observations" className="gap-1.5" data-testid="tab-observations">
               <Eye className="w-3.5 h-3.5" />
               Observations
-              <Badge variant="secondary" className="text-[10px] ml-1">{observations.length}</Badge>
+              <Badge variant="secondary" className="text-[10px] ml-1">{tab === "observations" ? observations.length : (counts?.observations ?? "…")}</Badge>
             </TabsTrigger>
             <TabsTrigger value="learnings" className="gap-1.5" data-testid="tab-learnings">
               <Brain className="w-3.5 h-3.5" />
               AI Learnings
-              <Badge variant="secondary" className="text-[10px] ml-1">{learnings.length}</Badge>
+              <Badge variant="secondary" className="text-[10px] ml-1">{tab === "learnings" ? learnings.length : (counts?.learnings ?? "…")}</Badge>
             </TabsTrigger>
             <TabsTrigger value="params" className="gap-1.5" data-testid="tab-params">
               <Settings className="w-3.5 h-3.5" />

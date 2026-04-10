@@ -2647,6 +2647,24 @@ Respond with ONLY a JSON array of 8 objects:
     }
   });
 
+  app.get("/api/ai-monitor/counts", async (req, res) => {
+    try {
+      const { pool: dbPool } = await import("./storage");
+      const [decisionStats, obsResult, learnResult] = await Promise.all([
+        storage.getTradeDecisionStats(),
+        dbPool.query("SELECT COUNT(*)::int as cnt FROM market_observations"),
+        dbPool.query("SELECT COUNT(*)::int as cnt FROM ai_learnings"),
+      ]);
+      res.json({
+        decisions: decisionStats.total,
+        observations: obsResult.rows[0]?.cnt ?? 0,
+        learnings: learnResult.rows[0]?.cnt ?? 0,
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   app.post("/api/live-trading/switch-account", async (req, res) => {
     try {
       const { accountId } = req.body;

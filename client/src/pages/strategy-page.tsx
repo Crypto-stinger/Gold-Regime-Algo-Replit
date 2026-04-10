@@ -1,13 +1,13 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import {
   TrendingUp, Activity, Target, BarChart3, Clock, ArrowUpRight, ArrowDownRight,
-  Minus, Shield, Ban, Download, Zap, Gauge, Copy, ExternalLink, Smartphone,
+  Minus, Shield, Ban, Download, Zap, Gauge, Copy, ExternalLink, Smartphone, Rocket,
 } from "lucide-react";
 import { useState } from "react";
 import type { BacktestResult } from "@shared/schema";
@@ -46,6 +46,22 @@ export default function StrategyPage() {
       toast({ title: "Export failed", variant: "destructive" });
     }
   };
+
+  const applyToLiveMutation = useMutation({
+    mutationFn: async (config: Record<string, any>) => {
+      const { startDate, endDate, executionTimeframe, startingBalance, dataSource, ...params } = config;
+      params.leverage = 10;
+      params.maxDrawdownPct = 25;
+      await apiRequest("PUT", "/api/locked-params", params);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/locked-params"] });
+      toast({ title: "Strategy applied to live trading!", description: "Parameters updated. The live trader will use these settings." });
+    },
+    onError: () => {
+      toast({ title: "Failed to apply strategy", variant: "destructive" });
+    },
+  });
 
   return (
     <div className="flex flex-col h-full overflow-auto">
@@ -111,6 +127,18 @@ export default function StrategyPage() {
               </div>
 
               <div className="space-y-2">
+                <Button
+                  size="sm"
+                  className="w-full h-9 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                  disabled={applyToLiveMutation.isPending}
+                  onClick={() => {
+                    if (c) applyToLiveMutation.mutate(c);
+                  }}
+                  data-testid="button-apply-live"
+                >
+                  <Rocket className="w-3.5 h-3.5 mr-1.5" />
+                  {applyToLiveMutation.isPending ? "Applying…" : "Apply to Live Trading"}
+                </Button>
                 <div className="flex gap-2">
                   <Button
                     size="sm"
