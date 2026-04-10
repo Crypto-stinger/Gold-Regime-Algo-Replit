@@ -144,6 +144,7 @@ export const isAuthenticated: RequestHandler = async (req, res, next) => {
 
   const refreshToken = user.refresh_token;
   if (!refreshToken) {
+    console.warn(`[auth] Token expired for ${req.path}, no refresh token available`);
     res.status(401).json({ message: "Unauthorized" });
     return;
   }
@@ -152,8 +153,12 @@ export const isAuthenticated: RequestHandler = async (req, res, next) => {
     const config = await getOidcConfig();
     const tokenResponse = await client.refreshTokenGrant(config, refreshToken);
     updateUserSession(user, tokenResponse);
+    req.session.save((err) => {
+      if (err) console.error("[auth] Session save error after refresh:", err.message);
+    });
     return next();
-  } catch (error) {
+  } catch (error: any) {
+    console.warn(`[auth] Token refresh failed for ${req.path}:`, error.message);
     res.status(401).json({ message: "Unauthorized" });
     return;
   }
