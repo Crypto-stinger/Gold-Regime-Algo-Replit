@@ -361,7 +361,8 @@ export function startWatchdog() {
     reportError("unhandled-rejection", msg);
   });
 
-  setTimeout(() => runWatchdogCycle(), 10_000);
+  const initialDelay = process.env.NODE_ENV === "production" ? 90_000 : 10_000;
+  setTimeout(() => runWatchdogCycle(), initialDelay);
 
   watchdogTimer = setInterval(runWatchdogCycle, WATCHDOG_INTERVAL);
   console.log(`[Watchdog] Started — checking system health every ${WATCHDOG_INTERVAL / 1000}s with log self-monitoring`);

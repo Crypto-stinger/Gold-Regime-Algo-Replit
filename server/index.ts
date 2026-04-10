@@ -185,11 +185,15 @@ app.get("/healthz", (_req, res) => {
           log(`Failed to load/refresh price data: ${err.message}`, "startup");
         })
         .finally(async () => {
-          try {
-            await autoConnectAndTrade();
-          } catch (err: any) {
-            log(`Auto-connect failed: ${err.message}`, "startup");
-          }
+          const STARTUP_DELAY = process.env.NODE_ENV === "production" ? 60_000 : 5_000;
+          console.log(`[auto-connect] Waiting ${STARTUP_DELAY / 1000}s before first connection attempt...`);
+          setTimeout(async () => {
+            try {
+              await autoConnectAndTrade();
+            } catch (err: any) {
+              log(`Auto-connect failed: ${err.message}`, "startup");
+            }
+          }, STARTUP_DELAY);
           startGoldviewfxScheduler();
           startWatchdog();
 
