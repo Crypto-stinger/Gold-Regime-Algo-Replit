@@ -14,6 +14,7 @@ import {
   Database, Download, CheckCircle2, XCircle, Trash2, User,
   Play, ArrowRight, Bookmark, ChevronDown, ChevronUp, X,
   Trophy, Crown, Medal, Zap, Shield, Copy, CalendarDays,
+  Paperclip, FileText, Image as ImageIcon,
 } from "lucide-react";
 import type { BacktestResult, SavedStrategy } from "@shared/schema";
 
@@ -140,6 +141,57 @@ export default function AdvisorPage() {
   const [chatProgress, setChatProgress] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"chat" | "analysis">("chat");
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [attachedFiles, setAttachedFiles] = useState<Array<{ type: "text" | "csv" | "image"; name: string; content: string; preview?: string }>>([]);
+
+  type Attachment = { type: "text" | "csv" | "image"; name: string; content: string };
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files) return;
+    const fileList = Array.from(files).slice(0, 5 - attachedFiles.length);
+    if (fileList.length === 0) {
+      toast({ title: "Max 5 files", description: "Remove a file before adding more.", variant: "destructive" });
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+    fileList.forEach(file => {
+      const ext = file.name.split('.').pop()?.toLowerCase() || '';
+      const isImage = file.type.startsWith('image/') || ['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext);
+      const isCsv = ext === 'csv' || file.type === 'text/csv';
+
+      if (isImage) {
+        if (file.size > 4 * 1024 * 1024) {
+          toast({ title: "Image too large", description: "Max 4MB per image.", variant: "destructive" });
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          const dataUrl = reader.result as string;
+          setAttachedFiles(prev => {
+            if (prev.length >= 5) return prev;
+            return [...prev, { type: "image", name: file.name, content: dataUrl, preview: dataUrl }];
+          });
+        };
+        reader.readAsDataURL(file);
+      } else {
+        if (file.size > 500 * 1024) {
+          toast({ title: "File too large", description: "Max 500KB for text/CSV files.", variant: "destructive" });
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          const text = reader.result as string;
+          setAttachedFiles(prev => {
+            if (prev.length >= 5) return prev;
+            return [...prev, { type: isCsv ? "csv" : "text", name: file.name, content: text }];
+          });
+        };
+        reader.readAsText(file);
+      }
+    });
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
 
   const { data: marketStatus } = useQuery<MarketStatus>({
     queryKey: ["/api/market/status"],
@@ -310,12 +362,13 @@ export default function AdvisorPage() {
   });
 
   const chatMutation = useMutation({
-    mutationFn: async (message: string) => {
+    mutationFn: async ({ message, files, _msgId }: { message: string; files?: Attachment[]; _msgId?: string }) => {
       setChatProgress("Connecting...");
-      return fetchSSEChat(
-        { message, context: { backtestId: latestBacktest?.id } },
-        (progressMsg) => setChatProgress(progressMsg)
-      );
+      const body: any = { message, context: { backtestId: latestBacktest?.id } };
+      if (files && files.length > 0) {
+        body.attachments = files.map(f => ({ type: f.type, name: f.name, content: f.content }));
+      }
+      return fetchSSEChat(body, (progressMsg) => setChatProgress(progressMsg));
     },
     onSuccess: (data) => {
       setChatProgress(null);
@@ -339,10 +392,11 @@ export default function AdvisorPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/backtests"] });
       queryClient.invalidateQueries({ queryKey: ["/api/strategies"] });
     },
-    onError: (err: Error, sentMessage: string) => {
+    onError: (err: Error, vars: { message: string; files?: Attachment[]; _msgId?: string }) => {
       setChatProgress(null);
-      setDisplayMessages(prev => prev.filter((m, i) => !(i === prev.length - 1 && m.role === "user" && m.content === sentMessage)));
-      setChatInput(sentMessage);
+      setDisplayMessages(prev => prev.filter((m: any) => m._id !== vars._msgId));
+      setChatInput(vars.message);
+      if (vars.files) setAttachedFiles(vars.files.map(f => ({ ...f })));
       toast({ title: "Chat Failed", description: err.message, variant: "destructive" });
     },
   });
@@ -414,15 +468,22 @@ export default function AdvisorPage() {
   };
 
   const handleChat = () => {
-    if (!chatInput.trim()) return;
+    if (!chatInput.trim() && attachedFiles.length === 0) return;
     if (!hasCachedData) {
       toast({ title: "No data available", description: "Fetch market data first.", variant: "destructive" });
       return;
     }
-    const userMsg = chatInput.trim();
-    setDisplayMessages(prev => [...prev, { role: "user", content: userMsg }]);
+    const userMsg = chatInput.trim() || (attachedFiles.length > 0 ? `Analyze the attached file${attachedFiles.length > 1 ? 's' : ''}` : '');
+    const fileNames = attachedFiles.map(f => f.name);
+    const displayContent = fileNames.length > 0
+      ? `${userMsg}\n\n📎 ${fileNames.join(', ')}`
+      : userMsg;
+    const msgId = `msg_${Date.now()}`;
+    setDisplayMessages(prev => [...prev, { role: "user", content: displayContent, _id: msgId }]);
+    const filesToSend = attachedFiles.length > 0 ? [...attachedFiles] : undefined;
     setChatInput("");
-    chatMutation.mutate(userMsg);
+    setAttachedFiles([]);
+    chatMutation.mutate({ message: userMsg, files: filesToSend, _msgId: msgId });
   };
 
   const isLoading = analyzeMutation.isPending || chatMutation.isPending || reRunMutation.isPending;
@@ -1147,12 +1208,51 @@ export default function AdvisorPage() {
                   <div ref={chatEndRef} />
                 </div>
 
+                {/* Attached files preview */}
+                {attachedFiles.length > 0 && (
+                  <div className="flex gap-2 flex-wrap mb-2" data-testid="attached-files-preview">
+                    {attachedFiles.map((f, i) => (
+                      <div key={i} className="flex items-center gap-1.5 bg-muted rounded-md px-2 py-1 text-xs">
+                        {f.type === "image" ? <ImageIcon className="w-3 h-3 text-blue-500" /> : <FileText className="w-3 h-3 text-green-500" />}
+                        <span className="max-w-[120px] truncate">{f.name}</span>
+                        <button
+                          onClick={() => setAttachedFiles(prev => prev.filter((_, idx) => idx !== i))}
+                          className="text-muted-foreground hover:text-destructive ml-0.5"
+                          data-testid={`button-remove-file-${i}`}
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 {/* Input */}
                 <div className="flex gap-2">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    className="hidden"
+                    multiple
+                    accept="image/*,.csv,.txt,.json,.md,.log,.py,.js,.ts"
+                    onChange={handleFileSelect}
+                    data-testid="input-file-upload"
+                  />
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="shrink-0 self-end"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={isLoading || !hasCachedData || attachedFiles.length >= 5}
+                    title="Attach files (images, CSV, text)"
+                    data-testid="button-attach-file"
+                  >
+                    <Paperclip className="w-4 h-4" />
+                  </Button>
                   <Textarea
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
-                    placeholder={hasCachedData ? "Ask to optimize, run backtests, or analyze..." : "Load market data first"}
+                    placeholder={hasCachedData ? "Ask to optimize, run backtests, or attach files..." : "Load market data first"}
                     className="min-h-[44px] max-h-[100px] resize-none text-sm"
                     disabled={!hasCachedData}
                     onKeyDown={(e) => {
@@ -1161,11 +1261,35 @@ export default function AdvisorPage() {
                         handleChat();
                       }
                     }}
+                    onPaste={(e) => {
+                      const items = e.clipboardData?.items;
+                      if (!items) return;
+                      for (const item of Array.from(items)) {
+                        if (item.type.startsWith('image/')) {
+                          e.preventDefault();
+                          const file = item.getAsFile();
+                          if (!file) continue;
+                          if (file.size > 4 * 1024 * 1024) {
+                            toast({ title: "Image too large", description: "Max 4MB", variant: "destructive" });
+                            return;
+                          }
+                          const reader = new FileReader();
+                          reader.onload = () => {
+                            const dataUrl = reader.result as string;
+                            setAttachedFiles(prev => {
+                              if (prev.length >= 5) return prev;
+                              return [...prev, { type: "image", name: `pasted-image-${Date.now()}.png`, content: dataUrl, preview: dataUrl }];
+                            });
+                          };
+                          reader.readAsDataURL(file);
+                        }
+                      }
+                    }}
                     data-testid="input-advisor-chat"
                   />
                   <Button
                     onClick={handleChat}
-                    disabled={isLoading || !chatInput.trim() || !hasCachedData}
+                    disabled={isLoading || (!chatInput.trim() && attachedFiles.length === 0) || !hasCachedData}
                     size="icon"
                     className="shrink-0 self-end"
                     data-testid="button-send-chat"
@@ -1188,7 +1312,7 @@ export default function AdvisorPage() {
                       onClick={() => {
                         if (!hasCachedData) return;
                         setDisplayMessages(prev => [...prev, { role: "user", content: q }]);
-                        chatMutation.mutate(q);
+                        chatMutation.mutate({ message: q });
                       }}
                       disabled={isLoading || !hasCachedData}
                       className="text-xs px-2.5 py-1 rounded-full border bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors disabled:opacity-50"

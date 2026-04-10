@@ -84,6 +84,11 @@ export const chatRequestSchema = z.object({
   context: z.object({
     backtestId: z.string().optional(),
   }).optional(),
+  attachments: z.array(z.object({
+    type: z.enum(["text", "csv", "image"]),
+    name: z.string().max(256),
+    content: z.string().max(6000000),
+  })).max(5).optional(),
 });
 
 let lastCallTimestamp = 0;
@@ -1467,7 +1472,8 @@ async function callOpenAIWithRetry(params: any, retries = 2): Promise<any> {
 export async function getChatResponse(
   message: string,
   contextData: string,
-  onProgress?: (update: { type: string; message: string }) => void
+  onProgress?: (update: { type: string; message: string }) => void,
+  attachments?: Array<{ type: string; name: string; content: string }>
 ): Promise<{ reply: string; actions: Array<{ type: string; params: Record<string, any>; result: string }> }> {
   const savedStrategies = await storage.listStrategies();
   const cappedStrategies = savedStrategies.slice(0, 15);
@@ -1584,7 +1590,27 @@ export async function getChatResponse(
     }
   }
 
-  messages.push({ role: "user", content: message });
+  if (attachments && attachments.length > 0) {
+    const contentParts: Array<any> = [];
+    let textParts = message;
+    for (const att of attachments) {
+      if (att.type === "image") {
+        const mimeMatch = att.content.match(/^data:(image\/\w+);base64,/);
+        const mime = mimeMatch ? mimeMatch[1] : "image/png";
+        const base64 = mimeMatch ? att.content.slice(mimeMatch[0].length) : att.content;
+        contentParts.push({
+          type: "image_url",
+          image_url: { url: `data:${mime};base64,${base64}`, detail: "high" },
+        });
+      } else {
+        textParts += `\n\n[Attached file: ${att.name}]\n${att.content}`;
+      }
+    }
+    contentParts.unshift({ type: "text", text: textParts });
+    messages.push({ role: "user", content: contentParts });
+  } else {
+    messages.push({ role: "user", content: message });
+  }
 
   const actions: Array<{ type: string; params: Record<string, any>; result: string }> = [];
   let finalReply = "";

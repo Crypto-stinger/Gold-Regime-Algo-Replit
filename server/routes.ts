@@ -819,7 +819,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         return res.status(400).json({ error: "Invalid request", details: parsed.error.flatten() });
       }
 
-      const { message, context } = parsed.data;
+      const { message, context, attachments } = parsed.data;
       const cached = getCachedData();
       const allResults = await storage.listBacktestResults();
 
@@ -893,8 +893,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
       try {
         const chatResult = await getChatResponse(message, contextParts.join('\n'), (update) => {
-          res.write(`data: ${JSON.stringify({ type: "progress", ...update })}\n\n`);
-        });
+          res.write(`data: ${JSON.stringify({ ...update, type: "progress" })}\n\n`);
+        }, attachments);
 
         res.write(`data: ${JSON.stringify({ type: "result", reply: chatResult.reply, actions: chatResult.actions, history: getChatHistory() })}\n\n`);
         res.write('data: [DONE]\n\n');

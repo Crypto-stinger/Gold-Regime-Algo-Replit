@@ -744,7 +744,11 @@ export class CTraderAPI extends EventEmitter {
   private scheduleReconnect() {
     if (this.reconnectTimer || this._intentionalDisconnect) return;
     this._reconnectAttempts++;
-    const delay = Math.min(5000 * Math.pow(1.5, this._reconnectAttempts - 1), 60000);
+    if (this._reconnectAttempts > 15) {
+      console.log(`[cTrader] Stopping internal reconnect after ${this._reconnectAttempts} attempts — relying on watchdog`);
+      return;
+    }
+    const delay = Math.min(5000 * Math.pow(2, this._reconnectAttempts - 1), 120000);
     console.log(`[cTrader] Scheduling reconnect in ${(delay / 1000).toFixed(1)}s (attempt ${this._reconnectAttempts})...`);
     this.reconnectTimer = setTimeout(async () => {
       this.reconnectTimer = null;

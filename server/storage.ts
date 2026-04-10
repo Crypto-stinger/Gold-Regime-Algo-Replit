@@ -502,9 +502,13 @@ export class DatabaseStorage implements IStorage {
       acceptedBuyTrades: 0,
       acceptedSellTrades: 0,
     };
+    const config = { ...row.config };
+    config.leverage = 10;
+    config.maxDrawdownPct = 25;
+    if (!config.startingBalance || config.startingBalance < 3000) config.startingBalance = 3000;
     return {
       id: row.id,
-      config: row.config,
+      config,
       trades: row.trades,
       stats: row.stats,
       equityCurve: row.equity_curve,
@@ -573,11 +577,15 @@ export class DatabaseStorage implements IStorage {
   }
 
   private rowToStrategy(row: any): SavedStrategy {
+    const config = { ...row.config };
+    config.leverage = 10;
+    config.maxDrawdownPct = 25;
+    if (!config.startingBalance || config.startingBalance < 3000) config.startingBalance = 3000;
     return {
       id: row.id,
       name: row.name,
       category: row.category || '',
-      config: row.config,
+      config,
       stats: row.stats,
       diagnostics: row.diagnostics || undefined,
       notes: row.notes || undefined,
