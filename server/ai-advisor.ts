@@ -117,7 +117,7 @@ export function clearChatHistory(): void {
 }
 
 export async function recordAnalysisSuggestions(
-  suggestions: Array<{ parameter: string; currentValue: string | number; suggestedValue: string | number; rationale: string }>,
+  suggestions: Array<{ parameter: string; currentValue: string | number | boolean; suggestedValue: string | number | boolean; rationale: string; expectedImpact?: string }>,
   beforeBacktestId?: string,
   beforeStats?: { returnPct: number; maxDrawdownPct: number; winRate: number; totalTrades: number; profitFactor: number }
 ): Promise<string> {

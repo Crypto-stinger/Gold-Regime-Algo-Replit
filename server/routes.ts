@@ -1584,7 +1584,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
             const topResults = [...recentResults].sort((a, b) => b.stats.returnPct - a.stats.returnPct).slice(0, 5);
             const worstResults = [...recentResults].sort((a, b) => a.stats.returnPct - b.stats.returnPct).slice(0, 3);
 
-            const existingLearnings = await storage.getLearnings(0.3);
+            const existingLearnings = await storage.getLearnings(undefined, 0.3);
             const backtestLearnings = existingLearnings.filter(l =>
               l.category === 'optimization' || l.category === 'backtest_insight'
             ).slice(0, 40);
@@ -2748,8 +2748,8 @@ Respond with ONLY a JSON array of 8 objects:
       await activeCTraderAPI.connect();
 
       const traderInfo = await activeCTraderAPI.getTraderInfo();
-      await activeCTraderAPI.discoverSymbols();
-      await activeCTraderAPI.subscribeSpots();
+      const symbolId = await activeCTraderAPI.findXAUUSDSymbol();
+      await activeCTraderAPI.subscribeSpots(symbolId);
 
       activeLiveTrader = new LiveTrader(activeCTraderAPI);
       registerLiveTrader(activeLiveTrader);

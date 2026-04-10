@@ -57,6 +57,7 @@ function buildMultiTFData(
       garch_volatility: features.garch_volatility,
       garch_forecast: features.garch_forecast,
       mrs_position_multiplier: features.mrs_position_multiplier,
+      sge_premium: features.sge_premium ?? 0,
     });
   }
   return result;

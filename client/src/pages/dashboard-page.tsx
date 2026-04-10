@@ -54,6 +54,7 @@ type LiveStatus = {
     positions: any[];
     dailyPnl: number;
     totalPnl: number;
+    balance: number;
     tradestoday: number;
     consecutiveLosses: number;
     logs: TraderLog[];

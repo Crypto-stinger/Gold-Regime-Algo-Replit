@@ -226,7 +226,7 @@ async function autoFix() {
       logFix("Price seed", "Attempting to seed price from cached spot");
       try {
         if (api && api.currentSpot) {
-          trader.onSpot(api.currentSpot);
+          trader.seedPrice(api.currentSpot);
           logFix("Price seed", `Seeded from cached spot: $${api.currentSpot.bid}`);
         }
       } catch (err: any) {

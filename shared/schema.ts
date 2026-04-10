@@ -246,6 +246,9 @@ export type BacktestResult = {
   dayOfWeekPerformance?: DayOfWeekPerformance[];
   diagnostics: BacktestDiagnostics;
   dataSource: "real" | "synthetic";
+  archived?: boolean;
+  archiveReason?: string | null;
+  label?: string | null;
   createdAt: string;
 };
 

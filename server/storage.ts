@@ -7,8 +7,8 @@ export type JournalEntry = {
   source: "analysis" | "chat";
   suggestions: Array<{
     parameter: string;
-    fromValue: string | number;
-    toValue: string | number;
+    fromValue: string | number | boolean;
+    toValue: string | number | boolean;
     rationale: string;
   }>;
   beforeBacktestId?: string;

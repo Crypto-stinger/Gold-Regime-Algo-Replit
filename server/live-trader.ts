@@ -1,6 +1,7 @@
 import { EventEmitter } from "events";
 import { CTraderAPI, ProtoOATrendbarPeriod, type SpotPrice, type TradeSignal, type Position } from "./ctrader-api";
-import { calcATR, calcEMA, calcBBWidth, calcBBWidthPercentile, calcADX, classifyRegime, calcVolumeProfile, type EnrichedCandle } from "./regime-engine";
+import { calcATR, calcEMA, calcBBWidth, calcBBWidthPercentile, calcADX, classifyRegime, calcVolumeProfile } from "./regime-engine";
+import type { EnrichedCandle } from "../shared/schema";
 import { classifyHMMRegime, isHMMTrained } from "./hmm-engine";
 import { getLastMRSGARCHState, isMRSGARCHTrained, classifyMRSGARCH } from "./mrs-garch";
 import type { Candle, RegimeState } from "../shared/schema";
@@ -102,6 +103,7 @@ export interface LiveTraderState {
   positions: Position[];
   dailyPnl: number;
   totalPnl: number;
+  balance: number;
   tradestoday: number;
   consecutiveLosses: number;
   logs: TradeLog[];
@@ -547,6 +549,10 @@ export class LiveTrader extends EventEmitter {
 
   private firstSpotReceived = false;
 
+  seedPrice(spot: SpotPrice) {
+    this.currentPrice = (spot.bid + spot.ask) / 2;
+  }
+
   private onSpot(spot: SpotPrice) {
     this.currentPrice = (spot.bid + spot.ask) / 2;
     const now = Date.now();
@@ -883,11 +889,11 @@ export class LiveTrader extends EventEmitter {
       bid: spot?.bid,
       ask: spot?.ask,
       spread,
-      atrH1: analysis.atrH1,
-      atrH4: analysis.atrH4,
+      atrH1: analysis.indicators.atrH1,
+      atrH4: analysis.indicators.atrH4,
       regime: this.regime,
-      rangeHigh: analysis.rangeHigh,
-      rangeLow: analysis.rangeLow,
+      rangeHigh: analysis.range.high,
+      rangeLow: analysis.range.low,
       session: LOCKED_PARAMS.sessionMode,
       conditions: condMap,
     }).catch(err => console.error("[Observation] save error:", err.message));
