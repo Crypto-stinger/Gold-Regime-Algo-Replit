@@ -12,7 +12,7 @@ import {
   AlertTriangle, CheckCircle, Loader2, ArrowUpDown, Shield,
   Activity, DollarSign, BarChart3, Clock, Zap, Target,
   ChevronDown, ChevronUp, Eye, EyeOff, Calendar,
-  CircleDot, Radio, Gauge, FlaskConical, Brain, BarChart2
+  CircleDot, Radio, Gauge, FlaskConical, Brain, BarChart2, History
 } from "lucide-react";
 
 interface TradeLog {
@@ -236,6 +236,21 @@ export default function LiveTradingPage() {
     refetchInterval: 30000,
   });
 
+  type TradeHistoryEntry = {
+    id: number;
+    side: string;
+    price: number;
+    regime: string;
+    outcome: string;
+    pnl: number | null;
+    timestamp: string;
+  };
+
+  const { data: tradeHistory } = useQuery<TradeHistoryEntry[]>({
+    queryKey: ["/api/live-trading/trade-history"],
+    refetchInterval: 30000,
+  });
+
   const prevLogsLen = useRef(0);
   useEffect(() => {
     const curLen = status?.trader?.logs?.length || 0;
@@ -366,7 +381,7 @@ export default function LiveTradingPage() {
     const pnlThisWeek = status?.tradeCounts?.pnlThisWeek || 0;
     const pnlThisMonth = status?.tradeCounts?.pnlThisMonth || 0;
     const pnlAllTime = status?.tradeCounts?.pnlAllTime || 0;
-    const startingBalance = status?.startingBalance || 1500;
+    const startingBalance = status?.startingBalance || 3000;
     const accountPnl = (status?.accountPnl && status.accountPnl !== 0) ? status.accountPnl : (balance > 0 ? balance - startingBalance : 0);
 
     return {
@@ -778,6 +793,71 @@ export default function LiveTradingPage() {
                     {positions.map((pos) => (
                       <PositionRow key={pos.positionId} pos={pos} />
                     ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="lt-card" data-testid="card-trade-history">
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <History className="w-4 h-4 text-[#ffaa00]" />
+                    <span className="text-sm font-bold text-white uppercase tracking-wider">Trade History</span>
+                    <Badge className="bg-[#ffaa00]/10 text-[#ffaa00] border-0 text-[10px] font-mono">{tradeHistory?.length || 0}</Badge>
+                  </div>
+                </div>
+                {!tradeHistory || tradeHistory.length === 0 ? (
+                  <div className="py-6 text-center">
+                    <History className="w-8 h-8 text-[#334455] mx-auto mb-2" />
+                    <p className="text-sm text-[#556677] font-mono">No completed trades yet</p>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs font-mono">
+                      <thead>
+                        <tr className="text-[#667788] border-b border-[#1a2535]">
+                          <th className="text-left pb-2 pr-3">Date</th>
+                          <th className="text-left pb-2 pr-3">Side</th>
+                          <th className="text-right pb-2 pr-3">Entry</th>
+                          <th className="text-left pb-2 pr-3">Regime</th>
+                          <th className="text-left pb-2 pr-3">Status</th>
+                          <th className="text-right pb-2">P&L</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {tradeHistory.map((trade) => (
+                          <tr key={trade.id} className="border-b border-[#111a25] hover:bg-[#0d1520]" data-testid={`row-trade-${trade.id}`}>
+                            <td className="py-2 pr-3 text-[#8899aa]">{new Date(trade.timestamp).toLocaleDateString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
+                            <td className="py-2 pr-3">
+                              <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${trade.side === "buy" ? "bg-emerald-500/10 text-emerald-400" : "bg-red-500/10 text-red-400"}`}>
+                                {trade.side.toUpperCase()}
+                              </span>
+                            </td>
+                            <td className="py-2 pr-3 text-right text-white">${trade.price.toFixed(2)}</td>
+                            <td className="py-2 pr-3">
+                              <span className={`text-[10px] ${trade.regime === "trend" ? "text-amber-400" : trade.regime === "range" ? "text-blue-400" : "text-[#667788]"}`}>
+                                {trade.regime}
+                              </span>
+                            </td>
+                            <td className="py-2 pr-3">
+                              <span className="text-[10px] text-emerald-400">{trade.outcome}</span>
+                            </td>
+                            <td className={`py-2 text-right font-bold ${trade.pnl !== null ? (trade.pnl >= 0 ? "text-emerald-400" : "text-red-400") : "text-[#667788]"}`}>
+                              {trade.pnl !== null ? `${trade.pnl >= 0 ? "+" : ""}$${trade.pnl.toFixed(2)}` : "—"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      {tradeHistory.some(t => t.pnl !== null) && (
+                        <tfoot>
+                          <tr className="border-t border-[#1a2535]">
+                            <td colSpan={5} className="py-2 text-right text-[#8899aa] font-bold">Total:</td>
+                            <td className={`py-2 text-right font-bold ${tradeHistory.reduce((s, t) => s + (t.pnl || 0), 0) >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                              {(() => { const total = tradeHistory.reduce((s, t) => s + (t.pnl || 0), 0); return `${total >= 0 ? "+" : ""}$${total.toFixed(2)}`; })()}
+                            </td>
+                          </tr>
+                        </tfoot>
+                      )}
+                    </table>
                   </div>
                 )}
               </div>

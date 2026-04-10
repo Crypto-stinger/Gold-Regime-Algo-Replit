@@ -542,7 +542,7 @@ function LiveTradingStatsPanel() {
   const trader = liveStatus?.trader;
   const tradeCounts = liveStatus?.tradeCounts;
   const brokerBalance = liveStatus?.connection?.balance || liveStatus?.trader?.balance || 0;
-  const startBal = liveStatus?.startingBalance || 1500;
+  const startBal = liveStatus?.startingBalance || 3000;
   const accountPnl = (liveStatus?.accountPnl && liveStatus.accountPnl !== 0) ? liveStatus.accountPnl : (brokerBalance > 0 ? brokerBalance - startBal : 0);
   const gvz = liveStatus?.gvz;
   const cot = liveStatus?.cot;

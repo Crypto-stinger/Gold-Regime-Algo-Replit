@@ -2440,7 +2440,7 @@ Respond with ONLY a JSON array of 8 objects:
 
       const { getLockedParams: getLPForStatus } = await import("./locked-params");
       const lpForStatus = await getLPForStatus();
-      const startingBalance = lpForStatus.startingBalance || 1500;
+      const startingBalance = lpForStatus.startingBalance || 3000;
       const brokerBalance = connectionStatus?.balance || traderState?.balance || 0;
       const accountPnl = brokerBalance > 0 ? brokerBalance - startingBalance : 0;
 
@@ -2456,6 +2456,27 @@ Respond with ONLY a JSON array of 8 objects:
         hmm: hmmInfo,
         mrsGarch: mrsGarchInfo,
       });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/live-trading/trade-history", async (req, res) => {
+    try {
+      const limit = Math.min(parseInt(String(req.query.limit || "40")), 100);
+      const { rows } = await pool.query(
+        `SELECT id, decision, side, price, regime, outcome, pnl, timestamp, notes
+         FROM trade_decisions
+         WHERE decision = 'entry' AND outcome IS NOT NULL
+         ORDER BY timestamp DESC
+         LIMIT $1`,
+        [limit]
+      );
+      res.json(rows.map(r => ({
+        ...r,
+        price: Number(r.price),
+        pnl: r.pnl !== null ? Number(r.pnl) : null,
+      })));
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
