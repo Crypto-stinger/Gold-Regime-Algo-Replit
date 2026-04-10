@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -25,7 +25,7 @@ import {
   FileCheck, CheckCircle2, Shield, RefreshCw, Globe, Newspaper, BarChart3,
   Wifi, WifiOff, Database, CalendarDays, HardDrive, Zap, Brain,
   Sparkles, Play, X, Activity, Trophy, Ban, Search, Trash2, Clock, Eye, Rocket, Save, ArrowRight,
-  Archive, RotateCcw, BookOpen, ChevronDown, ChevronRight,
+  Archive, RotateCcw, BookOpen, ChevronDown, ChevronRight, Lock, Pencil,
 } from "lucide-react";
 import {
   Area, AreaChart, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer,
@@ -83,6 +83,54 @@ type AutoTuneResult = {
 };
 
 type DataMode = "auto" | "csv";
+
+function LockedSlider({ min, max, step, value, onValueChange, "data-testid": testId }: {
+  min: number; max: number; step: number; value: number[];
+  onValueChange: (v: number[]) => void; "data-testid"?: string;
+}) {
+  const [editing, setEditing] = useState(false);
+  const timerRef = useRef<NodeJS.Timeout | null>(null);
+
+  const startEditing = useCallback(() => {
+    setEditing(true);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => setEditing(false), 4000);
+  }, []);
+
+  const handleChange = useCallback((v: number[]) => {
+    onValueChange(v);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => setEditing(false), 4000);
+  }, [onValueChange]);
+
+  useEffect(() => { return () => { if (timerRef.current) clearTimeout(timerRef.current); }; }, []);
+
+  if (!editing) {
+    return (
+      <div
+        className="flex items-center gap-2 h-5 cursor-pointer group"
+        onClick={startEditing}
+        data-testid={testId ? `${testId}-locked` : undefined}
+      >
+        <div className="flex-1 h-1.5 bg-muted rounded-full relative">
+          <div
+            className="absolute h-1.5 bg-primary/30 rounded-full"
+            style={{ width: `${((value[0] - min) / (max - min)) * 100}%` }}
+          />
+        </div>
+        <Pencil className="w-3 h-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="ring-1 ring-primary/30 rounded-md p-1 -m-1">
+      <Slider min={min} max={max} step={step} value={value} onValueChange={handleChange} data-testid={testId} />
+    </div>
+  );
+}
+
+const LS = LockedSlider;
 
 export default function BacktestPage() {
   const [, navigate] = useLocation();
@@ -934,7 +982,7 @@ export default function BacktestPage() {
                               <span className="text-xs font-semibold text-primary">{values.rsiPeriod}</span>
                             </div>
                             <FormControl>
-                              <Slider min={5} max={50} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-rsi-period" />
+                              <LS min={5} max={50} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-rsi-period" />
                             </FormControl>
                           </FormItem>
                         )} />
@@ -945,7 +993,7 @@ export default function BacktestPage() {
                               <span className="text-xs font-semibold text-green-500">&lt;{values.rsiOversold}</span>
                             </div>
                             <FormControl>
-                              <Slider min={10} max={45} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-rsi-oversold" />
+                              <LS min={10} max={45} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-rsi-oversold" />
                             </FormControl>
                           </FormItem>
                         )} />
@@ -956,7 +1004,7 @@ export default function BacktestPage() {
                               <span className="text-xs font-semibold text-red-500">&gt;{values.rsiOverbought}</span>
                             </div>
                             <FormControl>
-                              <Slider min={55} max={90} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-rsi-overbought" />
+                              <LS min={55} max={90} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-rsi-overbought" />
                             </FormControl>
                           </FormItem>
                         )} />
@@ -969,7 +1017,7 @@ export default function BacktestPage() {
                               <span className="text-xs font-semibold text-primary">{values.rsiRewardRatio === 0 ? "RSI exit" : `${values.rsiRewardRatio}:1`}</span>
                             </div>
                             <FormControl>
-                              <Slider min={0} max={10} step={0.5} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-rsi-reward-ratio" />
+                              <LS min={0} max={10} step={0.5} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-rsi-reward-ratio" />
                             </FormControl>
                             <FormDescription className="text-xs">0 = close on opposite RSI signal (matches cTrader bot)</FormDescription>
                           </FormItem>
@@ -981,7 +1029,7 @@ export default function BacktestPage() {
                               <span className="text-xs font-semibold text-red-500">${values.maxDailyLossUSD}</span>
                             </div>
                             <FormControl>
-                              <Slider min={50} max={5000} step={50} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-max-daily-loss-usd" />
+                              <LS min={50} max={5000} step={50} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-max-daily-loss-usd" />
                             </FormControl>
                           </FormItem>
                         )} />
@@ -1007,7 +1055,7 @@ export default function BacktestPage() {
                         <span className="text-sm font-semibold text-primary">${values.startingBalance?.toLocaleString()}</span>
                       </div>
                       <FormControl>
-                        <Slider min={500} max={100000} step={500} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-starting-balance" />
+                        <LS min={500} max={100000} step={500} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-starting-balance" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -1020,7 +1068,7 @@ export default function BacktestPage() {
                         <span className="text-sm font-semibold text-primary">{values.lotSize}</span>
                       </div>
                       <FormControl>
-                        <Slider min={0.01} max={10} step={0.01} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-lot-size" />
+                        <LS min={0.01} max={10} step={0.01} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-lot-size" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -1034,7 +1082,7 @@ export default function BacktestPage() {
                           <span className="text-sm font-semibold text-primary">{values.rewardRatio}:1</span>
                         </div>
                         <FormControl>
-                          <Slider min={1} max={10} step={0.5} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-reward-ratio" />
+                          <LS min={1} max={10} step={0.5} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-reward-ratio" />
                         </FormControl>
                         <FormDescription className="text-xs">Playbook default is 4:1</FormDescription>
                         <FormMessage />
@@ -1050,7 +1098,7 @@ export default function BacktestPage() {
                           <span className="text-sm font-semibold text-primary">{values.maxTradesPerDay}</span>
                         </div>
                         <FormControl>
-                          <Slider min={1} max={5} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-max-trades" />
+                          <LS min={1} max={5} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-max-trades" />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
@@ -1106,7 +1154,7 @@ export default function BacktestPage() {
                           <span className="text-sm font-semibold text-primary">{values.entryWindowBars === 0 ? 'Off' : `${values.entryWindowBars}h`}</span>
                         </div>
                         <FormControl>
-                          <Slider min={0} max={6} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-entry-window" />
+                          <LS min={0} max={6} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-entry-window" />
                         </FormControl>
                         <p className="text-xs text-muted-foreground">Only trade in the first N hours after session opens (0 = no limit)</p>
                         <FormMessage />
@@ -1132,7 +1180,7 @@ export default function BacktestPage() {
                         <span className="text-sm font-semibold text-primary">{values.atrPeriod}</span>
                       </div>
                       <FormControl>
-                        <Slider min={5} max={50} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-atr-period" />
+                        <LS min={5} max={50} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-atr-period" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -1145,7 +1193,7 @@ export default function BacktestPage() {
                         <span className="text-sm font-semibold text-primary">{values.atrStopMultiplier}x</span>
                       </div>
                       <FormControl>
-                        <Slider min={0.5} max={4} step={0.1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-atr-multiplier" />
+                        <LS min={0.5} max={4} step={0.1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-atr-multiplier" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -1158,7 +1206,7 @@ export default function BacktestPage() {
                         <span className="text-sm font-semibold text-primary">{values.expansionThreshold}x</span>
                       </div>
                       <FormControl>
-                        <Slider min={1.05} max={2} step={0.05} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-expansion-threshold" />
+                        <LS min={1.05} max={2} step={0.05} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-expansion-threshold" />
                       </FormControl>
                       <FormDescription className="text-xs">ATR vs avg — above this = trend regime</FormDescription>
                       <FormMessage />
@@ -1172,7 +1220,7 @@ export default function BacktestPage() {
                         <span className="text-sm font-semibold text-primary">{(values.compressionThreshold * 100).toFixed(1)}%</span>
                       </div>
                       <FormControl>
-                        <Slider min={0.005} max={0.05} step={0.001} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-compression" />
+                        <LS min={0.005} max={0.05} step={0.001} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-compression" />
                       </FormControl>
                       <FormDescription className="text-xs">Normalized BB width below this = compressed</FormDescription>
                       <FormMessage />
@@ -1197,7 +1245,7 @@ export default function BacktestPage() {
                         <span className="text-sm font-semibold text-primary">{(values.midpointBandPct * 100).toFixed(0)}%</span>
                       </div>
                       <FormControl>
-                        <Slider min={0.05} max={0.40} step={0.01} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-midpoint-band" />
+                        <LS min={0.05} max={0.40} step={0.01} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-midpoint-band" />
                       </FormControl>
                       <FormDescription className="text-xs">% of range around midpoint where no trades taken</FormDescription>
                       <FormMessage />
@@ -1211,7 +1259,7 @@ export default function BacktestPage() {
                         <span className="text-sm font-semibold text-primary">{values.wickRatio}x</span>
                       </div>
                       <FormControl>
-                        <Slider min={0.3} max={5} step={0.1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-wick-ratio" />
+                        <LS min={0.3} max={5} step={0.1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-wick-ratio" />
                       </FormControl>
                       <FormDescription className="text-xs">Min wick-to-body ratio for valid rejection candle</FormDescription>
                       <FormMessage />
@@ -1225,7 +1273,7 @@ export default function BacktestPage() {
                         <span className="text-sm font-semibold text-primary">{values.retestBuffer}</span>
                       </div>
                       <FormControl>
-                        <Slider min={0.5} max={50} step={0.5} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-retest-buffer" />
+                        <LS min={0.5} max={50} step={0.5} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-retest-buffer" />
                       </FormControl>
                       <FormDescription className="text-xs">Buffer for near-level detection and acceptance</FormDescription>
                       <FormMessage />
@@ -1239,7 +1287,7 @@ export default function BacktestPage() {
                         <span className="text-sm font-semibold text-primary">{values.minRangeATR}x</span>
                       </div>
                       <FormControl>
-                        <Slider min={0} max={10} step={0.5} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-min-range-atr" />
+                        <LS min={0} max={10} step={0.5} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-min-range-atr" />
                       </FormControl>
                       <FormDescription className="text-xs">Skip ranges narrower than this multiple of H1 ATR</FormDescription>
                       <FormMessage />
@@ -1253,7 +1301,7 @@ export default function BacktestPage() {
                         <span className="text-sm font-semibold text-primary">{values.maxTrendATRRatio}x</span>
                       </div>
                       <FormControl>
-                        <Slider min={1} max={20} step={0.5} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-max-trend-atr" />
+                        <LS min={1} max={20} step={0.5} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-max-trend-atr" />
                       </FormControl>
                       <FormDescription className="text-xs">Block trend entries when H4 ATR exceeds this multiple of average</FormDescription>
                       <FormMessage />
@@ -1267,7 +1315,7 @@ export default function BacktestPage() {
                         <span className="text-sm font-semibold text-primary">{values.rangeWidthBars}</span>
                       </div>
                       <FormControl>
-                        <Slider min={5} max={30} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-range-width" />
+                        <LS min={5} max={30} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-range-width" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -1291,7 +1339,7 @@ export default function BacktestPage() {
                         <span className="text-sm font-semibold text-primary">{values.newsBeforeMin}</span>
                       </div>
                       <FormControl>
-                        <Slider min={0} max={180} step={15} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-news-before" />
+                        <LS min={0} max={180} step={15} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-news-before" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -1303,7 +1351,7 @@ export default function BacktestPage() {
                         <span className="text-sm font-semibold text-primary">{values.newsAfterMin}</span>
                       </div>
                       <FormControl>
-                        <Slider min={0} max={180} step={15} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-news-after" />
+                        <LS min={0} max={180} step={15} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-news-after" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -1348,7 +1396,7 @@ export default function BacktestPage() {
                             <span className="text-sm font-semibold text-primary">{values.gapThresholdAtr}x</span>
                           </div>
                           <FormControl>
-                            <Slider min={0.1} max={2} step={0.1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-gap-threshold" />
+                            <LS min={0.1} max={2} step={0.1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-gap-threshold" />
                           </FormControl>
                           <FormDescription className="text-xs">Gap size relative to ATR to trigger filter</FormDescription>
                           <FormMessage />
@@ -1361,7 +1409,7 @@ export default function BacktestPage() {
                             <span className="text-sm font-semibold text-primary">{values.gapCooldownBars}</span>
                           </div>
                           <FormControl>
-                            <Slider min={1} max={8} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-gap-cooldown" />
+                            <LS min={1} max={8} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-gap-cooldown" />
                           </FormControl>
                           <FormDescription className="text-xs">H1 bars to wait after a gap before trading</FormDescription>
                           <FormMessage />
@@ -1427,7 +1475,7 @@ export default function BacktestPage() {
                           <span className="text-sm font-semibold text-primary">{values.trailingStopTriggerR}R</span>
                         </div>
                         <FormControl>
-                          <Slider min={0.5} max={5} step={0.25} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-trailing-trigger" />
+                          <LS min={0.5} max={5} step={0.25} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-trailing-trigger" />
                         </FormControl>
                         <FormDescription className="text-xs">Move stop to breakeven when unrealized profit reaches this R-multiple</FormDescription>
                       </FormItem>
@@ -1441,7 +1489,7 @@ export default function BacktestPage() {
                         <span className="text-sm font-semibold text-primary">{values.riskPerTradePct}%</span>
                       </div>
                       <FormControl>
-                        <Slider min={0.5} max={5} step={0.25} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-risk-per-trade" />
+                        <LS min={0.5} max={5} step={0.25} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-risk-per-trade" />
                       </FormControl>
                       <FormDescription className="text-xs">% of current balance risked per trade (position sizing)</FormDescription>
                     </FormItem>
@@ -1476,7 +1524,7 @@ export default function BacktestPage() {
                         <span className="text-sm font-semibold text-destructive">{values.maxDailyLossPct}%</span>
                       </div>
                       <FormControl>
-                        <Slider min={0.5} max={10} step={0.5} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-max-daily-loss" />
+                        <LS min={0.5} max={10} step={0.5} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-max-daily-loss" />
                       </FormControl>
                       <FormDescription className="text-xs">Stop trading for the day when realized loss reaches this % of starting balance</FormDescription>
                     </FormItem>
@@ -1490,7 +1538,7 @@ export default function BacktestPage() {
                           <span className="text-sm font-semibold text-destructive">{values.maxConsecutiveLosses}</span>
                         </div>
                         <FormControl>
-                          <Slider min={1} max={10} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-max-consec-losses" />
+                          <LS min={1} max={10} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-max-consec-losses" />
                         </FormControl>
                       </FormItem>
                     )} />
@@ -1502,7 +1550,7 @@ export default function BacktestPage() {
                           <span className="text-sm font-semibold text-primary">{values.postLossCooldownBars}</span>
                         </div>
                         <FormControl>
-                          <Slider min={0} max={10} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-cooldown-bars" />
+                          <LS min={0} max={10} step={1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-cooldown-bars" />
                         </FormControl>
                       </FormItem>
                     )} />
@@ -1529,7 +1577,7 @@ export default function BacktestPage() {
                           <span className="text-sm font-semibold text-amber-600">{values.reducedRiskPerTradePct}%</span>
                         </div>
                         <FormControl>
-                          <Slider min={0.1} max={5} step={0.1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-reduced-risk" />
+                          <LS min={0.1} max={5} step={0.1} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-reduced-risk" />
                         </FormControl>
                         <FormDescription className="text-xs">Risk % used on the first trade after a loss</FormDescription>
                       </FormItem>
@@ -1543,7 +1591,7 @@ export default function BacktestPage() {
                         <span className="text-sm font-semibold text-primary">{values.secondTradeRiskFactor}x</span>
                       </div>
                       <FormControl>
-                        <Slider min={0.1} max={1} step={0.05} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-second-trade-factor" />
+                        <LS min={0.1} max={1} step={0.05} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-second-trade-factor" />
                       </FormControl>
                       <FormDescription className="text-xs">Multiply risk by this on 2nd+ trade of the day</FormDescription>
                     </FormItem>
@@ -1570,7 +1618,7 @@ export default function BacktestPage() {
                             <span className="text-sm font-semibold text-primary">{values.atrRiskScaleThreshold}x</span>
                           </div>
                           <FormControl>
-                            <Slider min={1.05} max={3} step={0.05} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-atr-threshold" />
+                            <LS min={1.05} max={3} step={0.05} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-atr-threshold" />
                           </FormControl>
                         </FormItem>
                       )} />
@@ -1582,7 +1630,7 @@ export default function BacktestPage() {
                             <span className="text-sm font-semibold text-primary">{values.atrRiskScaleFactor}x</span>
                           </div>
                           <FormControl>
-                            <Slider min={0.1} max={1} step={0.05} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-atr-scale-factor" />
+                            <LS min={0.1} max={1} step={0.05} value={[field.value]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-atr-scale-factor" />
                           </FormControl>
                         </FormItem>
                       )} />
@@ -1607,7 +1655,7 @@ export default function BacktestPage() {
                           <span className="text-sm font-semibold text-primary">${values.spreadPoints?.toFixed(2) ?? '0.30'}</span>
                         </div>
                         <FormControl>
-                          <Slider min={0} max={5} step={0.05} value={[field.value ?? 0.3]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-spread" />
+                          <LS min={0} max={5} step={0.05} value={[field.value ?? 0.3]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-spread" />
                         </FormControl>
                         <FormDescription className="text-xs">Bid/Ask spread in points</FormDescription>
                       </FormItem>
@@ -1620,7 +1668,7 @@ export default function BacktestPage() {
                           <span className="text-sm font-semibold text-primary">${values.slippagePoints?.toFixed(2) ?? '0.10'}</span>
                         </div>
                         <FormControl>
-                          <Slider min={0} max={5} step={0.05} value={[field.value ?? 0.1]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-slippage" />
+                          <LS min={0} max={5} step={0.05} value={[field.value ?? 0.1]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-slippage" />
                         </FormControl>
                         <FormDescription className="text-xs">Execution slippage in points</FormDescription>
                       </FormItem>
@@ -1633,7 +1681,7 @@ export default function BacktestPage() {
                           <span className="text-sm font-semibold text-primary">${values.commissionPerLot?.toFixed(0) ?? '0'}</span>
                         </div>
                         <FormControl>
-                          <Slider min={0} max={50} step={1} value={[field.value ?? 0]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-commission" />
+                          <LS min={0} max={50} step={1} value={[field.value ?? 0]} onValueChange={([v]) => field.onChange(v)} data-testid="slider-commission" />
                         </FormControl>
                         <FormDescription className="text-xs">Per-lot commission ($)</FormDescription>
                       </FormItem>
