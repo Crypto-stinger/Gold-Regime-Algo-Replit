@@ -119,7 +119,11 @@ export default function BacktestPage() {
     enabled: !!activeResultId,
     staleTime: 0,
     refetchOnMount: "always",
+    retry: 2,
   });
+
+  const activeSummary = backtests?.find(b => b.id === activeResultId);
+  const displayStats = fullResult?.stats ?? activeSummary?.stats ?? null;
 
   const { data: archivedBacktests } = useQuery<BacktestSummary[]>({
     queryKey: ["/api/backtests/archived"],
@@ -1961,7 +1965,7 @@ export default function BacktestPage() {
 
       {/* Backtest Results Section */}
       <div id="backtest-results" className="px-6 pb-6">
-        {(fullResult || loadingResult) && (
+        {(fullResult || loadingResult || displayStats) && (
           <div className="space-y-6 mt-6 pt-6 border-t">
             <div className="flex items-center justify-between gap-4 flex-wrap">
               <div>
@@ -2001,7 +2005,7 @@ export default function BacktestPage() {
             </div>
 
             {(() => {
-              const stats = fullResult?.stats;
+              const stats = displayStats;
               const recentTrades = fullResult?.trades.slice(-10).reverse() ?? [];
               const regimePie = fullResult ? [
                 { name: "Range", value: fullResult.regimeCounts.range, fill: "hsl(200,70%,45%)" },
@@ -2025,7 +2029,7 @@ export default function BacktestPage() {
                               <div className={`text-2xl font-bold leading-tight ${stats && stats.netPnl >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`} data-testid="value-final-balance">
                                 {stats ? `$${stats.finalBalance.toLocaleString()}` : "--"}
                               </div>
-                              {stats && <div className="text-xs text-muted-foreground mt-0.5">Started ${fullResult!.config.startingBalance.toLocaleString()}</div>}
+                              {stats && (fullResult?.config?.startingBalance || activeSummary?.config?.startingBalance) && <div className="text-xs text-muted-foreground mt-0.5">Started ${(fullResult?.config?.startingBalance ?? activeSummary?.config?.startingBalance ?? 0).toLocaleString()}</div>}
                             </div>
                             <div className="w-9 h-9 rounded-md bg-primary/10 flex items-center justify-center shrink-0 mt-0.5">
                               {stats && stats.netPnl >= 0 ? <TrendingUp className="w-4 h-4 text-primary" /> : <TrendingDown className="w-4 h-4 text-primary" />}
