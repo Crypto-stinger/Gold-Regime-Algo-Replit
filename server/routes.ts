@@ -24,15 +24,42 @@ import { getWatchdogStatus } from "./system-watchdog";
 let activeCTraderAPI: CTraderAPI | null = null;
 let activeLiveTrader: LiveTrader | null = null;
 let connectionInProgress = false;
+let lastConnectionAttempt = 0;
+let rateLimitCooldownUntil = 0;
+
+const MIN_CONNECTION_INTERVAL_MS = 30_000;
+const RATE_LIMIT_COOLDOWN_MS = 5 * 60 * 1000;
+
+function isRateLimited(err: any): boolean {
+  return err?.message?.includes("BLOCKED_PAYLOAD_TYPE") || err?.message?.includes("rate limit");
+}
+
+function canAttemptConnection(source: string): boolean {
+  if (connectionInProgress) {
+    console.log(`[${source}] Connection already in progress — skipping`);
+    return false;
+  }
+  const now = Date.now();
+  if (now < rateLimitCooldownUntil) {
+    const remainSec = Math.ceil((rateLimitCooldownUntil - now) / 1000);
+    console.log(`[${source}] Rate-limit cooldown active — ${remainSec}s remaining, skipping`);
+    return false;
+  }
+  if (now - lastConnectionAttempt < MIN_CONNECTION_INTERVAL_MS) {
+    const remainSec = Math.ceil((MIN_CONNECTION_INTERVAL_MS - (now - lastConnectionAttempt)) / 1000);
+    console.log(`[${source}] Too soon since last attempt — ${remainSec}s remaining, skipping`);
+    return false;
+  }
+  return true;
+}
 
 export function getActiveCTraderAPI() { return activeCTraderAPI; }
 export function getActiveLiveTrader() { return activeLiveTrader; }
+export function isConnectionCoolingDown(): boolean { return Date.now() < rateLimitCooldownUntil; }
 
 export async function autoConnectAndTrade(): Promise<void> {
-  if (connectionInProgress) {
-    console.log("[auto-connect] Connection already in progress — skipping");
-    return;
-  }
+  if (!canAttemptConnection("auto-connect")) return;
+
   const clientId = process.env.CTRADER_CLIENT_ID;
   const clientSecret = process.env.CTRADER_CLIENT_SECRET;
   const accessToken = process.env.CTRADER_ACCESS_TOKEN;
@@ -64,8 +91,9 @@ export async function autoConnectAndTrade(): Promise<void> {
     isLive: process.env.CTRADER_IS_LIVE === "true",
   };
 
-  const MAX_RETRIES = 6;
+  const MAX_RETRIES = 3;
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+    lastConnectionAttempt = Date.now();
     try {
       console.log(`[auto-connect] Connecting to cTrader (attempt ${attempt}/${MAX_RETRIES})...`);
 
@@ -92,8 +120,8 @@ export async function autoConnectAndTrade(): Promise<void> {
       return;
     } catch (err: any) {
       const isCantRoute = err.message?.includes("CANT_ROUTE_REQUEST");
-      const isTimeout = err.message?.includes("Timeout");
-      console.error(`[auto-connect] Attempt ${attempt}/${MAX_RETRIES} failed: ${err.message}${isCantRoute ? " (another session may be active — will retry with longer delay)" : ""}`);
+      console.error(`[auto-connect] Attempt ${attempt}/${MAX_RETRIES} failed: ${err.message}`);
+
       if (activeLiveTrader) {
         try { activeLiveTrader.stop(); } catch {}
         activeLiveTrader = null;
@@ -103,12 +131,19 @@ export async function autoConnectAndTrade(): Promise<void> {
         try { activeCTraderAPI.disconnect(); } catch {}
         activeCTraderAPI = null;
       }
+
+      if (isRateLimited(err)) {
+        rateLimitCooldownUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+        console.log(`[auto-connect] Rate-limited by cTrader — entering ${RATE_LIMIT_COOLDOWN_MS / 60000}min cooldown. No connection attempts until ${new Date(rateLimitCooldownUntil).toLocaleTimeString()}`);
+        break;
+      }
+
       if (attempt < MAX_RETRIES) {
-        const delay = isCantRoute ? 15000 * attempt : 5000 * attempt;
+        const delay = isCantRoute ? 30000 * attempt : 15000 * attempt;
         console.log(`[auto-connect] Retrying in ${delay / 1000}s...`);
         await new Promise(resolve => setTimeout(resolve, delay));
       } else {
-        console.error(`[auto-connect] All ${MAX_RETRIES} attempts failed. Will rely on watchdog for reconnection.`);
+        console.error(`[auto-connect] All ${MAX_RETRIES} attempts failed. Watchdog will retry after cooldown.`);
       }
     }
   }
@@ -2278,8 +2313,13 @@ Respond with ONLY a JSON array of 8 objects:
 
   app.post("/api/live-trading/connect", async (req, res) => {
     try {
+      const now = Date.now();
       if (connectionInProgress) {
         return res.status(409).json({ error: "Connection already in progress. Please wait." });
+      }
+      if (now < rateLimitCooldownUntil) {
+        const remainSec = Math.ceil((rateLimitCooldownUntil - now) / 1000);
+        return res.status(429).json({ error: `Rate-limited by cTrader. Please wait ${remainSec} seconds before trying again.` });
       }
 
       const clientId = req.body.clientId || process.env.CTRADER_CLIENT_ID;
@@ -2293,6 +2333,7 @@ Respond with ONLY a JSON array of 8 objects:
       }
 
       connectionInProgress = true;
+      lastConnectionAttempt = now;
 
       if (activeCTraderAPI?.isConnected) {
         activeCTraderAPI.disconnect();
@@ -2300,6 +2341,7 @@ Respond with ONLY a JSON array of 8 objects:
 
       const parsedAccountId = parseInt(accountId);
       if (isNaN(parsedAccountId) || parsedAccountId <= 0) {
+        connectionInProgress = false;
         return res.status(400).json({ error: "Invalid accountId — must be a positive number" });
       }
 
@@ -2329,11 +2371,15 @@ Respond with ONLY a JSON array of 8 objects:
       });
     } catch (err: any) {
       connectionInProgress = false;
+      if (isRateLimited(err)) {
+        rateLimitCooldownUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+        console.log(`[manual-connect] Rate-limited — ${RATE_LIMIT_COOLDOWN_MS / 60000}min cooldown active`);
+      }
       if (activeCTraderAPI) {
         try { activeCTraderAPI.disconnect(); } catch {}
         activeCTraderAPI = null;
       }
-      res.status(500).json({ error: err.message });
+      res.status(isRateLimited(err) ? 429 : 500).json({ error: err.message });
     }
   });
 

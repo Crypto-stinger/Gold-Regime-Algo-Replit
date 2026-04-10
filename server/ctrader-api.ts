@@ -744,12 +744,12 @@ export class CTraderAPI extends EventEmitter {
   private scheduleReconnect() {
     if (this.reconnectTimer || this._intentionalDisconnect) return;
     this._reconnectAttempts++;
-    if (this._reconnectAttempts > 15) {
+    if (this._reconnectAttempts > 5) {
       console.log(`[cTrader] Stopping internal reconnect after ${this._reconnectAttempts} attempts — relying on watchdog`);
       return;
     }
-    const delay = Math.min(5000 * Math.pow(2, this._reconnectAttempts - 1), 120000);
-    console.log(`[cTrader] Scheduling reconnect in ${(delay / 1000).toFixed(1)}s (attempt ${this._reconnectAttempts})...`);
+    const delay = Math.min(30000 * Math.pow(2, this._reconnectAttempts - 1), 300000);
+    console.log(`[cTrader] Scheduling reconnect in ${(delay / 1000).toFixed(1)}s (attempt ${this._reconnectAttempts}/5)...`);
     this.reconnectTimer = setTimeout(async () => {
       this.reconnectTimer = null;
       try {
@@ -766,7 +766,12 @@ export class CTraderAPI extends EventEmitter {
         this._reconnectAttempts = 0;
         this.emit("reconnected");
       } catch (e: any) {
-        console.error(`[cTrader] Reconnect attempt ${this._reconnectAttempts} failed: ${e.message}`);
+        const isRateLimit = e.message?.includes("BLOCKED_PAYLOAD_TYPE") || e.message?.includes("rate limit");
+        console.error(`[cTrader] Reconnect attempt ${this._reconnectAttempts}/5 failed: ${e.message}`);
+        if (isRateLimit) {
+          console.log("[cTrader] Rate-limited — stopping internal reconnect, relying on watchdog");
+          return;
+        }
         this.scheduleReconnect();
       }
     }, delay);

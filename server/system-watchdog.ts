@@ -1,4 +1,4 @@
-import { getActiveCTraderAPI, getActiveLiveTrader, autoConnectAndTrade } from "./routes";
+import { getActiveCTraderAPI, getActiveLiveTrader, autoConnectAndTrade, isConnectionCoolingDown } from "./routes";
 import { autoRefreshIfStale, getCachedData, getDataFreshness } from "./data-fetcher";
 
 
@@ -39,10 +39,10 @@ const state: WatchdogState = {
 
 const MAX_EVENTS = 100;
 const MAX_FIXES = 50;
-const MAX_RECONNECT_ATTEMPTS = 5;
+const MAX_RECONNECT_ATTEMPTS = 3;
 const MAX_DATA_REFRESH_ATTEMPTS = 3;
-const WATCHDOG_INTERVAL = 2 * 60 * 1000;
-const RECONNECT_COOLDOWN_MS = 10 * 60 * 1000;
+const WATCHDOG_INTERVAL = 3 * 60 * 1000;
+const RECONNECT_COOLDOWN_MS = 15 * 60 * 1000;
 let lastReconnectReset: number = 0;
 
 let watchdogTimer: NodeJS.Timeout | null = null;
@@ -199,7 +199,9 @@ async function autoFix() {
 
   const needsConnect = (!api && process.env.CTRADER_CLIENT_ID) || (api && !api.isConnected);
 
-  if (needsConnect && state.reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
+  if (needsConnect && isConnectionCoolingDown()) {
+    console.log("[Watchdog] Skipping cTrader reconnect — global rate-limit cooldown active");
+  } else if (needsConnect && state.reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
     state.reconnectAttempts++;
     const label = api ? "cTrader reconnect" : "cTrader init";
     logFix(label, `Attempt ${state.reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS}`);
