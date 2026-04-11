@@ -23,10 +23,30 @@ export default function StrategyPage() {
     queryKey: ["/api/locked-params"],
   });
 
+  const { data: changelog } = useQuery<any[]>({
+    queryKey: ["/api/locked-params/changelog"],
+  });
+
   const champion = leaderboard
     ? leaderboard.reduce((safest, e) => e.stats.maxDrawdownPct < safest.stats.maxDrawdownPct ? e : safest, leaderboard[0])
     : undefined;
   const c = champion?.config as Record<string, any> | undefined;
+
+  const lastChange = changelog && changelog.length > 0 ? changelog[0] : null;
+  const sourceLabel = lastChange?.source === "ai_advisor" ? "Set by AI Advisor" :
+    lastChange?.source === "backtest_apply" ? "Applied from Backtest" :
+    lastChange?.source === "champion_apply" ? "Applied from Strategy Page" :
+    lastChange?.source === "auto_tuner" ? "Auto-Tuned" :
+    lastChange?.source === "user" ? "Manual Update" : "System Default";
+
+  const keyCompareFields = ['rewardRatio', 'atrStopMultiplier', 'compressionThreshold', 'expansionThreshold', 'riskPerTradePct', 'sessionMode'];
+  const activeMatchesChampion = activeParams && c
+    ? keyCompareFields.every(k => String(activeParams[k]) === String(c[k]))
+    : false;
+
+  const mismatchedParams = activeParams && c
+    ? keyCompareFields.filter(k => String(activeParams[k]) !== String(c[k]))
+    : [];
 
   const handleDownload = async () => {
     if (!champion) return;
@@ -52,10 +72,14 @@ export default function StrategyPage() {
       const { startDate, endDate, executionTimeframe, startingBalance, dataSource, ...params } = config;
       params.leverage = 10;
       params.maxDrawdownPct = 25;
+      params._source = "champion_apply";
+      params._rationale = `Applied Champion strategy from Strategy page (${champion?.stats.returnPct}% return, ${champion?.stats.maxDrawdownPct}% DD)`;
       await apiRequest("PUT", "/api/locked-params", params);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/locked-params"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/locked-params/changelog"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/active-strategy-summary"] });
       toast({ title: "Strategy applied to live trading!", description: "Parameters updated. The live trader will use these settings." });
     },
     onError: () => {
@@ -76,6 +100,57 @@ export default function StrategyPage() {
       </div>
 
       <div className="p-6 space-y-5 max-w-4xl">
+
+        {activeParams && (
+          <Card className="border-primary/30 bg-gradient-to-r from-primary/5 to-transparent" data-testid="active-strategy-status">
+            <CardHeader className="pb-2">
+              <div className="flex items-center gap-2">
+                <Activity className="w-5 h-5 text-primary" />
+                <CardTitle className="text-base">Currently Active on Live Trading</CardTitle>
+                {activeMatchesChampion ? (
+                  <Badge className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-xs ml-auto" data-testid="badge-strategy-match">
+                    Matches Champion
+                  </Badge>
+                ) : c ? (
+                  <Badge className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30 text-xs ml-auto" data-testid="badge-strategy-mismatch">
+                    Different from Champion
+                  </Badge>
+                ) : null}
+              </div>
+              <p className="text-xs text-muted-foreground mt-1">
+                These are the exact parameters your live trader and AI advisor are using right now.
+                {lastChange && (
+                  <span className="font-medium text-foreground"> Last changed: {sourceLabel}{lastChange.timestamp ? ` on ${new Date(lastChange.timestamp).toLocaleDateString()}` : ""}</span>
+                )}
+              </p>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                {[
+                  { label: "RR", value: `${activeParams.rewardRatio}:1`, key: "rewardRatio" },
+                  { label: "ATR Stop", value: `${activeParams.atrStopMultiplier}x`, key: "atrStopMultiplier" },
+                  { label: "Risk", value: `${activeParams.riskPerTradePct}%`, key: "riskPerTradePct" },
+                  { label: "Session", value: activeParams.sessionMode, key: "sessionMode" },
+                  { label: "Expansion", value: `${activeParams.expansionThreshold}x`, key: "expansionThreshold" },
+                  { label: "Compression", value: activeParams.compressionThreshold, key: "compressionThreshold" },
+                ].map(({ label, value, key }) => (
+                  <div key={label} className={`rounded-md p-2.5 text-center border ${mismatchedParams.includes(key) ? "bg-amber-500/10 border-amber-500/30" : "bg-muted/40 border-transparent"}`}>
+                    <div className="text-[10px] text-muted-foreground">{label}</div>
+                    <div className="font-mono font-semibold text-xs">{value}</div>
+                    {mismatchedParams.includes(key) && c && (
+                      <div className="text-[9px] text-amber-600 dark:text-amber-400 mt-0.5">Champion: {key === "sessionMode" ? c[key] : key === "compressionThreshold" ? c[key] : key === "rewardRatio" ? `${c[key]}:1` : key === "riskPerTradePct" ? `${c[key]}%` : `${c[key]}x`}</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+              {lastChange?.rationale && (
+                <div className="text-xs text-muted-foreground italic border-l-2 border-primary/30 pl-2">
+                  "{lastChange.rationale}"
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
         {isLoading ? (
           <Card className="border-amber-500/30">

@@ -322,6 +322,40 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  app.get("/api/active-strategy-summary", async (_req, res) => {
+    try {
+      const params = await getLockedParams();
+      const changelog = await storage.listParamChangelog(1);
+      const lastChange = changelog.length > 0 ? changelog[0] : null;
+      const results = await storage.listBacktestResults();
+      const matchingBacktest = results.find(r => {
+        const cfg = r.config as Record<string, any>;
+        const keyParams = ['rewardRatio', 'atrStopMultiplier', 'compressionThreshold', 'expansionThreshold', 'riskPerTradePct', 'sessionMode'];
+        return keyParams.every(k => String(cfg[k]) === String(params[k]));
+      });
+      res.json({
+        params,
+        lastChange: lastChange ? {
+          source: lastChange.source || lastChange.changed_by,
+          timestamp: lastChange.timestamp,
+          changedKeys: lastChange.changed_keys || lastChange.changedKeys,
+          rationale: lastChange.rationale,
+        } : null,
+        matchingBacktest: matchingBacktest ? {
+          id: matchingBacktest.id,
+          returnPct: matchingBacktest.stats.returnPct,
+          maxDrawdownPct: matchingBacktest.stats.maxDrawdownPct,
+          winRate: matchingBacktest.stats.winRate,
+          totalTrades: matchingBacktest.stats.totalTrades,
+          profitFactor: matchingBacktest.stats.profitFactor,
+          label: matchingBacktest.label,
+        } : null,
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   app.put("/api/locked-params", async (req, res) => {
     try {
       const allowedKeys = new Set([

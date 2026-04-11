@@ -1521,7 +1521,21 @@ export async function getChatResponse(
   try {
     const { getLockedParams: getLP } = await import("./locked-params");
     const lp = await getLP();
-    lockedParamsContext = `\n\nCURRENT LOCKED PARAMS (live production):\n${JSON.stringify(lp, null, 2)}`;
+    const { storage: st } = await import("./storage");
+    const cl = await st.listParamChangelog(1);
+    const lastCh = cl.length > 0 ? cl[0] : null;
+    const src = lastCh?.source === "ai_advisor" ? "AI Advisor" :
+      lastCh?.source === "backtest_apply" ? "Backtest Apply" :
+      lastCh?.source === "champion_apply" ? "Strategy Page (Champion)" :
+      lastCh?.source === "auto_tuner" ? "Auto-Tuner" :
+      lastCh?.source === "user" ? "Manual Update" : "System Default";
+    lockedParamsContext = `\n\nCURRENT ACTIVE STRATEGY (these are the LIVE locked params being traded right now):`;
+    if (lastCh) {
+      lockedParamsContext += `\nLast changed by: ${src}${lastCh.timestamp ? ` on ${new Date(lastCh.timestamp).toISOString().split('T')[0]}` : ''}`;
+      if (lastCh.rationale) lockedParamsContext += `\nRationale: "${lastCh.rationale}"`;
+      if (lastCh.changed_keys || lastCh.changedKeys) lockedParamsContext += `\nChanged fields: ${JSON.stringify(lastCh.changed_keys || lastCh.changedKeys)}`;
+    }
+    lockedParamsContext += `\nParameters:\n${JSON.stringify(lp, null, 2)}`;
   } catch { }
   let analystContext = '';
   try {

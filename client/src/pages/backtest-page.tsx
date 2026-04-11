@@ -82,6 +82,25 @@ type AutoTuneResult = {
   message: string;
 };
 
+type ActiveStrategySummary = {
+  params: Record<string, any>;
+  lastChange: {
+    source: string;
+    timestamp: string;
+    changedKeys: string[];
+    rationale: string;
+  } | null;
+  matchingBacktest: {
+    id: string;
+    returnPct: number;
+    maxDrawdownPct: number;
+    winRate: number;
+    totalTrades: number;
+    profitFactor: number;
+    label: string | null;
+  } | null;
+};
+
 type DataMode = "auto" | "csv";
 
 function LockedSlider({ min, max, step, value, onValueChange, "data-testid": testId }: {
@@ -263,11 +282,16 @@ export default function BacktestPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/locked-params"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/active-strategy-summary"] });
       toast({ title: "Strategy applied to live trading", description: "Locked parameters updated. The live trader will use these settings." });
     },
     onError: (err: Error) => {
       toast({ title: "Failed to apply", description: err.message, variant: "destructive" });
     },
+  });
+
+  const { data: activeStrategy } = useQuery<ActiveStrategySummary>({
+    queryKey: ["/api/active-strategy-summary"],
   });
 
   const { data: marketStatus, refetch: refetchStatus } = useQuery<MarketStatus>({
@@ -601,6 +625,55 @@ export default function BacktestPage() {
           XAUUSD backtesting lab — regime classifier or RSI bot strategy with live data, risk controls, and AI optimization
         </p>
       </div>
+
+      {activeStrategy && (
+        <div className="mx-6 mt-4 p-4 rounded-lg border border-emerald-500/30 bg-emerald-500/5" data-testid="active-strategy-banner">
+          <div className="flex items-center gap-2 mb-2">
+            <Shield className="w-4 h-4 text-emerald-500" />
+            <span className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">Active Strategy</span>
+            {activeStrategy.lastChange && (
+              <Badge variant="outline" className="text-[10px] border-emerald-500/30 text-emerald-600 dark:text-emerald-400 ml-auto">
+                {activeStrategy.lastChange.source === "ai_advisor" ? "Set by AI" :
+                 activeStrategy.lastChange.source === "backtest_apply" ? "Applied from Backtest" :
+                 activeStrategy.lastChange.source === "champion_apply" ? "Applied from Champion" :
+                 activeStrategy.lastChange.source === "auto_tuner" ? "Auto-Tuned" :
+                 "Manual Update"}
+                {activeStrategy.lastChange.timestamp && ` · ${new Date(activeStrategy.lastChange.timestamp).toLocaleDateString()}`}
+              </Badge>
+            )}
+          </div>
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-xs">
+            {[
+              { label: "RR", value: `${activeStrategy.params.rewardRatio}:1` },
+              { label: "ATR Stop", value: `${activeStrategy.params.atrStopMultiplier}x` },
+              { label: "Risk", value: `${activeStrategy.params.riskPerTradePct}%` },
+              { label: "Session", value: activeStrategy.params.sessionMode },
+              { label: "Expansion", value: `${activeStrategy.params.expansionThreshold}x` },
+              { label: "Max DD", value: `${activeStrategy.params.maxDrawdownPct}%` },
+            ].map(({ label, value }) => (
+              <div key={label} className="bg-emerald-500/5 border border-emerald-500/10 rounded px-2 py-1.5 text-center">
+                <div className="text-[10px] text-muted-foreground">{label}</div>
+                <div className="font-mono font-semibold">{value}</div>
+              </div>
+            ))}
+          </div>
+          {activeStrategy.matchingBacktest && (
+            <div className="mt-2 text-[11px] text-muted-foreground flex items-center gap-1">
+              <Trophy className="w-3 h-3 text-amber-500" />
+              Matches backtest {activeStrategy.matchingBacktest.label || `#${activeStrategy.matchingBacktest.id.slice(0, 8)}`}:
+              {" "}{activeStrategy.matchingBacktest.returnPct}% return, {activeStrategy.matchingBacktest.maxDrawdownPct}% DD, {activeStrategy.matchingBacktest.winRate}% WR
+            </div>
+          )}
+          {activeStrategy.lastChange?.rationale && (
+            <div className="mt-1 text-[11px] text-muted-foreground italic">
+              "{activeStrategy.lastChange.rationale}"
+            </div>
+          )}
+          <div className="mt-2 text-[10px] text-muted-foreground">
+            The form below is pre-filled with these active parameters. Any backtest you run will use these unless you change them.
+          </div>
+        </div>
+      )}
 
       {aiSettingsApplied && (
         <div className="mx-6 mt-4 p-4 rounded-lg border-2 border-primary bg-primary/5 flex items-center gap-4" data-testid="ai-settings-banner">
