@@ -411,13 +411,18 @@ export default function BacktestPage() {
 
   const [aiSettingsApplied, setAiSettingsApplied] = useState(false);
 
+  const { data: lockedParamsData } = useQuery<Record<string, any>>({
+    queryKey: ["/api/locked-params"],
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
+
   const lockedParamsSyncRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!activeStrategy?.params) return;
-    const paramsKey = JSON.stringify(activeStrategy.params);
+    if (!lockedParamsData) return;
+    const paramsKey = JSON.stringify(lockedParamsData);
     if (lockedParamsSyncRef.current === paramsKey) return;
     lockedParamsSyncRef.current = paramsKey;
-    const params = activeStrategy.params;
     const mapped: Partial<BacktestConfig> = {};
     const keys = [
       'startingBalance', 'lotSize', 'atrPeriod', 'atrStopMultiplier', 'rewardRatio',
@@ -430,10 +435,10 @@ export default function BacktestPage() {
       'atrRiskScaleFactor', 'secondTradeRiskFactor', 'spreadPoints', 'slippagePoints', 'commissionPerLot',
     ];
     for (const k of keys) {
-      if (params[k] !== undefined) (mapped as any)[k] = params[k];
+      if (lockedParamsData[k] !== undefined) (mapped as any)[k] = lockedParamsData[k];
     }
     form.reset({ ...form.getValues(), ...mapped });
-  }, [activeStrategy?.params]);
+  }, [lockedParamsData]);
 
   useEffect(() => {
     const stored = localStorage.getItem("advisorSuggestedConfig");
@@ -2163,7 +2168,7 @@ export default function BacktestPage() {
 
               return (
                 <>
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
                     <Card data-testid="card-stat-final-balance">
                       <CardContent className="pt-5 pb-4 px-5">
                         {loadingResult ? <div className="space-y-2"><Skeleton className="h-4 w-24" /><Skeleton className="h-8 w-16" /></div> : (
@@ -2214,6 +2219,22 @@ export default function BacktestPage() {
                         )}
                       </CardContent>
                     </Card>
+                    <Card data-testid="card-stat-max-drawdown">
+                      <CardContent className="pt-5 pb-4 px-5">
+                        {loadingResult ? <div className="space-y-2"><Skeleton className="h-4 w-24" /><Skeleton className="h-8 w-16" /></div> : (
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="text-xs text-muted-foreground font-medium uppercase tracking-wide mb-1">Max Drawdown</div>
+                              <div className={`text-2xl font-bold leading-tight ${stats && Number(stats.maxDrawdownPct) <= 20 ? "text-emerald-600 dark:text-emerald-400" : stats && Number(stats.maxDrawdownPct) <= 40 ? "text-amber-600 dark:text-amber-400" : "text-red-500 dark:text-red-400"}`} data-testid="value-max-drawdown">
+                                {stats ? `${Number(stats.maxDrawdownPct).toFixed(1)}%` : "--"}
+                              </div>
+                              {stats && <div className="text-xs text-muted-foreground mt-0.5">R/DD: {stats.returnDDRatio}</div>}
+                            </div>
+                            <div className="w-9 h-9 rounded-md bg-primary/10 flex items-center justify-center shrink-0 mt-0.5"><TrendingDown className="w-4 h-4 text-primary" /></div>
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
                     <Card data-testid="card-stat-profit-factor">
                       <CardContent className="pt-5 pb-4 px-5">
                         {loadingResult ? <div className="space-y-2"><Skeleton className="h-4 w-24" /><Skeleton className="h-8 w-16" /></div> : (
@@ -2223,7 +2244,7 @@ export default function BacktestPage() {
                               <div className={`text-2xl font-bold leading-tight ${stats && stats.profitFactor >= 1.5 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`} data-testid="value-profit-factor">
                                 {stats ? `${stats.profitFactor}x` : "--"}
                               </div>
-                              {stats && <div className="text-xs text-muted-foreground mt-0.5">Max DD: {Number(stats.maxDrawdownPct).toFixed(1)}%</div>}
+                              {stats && <div className="text-xs text-muted-foreground mt-0.5">Avg R: {stats.avgR}R</div>}
                             </div>
                             <div className="w-9 h-9 rounded-md bg-primary/10 flex items-center justify-center shrink-0 mt-0.5"><Trophy className="w-4 h-4 text-primary" /></div>
                           </div>
