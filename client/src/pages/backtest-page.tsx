@@ -630,7 +630,11 @@ export default function BacktestPage() {
       <div className="p-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2">
           <Form {...form}>
-            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
+            <form onSubmit={form.handleSubmit(onSubmit, (errors) => {
+              console.error("[Backtest] Form validation errors:", errors);
+              const fields = Object.keys(errors);
+              toast({ title: "Form validation error", description: `Invalid fields: ${fields.join(", ")}. Check parameter values.`, variant: "destructive" });
+            })} className="space-y-5">
 
               {/* Data Source */}
               <Card>
