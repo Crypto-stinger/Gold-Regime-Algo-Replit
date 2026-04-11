@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { PageGuide } from "@/components/page-guide";
 import { apiRequest } from "@/lib/queryClient";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -280,6 +281,21 @@ export default function SettingsPage() {
             <p className="text-muted-foreground text-sm mt-1">
               All trading parameters — editable by you and the AI advisor. Changes apply to live trading immediately.
             </p>
+            <PageGuide
+              title="Settings — Fine-Tune Every Parameter"
+              summary="This is where you can manually adjust any trading parameter. Changes here are applied to your live bot immediately — use with care. Most users won't need to touch these directly; the AI Advisor and backtesting handle optimisation for you."
+              steps={[
+                { title: "Browse Parameter Groups", description: "Parameters are organised into collapsible groups — Entry Rules, Risk Management, Session Filters, Trading Costs, etc. Click any group to expand it." },
+                { title: "Edit Values", description: "Change any parameter by typing a new value or using the slider. Changed parameters are highlighted until you save." },
+                { title: "Save Changes", description: "Click the Save button to apply your changes. They take effect on the live bot immediately — no restart needed." },
+                { title: "Review Changelog", description: "Every change is logged at the bottom of the page with who changed it, what was changed, and why. This creates a full audit trail." },
+              ]}
+              tips={[
+                "Leverage (10x) and Max Drawdown (25%) are locked and cannot be changed — these are safety limits.",
+                "If you're unsure about a parameter, ask the AI Advisor to explain what it does and suggest a good value.",
+                "The AI Advisor can also change these settings autonomously when it finds evidence-backed improvements.",
+              ]}
+            />
           </div>
           <div className="flex items-center gap-2">
             {hasChanges && (

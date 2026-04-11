@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import { PageGuide } from "@/components/page-guide";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -624,6 +625,23 @@ export default function BacktestPage() {
         <p className="text-sm text-muted-foreground mt-0.5">
           XAUUSD backtesting lab — regime classifier or RSI bot strategy with live data, risk controls, and AI optimization
         </p>
+        <PageGuide
+          title="Run Backtest — Test Your Strategy on Historical Data"
+          summary="This page lets you test trading strategies against real past gold price data before risking real money. Think of it as a flight simulator for trading."
+          steps={[
+            { title: "Review Active Strategy", description: "The green banner at the top shows which strategy is currently loaded. These are the same settings your live bot uses." },
+            { title: "Adjust Parameters (Optional)", description: "The form is pre-filled with your active strategy. You can tweak any parameter to test 'what if' scenarios — change the risk level, stop loss distance, session hours, etc." },
+            { title: "Click Run Backtest", description: "Hit the yellow button at the bottom. The system will simulate every trade the bot would have taken using historical data." },
+            { title: "Review Results", description: "Results appear below: total return, maximum drawdown, win rate, profit factor, and an equity curve showing how your balance would have grown (or shrunk) over time." },
+            { title: "Apply to Live (Optional)", description: "If the results look good, click 'Apply to Live Trading' on any result to make those parameters your active strategy." },
+          ]}
+          tips={[
+            "The AI Advisor can also suggest optimised parameters — check the AI Advisor page.",
+            "Return/DD ratio above 4.0 is considered strong. Below 2.0 means the risk outweighs the reward.",
+            "Always compare new strategies against your current one before applying them live.",
+            "Leverage is locked at 10x and max drawdown at 25% — these safety limits cannot be changed.",
+          ]}
+        />
       </div>
 
       {activeStrategy && (

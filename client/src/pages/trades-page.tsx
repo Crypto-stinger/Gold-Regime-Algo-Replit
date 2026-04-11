@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { PageGuide } from "@/components/page-guide";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -60,6 +61,19 @@ export default function TradesPage() {
             <p className="text-sm text-muted-foreground mt-0.5">
               {hasData ? `${trades.length} trades from latest backtest` : "No backtest run yet"}
             </p>
+            <PageGuide
+              title="Trade Log — Every Trade in Detail"
+              summary="This page shows every individual trade from your most recent backtest. It's your audit trail — see exactly when the bot entered and exited, at what price, and whether it won or lost."
+              steps={[
+                { title: "Review the Table", description: "Each row is one trade showing: entry/exit time, direction (buy/sell), entry/exit price, stop loss, take profit, and the profit or loss in dollars." },
+                { title: "Filter and Search", description: "Use the filters to focus on wins only, losses only, or specific date ranges." },
+                { title: "Understand Patterns", description: "Look for patterns — are losses clustered at certain times? Are wins bigger during specific sessions? This helps refine your strategy." },
+              ]}
+              tips={[
+                "Run a backtest first to populate this page with trade data.",
+                "Export the data using the export button if you want to analyse trades in a spreadsheet.",
+              ]}
+            />
           </div>
           {fullResult && <ExportMenu result={fullResult} />}
         </div>

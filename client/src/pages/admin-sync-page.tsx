@@ -1,5 +1,6 @@
 import { useState, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { PageGuide } from "@/components/page-guide";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -159,6 +160,19 @@ export default function AdminSyncPage() {
         <p className="text-muted-foreground text-sm mt-1">
           Export data from this environment and import into another (e.g., dev to production).
         </p>
+        <PageGuide
+          title="Data Sync — Import and Export"
+          summary="This is an admin page for managing your data. You can export strategies, backtest results, and settings for backup or import them into another environment."
+          steps={[
+            { title: "Pending Proposals", description: "If the AI has proposed parameter changes that haven't been approved yet, they appear at the top. You can approve or reject them here." },
+            { title: "Export Data", description: "Export your backtest results, strategies, settings, and trading data as JSON files for backup or migration." },
+            { title: "Import Data", description: "Import previously exported data into this environment. Useful for moving between development and production setups." },
+          ]}
+          tips={[
+            "Most users won't need this page — it's primarily for administration and data management.",
+            "Always export a backup before making major strategy changes.",
+          ]}
+        />
       </div>
 
       {pendingProposals.length > 0 && (

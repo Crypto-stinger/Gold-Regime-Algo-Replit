@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { PageGuide } from "@/components/page-guide";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -359,6 +360,20 @@ export default function LogsPage() {
             <p className="text-sm text-muted-foreground mt-0.5">
               Complete record of trade decisions, market observations, AI learnings, and parameter changes
             </p>
+            <PageGuide
+              title="Activity Log — Complete Audit Trail"
+              summary="Everything the bot does is recorded here. Four tabs give you full transparency into trade decisions, market observations, AI insights, and every parameter change."
+              steps={[
+                { title: "Trade Decisions", description: "Every time the bot considers a trade — whether it enters or skips — is logged here with the exact reasoning. Expand any entry to see the full context." },
+                { title: "Market Observations", description: "Hourly snapshots of what the market looked like — price, ATR, regime, spread, volume. Useful for understanding why the bot behaved a certain way." },
+                { title: "AI Learnings", description: "Insights the AI has accumulated over time — patterns about timing, regime behaviour, spread anomalies, and more. Each learning has a confidence score that increases when the pattern is reinforced." },
+                { title: "Parameter Changes", description: "Full changelog of every setting that was modified, by whom (you, AI, auto-tuner), and why. This is your audit trail for strategy evolution." },
+              ]}
+              tips={[
+                "Use the search box to find specific events, like 'skip' to see all skipped trades or 'loss' to find losing trades.",
+                "The AI Learnings tab is a goldmine for understanding what the system has figured out over time.",
+              ]}
+            />
           </div>
           <div className="relative w-64">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />

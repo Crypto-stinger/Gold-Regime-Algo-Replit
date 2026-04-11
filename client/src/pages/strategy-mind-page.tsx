@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { PageGuide } from "@/components/page-guide";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
@@ -619,6 +620,21 @@ export default function StrategyMindPage() {
             <p className="text-xs text-muted-foreground">
               Live analysis updated {new Date(analysis.timestamp).toLocaleTimeString()}
             </p>
+            <PageGuide
+              title="Strategy Mind — Live Intelligence"
+              summary="This page is the brain of your trading system. It shows real-time analysis of market conditions, whether your strategy is aligned with the current market, and learns from every trade — wins and losses."
+              steps={[
+                { title: "Regime Status", description: "Shows the current market classification — Range, Trend, or No Trade. This updates in real time and directly controls whether the bot will trade." },
+                { title: "Trading Readiness", description: "A percentage score showing how many of the 15 safety conditions are met. 100% means all systems go." },
+                { title: "Active vs Recommended", description: "Compares your current live parameters against what the system recommends. If they differ, you'll see which specific settings don't match." },
+                { title: "Loss Analysis", description: "When trades lose, this section breaks down what happened — what the bot expected, what actually occurred, and what it learned for next time." },
+                { title: "AI Learnings", description: "Accumulated insights from the AI's continuous monitoring — patterns it has spotted, things it has learned about timing, spreads, regime transitions, and more." },
+              ]}
+              tips={[
+                "This page auto-updates — you don't need to refresh it manually.",
+                "The loss analysis is especially valuable for understanding whether losses were 'bad luck' or a strategy flaw.",
+              ]}
+            />
           </div>
         </div>
         <div className="flex items-center gap-3">

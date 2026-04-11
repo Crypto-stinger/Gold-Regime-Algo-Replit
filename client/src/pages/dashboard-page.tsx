@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
+import { PageGuide } from "@/components/page-guide";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -769,6 +770,22 @@ export default function DashboardPage() {
             <div className="text-sm text-muted-foreground mt-0.5">
               Live trading overview — XAUUSD Gold
             </div>
+            <PageGuide
+              title="Dashboard — Your Trading Command Centre"
+              summary="This is your at-a-glance overview of everything happening with your gold trading bot. All the key numbers, charts, and status indicators are right here."
+              steps={[
+                { title: "Live P&L", description: "See your profit and loss for today, this week, this month, and all time. Green is good, red means losses." },
+                { title: "Market Regime", description: "The bot classifies the market as Range (sideways), Trend (strong direction), or No-Trade (too risky). This determines whether the bot will take trades." },
+                { title: "Bot Status", description: "Shows whether the trading bot is connected, running, and whether any positions are currently open." },
+                { title: "Trading Conditions", description: "15 safety checks the bot runs before every trade — session hours, news blackout, spread check, drawdown limits, and more. Green means the condition is met." },
+                { title: "Price Charts", description: "Live gold price with key levels (support, resistance, midpoint). Switch between H1 and H4 timeframes using the buttons." },
+                { title: "Market Intelligence", description: "GVZ (gold volatility index), COT (institutional positioning), Asian market sentiment, and analyst ideas — all feeding into the bot's decisions." },
+              ]}
+              tips={[
+                "If the regime shows 'No Trade', the bot is sitting out — this is normal and protects your capital.",
+                "The conditions panel tells you exactly why the bot isn't trading if all lights aren't green.",
+              ]}
+            />
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <Button variant="outline" size="sm" asChild data-testid="button-go-backtest">

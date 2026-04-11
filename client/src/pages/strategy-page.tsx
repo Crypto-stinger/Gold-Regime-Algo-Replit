@@ -1,4 +1,5 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { PageGuide } from "@/components/page-guide";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -97,6 +98,21 @@ export default function StrategyPage() {
         <p className="text-sm text-muted-foreground mt-0.5">
           Gold Regime Playbook v9 — Champion engine with immediate entry, no ADX/BB percentile filters, exact exit pricing
         </p>
+        <PageGuide
+          title="Strategy — What's Active and What's Recommended"
+          summary="This page shows you exactly which strategy is being used for live trading right now, and how it compares to the best-performing backtest (the Champion). It also documents how the strategy engine works."
+          steps={[
+            { title: "Currently Active (top card)", description: "The blue card at the top shows the exact parameters your live bot is trading with right now. It also shows who last changed them (you, the AI, or from a backtest) and when." },
+            { title: "Match/Mismatch Badge", description: "A green 'Matches Champion' badge means your live settings match the best backtest. An amber 'Different from Champion' badge means they've drifted apart — you might want to update." },
+            { title: "Recommended Strategy", description: "The green Champion card shows the backtest with the safest performance (lowest drawdown). Click 'Apply to Live Trading' to make it your active strategy." },
+            { title: "Export to cTrader", description: "Download the strategy as a .algo file for cTrader, copy the source code, or use the direct install links for your phone." },
+            { title: "Strategy Documentation", description: "Scroll down to understand how the 3-state regime classifier works, entry/exit rules, and what changed in v9." },
+          ]}
+          tips={[
+            "If the badge says 'Different from Champion', click 'Apply to Live Trading' on the Champion card to sync them up.",
+            "The AI Advisor can also change your active strategy — check the changelog in Settings to see all changes.",
+          ]}
+        />
       </div>
 
       <div className="p-6 space-y-5 max-w-4xl">

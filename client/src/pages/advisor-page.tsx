@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
+import { PageGuide } from "@/components/page-guide";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -500,6 +501,22 @@ export default function AdvisorPage() {
             <p className="text-sm text-muted-foreground mt-0.5">
               Chat with the AI about your strategy, or run a full structured analysis
             </p>
+            <PageGuide
+              title="AI Advisor — Your Personal Trading Analyst"
+              summary="Chat with an AI that knows your strategy, market conditions, and trading history. It can run backtests, suggest parameter changes, and explain what's happening in the gold market."
+              steps={[
+                { title: "Ask Questions", description: "Type naturally — 'Is my strategy working?', 'What's happening in gold right now?', 'Can you optimise my parameters?'. The AI has full context of your active strategy and recent performance." },
+                { title: "Let It Optimise", description: "Ask the AI to find better parameters. It will run multiple backtests automatically, comparing results until it finds an improvement. Say something like 'optimise my strategy' or 'find better settings'." },
+                { title: "Review Proposals", description: "When the AI finds better settings, it will either propose them (you approve/reject) or apply them directly if the improvement is clear." },
+                { title: "Upload Files", description: "You can paste or attach images, CSV data, or text files. The AI can analyse charts, review exported trade data, or process any document you share." },
+              ]}
+              tips={[
+                "The AI knows your current active strategy, recent backtest history, and live trading performance.",
+                "Ask 'what strategy am I running?' to confirm exactly what's active.",
+                "The Structured Analysis tab runs a comprehensive automated review with specific recommendations.",
+                "You can attach screenshots of charts for the AI to analyse.",
+              ]}
+            />
           </div>
           <div className="flex gap-2">
             <Button

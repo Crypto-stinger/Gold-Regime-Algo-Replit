@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useCallback, memo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { PageGuide } from "@/components/page-guide";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -452,6 +453,23 @@ export default function LiveTradingPage() {
             </div>
           </div>
         </div>
+
+        <PageGuide
+          title="Live Trading — Your Bot in Action"
+          summary="This is the control room for your live trading bot. It connects to cTrader via API and executes trades automatically based on your active strategy."
+          steps={[
+            { title: "Connection Status", description: "The badges at the top show if you're connected to cTrader and whether the bot is actively trading. Blue = connected, green = trading live." },
+            { title: "Account Overview", description: "See your broker account balance, current positions, and real-time bid/ask prices." },
+            { title: "Open Positions", description: "Any active trades are shown here with entry price, current P&L, stop loss, and take profit levels." },
+            { title: "Bot Controls", description: "Start/stop the trading bot, connect/disconnect from cTrader, and monitor the bot's decision-making in real time." },
+            { title: "Trade History", description: "Recent bot activity shows every decision — entries, exits, skipped signals, and the reasoning behind each." },
+          ]}
+          tips={[
+            "The bot only trades during your configured session (e.g., London hours). Outside session hours it will show as 'waiting'.",
+            "If the bot shows 'No Trade' regime, it's protecting your capital by sitting out uncertain markets.",
+            "You can manually connect/disconnect without affecting your strategy settings.",
+          ]}
+        />
 
         {!isConnected && (
           <div className="lt-card" data-testid="card-credentials" style={{ borderColor: "#00e5ff33" }}>
