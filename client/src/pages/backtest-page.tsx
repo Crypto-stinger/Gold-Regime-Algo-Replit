@@ -411,30 +411,29 @@ export default function BacktestPage() {
 
   const [aiSettingsApplied, setAiSettingsApplied] = useState(false);
 
+  const lockedParamsSyncRef = useRef<string | null>(null);
   useEffect(() => {
-    fetch("/api/locked-params")
-      .then(r => r.ok ? r.json() : null)
-      .then(params => {
-        if (params) {
-          const mapped: Partial<BacktestConfig> = {};
-          const keys = [
-            'startingBalance', 'lotSize', 'atrPeriod', 'atrStopMultiplier', 'rewardRatio',
-            'compressionThreshold', 'expansionThreshold', 'rangeWidthBars', 'midpointBandPct',
-            'retestBuffer', 'minRangeATR', 'maxTrendATRRatio', 'wickRatio', 'sessionMode', 'entryWindowBars', 'maxTradesPerDay',
-            'newsBeforeMin', 'newsAfterMin', 'gapFilterEnabled', 'gapThresholdAtr', 'gapCooldownBars',
-            'sessionORBEnabled', 'trailingStopEnabled', 'trailingStopTriggerR', 'riskPerTradePct',
-            'leverage', 'maxDrawdownPct', 'maxDailyLossPct', 'maxConsecutiveLosses', 'postLossCooldownBars',
-            'reduceSizeAfterLoss', 'reducedRiskPerTradePct', 'atrRiskScaleEnabled', 'atrRiskScaleThreshold',
-            'atrRiskScaleFactor', 'secondTradeRiskFactor', 'spreadPoints', 'slippagePoints', 'commissionPerLot',
-          ];
-          for (const k of keys) {
-            if (params[k] !== undefined) (mapped as any)[k] = params[k];
-          }
-          form.reset({ ...form.getValues(), ...mapped });
-        }
-      })
-      .catch(() => {});
-  }, []);
+    if (!activeStrategy?.params) return;
+    const paramsKey = JSON.stringify(activeStrategy.params);
+    if (lockedParamsSyncRef.current === paramsKey) return;
+    lockedParamsSyncRef.current = paramsKey;
+    const params = activeStrategy.params;
+    const mapped: Partial<BacktestConfig> = {};
+    const keys = [
+      'startingBalance', 'lotSize', 'atrPeriod', 'atrStopMultiplier', 'rewardRatio',
+      'compressionThreshold', 'expansionThreshold', 'rangeWidthBars', 'midpointBandPct',
+      'retestBuffer', 'minRangeATR', 'maxTrendATRRatio', 'wickRatio', 'sessionMode', 'entryWindowBars', 'maxTradesPerDay',
+      'newsBeforeMin', 'newsAfterMin', 'gapFilterEnabled', 'gapThresholdAtr', 'gapCooldownBars',
+      'sessionORBEnabled', 'trailingStopEnabled', 'trailingStopTriggerR', 'riskPerTradePct',
+      'leverage', 'maxDrawdownPct', 'maxDailyLossPct', 'maxConsecutiveLosses', 'postLossCooldownBars',
+      'reduceSizeAfterLoss', 'reducedRiskPerTradePct', 'atrRiskScaleEnabled', 'atrRiskScaleThreshold',
+      'atrRiskScaleFactor', 'secondTradeRiskFactor', 'spreadPoints', 'slippagePoints', 'commissionPerLot',
+    ];
+    for (const k of keys) {
+      if (params[k] !== undefined) (mapped as any)[k] = params[k];
+    }
+    form.reset({ ...form.getValues(), ...mapped });
+  }, [activeStrategy?.params]);
 
   useEffect(() => {
     const stored = localStorage.getItem("advisorSuggestedConfig");
