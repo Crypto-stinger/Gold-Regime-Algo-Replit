@@ -6,6 +6,15 @@ This project provides a comprehensive backtesting and monitoring application for
 ## User Preferences
 I want the agent to use simple language and provide detailed explanations. I prefer an iterative development approach, where the agent asks for confirmation before making major changes. I would like the agent to prioritize the Return/DD ratio in optimizations and ensure that any suggested configurations adhere to a maximum drawdown percentage. I prefer a consistent communication style and for the agent to consider all risk management parameters and diagnostic counters when analyzing strategies.
 
+## Product Vision & Guiding Principles
+**Long-term goal**: Commercial product for Android/iOS (free, no adverts) and full desktop version (Windows/Mac).
+- **Revenue model**: 10% commission on profits only — no subscription fees, no adverts. The idea is to stand out from competitors who mostly don't work and bombard users with ads/subscription pressure. Legal advice needed before implementing the commission model (financial licensing requirements in UK/EU/US).
+- **Mobile app (consumer)**: Simplified experience — dashboard, P&L, regime status, on/off toggle, AI chat. No raw parameter sliders or complex config. User picks a risk level and lets the bot trade.
+- **Desktop/Web (power user)**: Full backtesting, parameter control, strategy development, activity logs — what exists today.
+- **Current priority**: Steady, consistent profits with safe drawdown. Everything else waits until the strategy has a proven live track record (3-6 months minimum).
+- **Simplicity rule**: Don't overcomplicate any section. Each page should serve one clear purpose. When adding features, consider whether a mobile user would need or understand it.
+- **Documentation**: A PDF user guide is needed as the platform grows more complex. Keep it updated as features are added.
+
 ## System Architecture
 The application employs a decoupled frontend-backend architecture.
 
