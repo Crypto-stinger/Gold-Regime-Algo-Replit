@@ -1739,27 +1739,33 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
               l.category === 'optimization' || l.category === 'backtest_insight'
             ).slice(0, 40);
 
-            const prompt = `You are an elite gold trading strategy optimizer. Your SOLE goal is to MAXIMIZE total return percentage. Returns compound exponentially — each winning trade multiplies the balance, making subsequent trades larger.
+            const prompt = `You are an elite XAUUSD (gold) trading strategy optimizer. Your goal is to find the best risk-adjusted returns while respecting hard constraints.
+
+HARD CONSTRAINTS (non-negotiable):
+- Leverage is FIXED at 10x (margin only, not applied to position sizing)
+- Max drawdown must stay under 25%
+- Starting balance: $3,000
+- Lot size: 0.01 (1 micro lot on cTrader)
+- Position sizing: lotSize = riskAmount / stopDistance (NO leverage multiplier)
 
 CURRENT BEST: ${globalBest}% return
 
 TOP 5 RESULTS (proven winners — study these carefully):
 ${topResults.map((r, i) => `#${i+1}: ${r.stats.returnPct}% ret, ${r.stats.maxDrawdownPct}% DD, ${r.stats.totalTrades} trades, ${r.stats.winRate}% WR, PF=${r.stats.profitFactor}
-  Config: RR=${r.config.rewardRatio}, ATRstop=${r.config.atrStopMultiplier}, risk=${r.config.riskPerTradePct}%, lev=${r.config.leverage}x, compression=${r.config.compressionThreshold}, expansion=${r.config.expansionThreshold}, rangeWidth=${r.config.rangeWidthBars}, midpoint=${r.config.midpointBandPct}, wickRatio=${r.config.wickRatio}, entryWindow=${r.config.entryWindowBars}, retestBuffer=${r.config.retestBuffer}, atrRiskScale=${r.config.atrRiskScaleFactor}, atrRiskThreshold=${r.config.atrRiskScaleThreshold}, 2ndTradeRisk=${r.config.secondTradeRiskFactor}, session=${r.config.sessionMode}, maxConsecLosses=${r.config.maxConsecutiveLosses}, spread=${r.config.spreadPoints}, slippage=${r.config.slippagePoints}, maxTrades=${r.config.maxTradesPerDay}`).join('\n')}
+  Config: RR=${r.config.rewardRatio}, ATRstop=${r.config.atrStopMultiplier}, risk=${r.config.riskPerTradePct}%, compression=${r.config.compressionThreshold}, expansion=${r.config.expansionThreshold}, rangeWidth=${r.config.rangeWidthBars}, midpoint=${r.config.midpointBandPct}, wickRatio=${r.config.wickRatio}, entryWindow=${r.config.entryWindowBars}, retestBuffer=${r.config.retestBuffer}, atrRiskScale=${r.config.atrRiskScaleFactor}, atrRiskThreshold=${r.config.atrRiskScaleThreshold}, 2ndTradeRisk=${r.config.secondTradeRiskFactor}, session=${r.config.sessionMode}, maxConsecLosses=${r.config.maxConsecutiveLosses}, spread=${r.config.spreadPoints}, slippage=${r.config.slippagePoints}, maxTrades=${r.config.maxTradesPerDay}`).join('\n')}
 
 WORST 3 RESULTS (avoid these patterns):
 ${worstResults.map((r, i) => `#${i+1}: ${r.stats.returnPct}% ret, ${r.stats.maxDrawdownPct}% DD, ${r.stats.totalTrades} trades, PF=${r.stats.profitFactor}
-  Config: RR=${r.config.rewardRatio}, ATRstop=${r.config.atrStopMultiplier}, risk=${r.config.riskPerTradePct}%, lev=${r.config.leverage}x, compression=${r.config.compressionThreshold}, expansion=${r.config.expansionThreshold}, rangeWidth=${r.config.rangeWidthBars}, entryWindow=${r.config.entryWindowBars}, session=${r.config.sessionMode}`).join('\n')}
+  Config: RR=${r.config.rewardRatio}, ATRstop=${r.config.atrStopMultiplier}, risk=${r.config.riskPerTradePct}%, compression=${r.config.compressionThreshold}, expansion=${r.config.expansionThreshold}, rangeWidth=${r.config.rangeWidthBars}, entryWindow=${r.config.entryWindowBars}, session=${r.config.sessionMode}`).join('\n')}
 
 ${backtestLearnings.length > 0 ? `ACCUMULATED OPTIMIZATION INTELLIGENCE:\n${backtestLearnings.map(l => `- [${l.category}] ${l.insight} (confidence: ${l.confidence}, reinforced: ${l.times_reinforced}x)`).join('\n')}` : ''}
 
 ${allLearnings.length > 0 ? `SESSION LEARNINGS:\n${allLearnings.join('\n')}` : ''}
 
-PARAMETER SPACE:
+TUNABLE PARAMETER SPACE (leverage is NOT tunable — fixed at 10):
 - rewardRatio: 2-8 (R:R on each trade)
 - atrStopMultiplier: 1.0-5.0 (stop distance as multiple of ATR)
-- riskPerTradePct: 0.5-3.0 (% of balance risked per trade)
-- leverage: 5-30 (account leverage)
+- riskPerTradePct: 1.0-10.0 (% of balance risked per trade — higher risk = more aggressive)
 - compressionThreshold: 0.005-0.05 (BB width below this = range regime)
 - expansionThreshold: 0.8-2.0 (ATR ratio above this = trend regime)
 - rangeWidthBars: 3-20 (H4 lookback for range boundaries)
@@ -1770,23 +1776,27 @@ PARAMETER SPACE:
 - atrRiskScaleFactor: 0.2-1.0 (risk multiplier during high vol)
 - atrRiskScaleThreshold: 0.3-2.5 (ATR threshold for risk scaling)
 - secondTradeRiskFactor: 0.25-1.0 (risk multiplier for 2nd concurrent trade)
-- maxConsecutiveLosses: 1-5 (halt after N consecutive losses)
+- maxConsecutiveLosses: 2-6 (halt after N consecutive losses)
+- reduceSizeAfterLoss: true/false (halve risk after a loss)
+- trailingStopEnabled: true/false (enable trailing stop)
+- trailingStopTriggerR: 1.0-2.0 (R-multiple to activate trailing)
 - spreadPoints: 0-0.5 (spread cost)
 - slippagePoints: 0-0.3 (slippage cost)
 - sessionMode: "London+NewYork" | "London" | "Asian+London+NewYork"
 - maxTradesPerDay: 3-10
 
-CRITICAL COMPOUNDING MATH:
-- Returns compound EXPONENTIALLY: 7 winning trades at 30x leverage and 2.75% risk can turn $1500 into $800K+
-- The #1 driver of mega-returns is MORE WINNING TRADES. A config with 10 trades at 80% WR will MASSIVELY outperform 4 trades at 100% WR
-- To get more trades: widen compressionThreshold (more range signals), lower expansionThreshold (more trend signals), relax wickRatio (accept more candle shapes), use Asian+London+NewYork session (more trading hours), increase maxTradesPerDay
-- Tight stops (low atrStopMultiplier ~1.5-2.0) + moderate reward (RR=3-4) + high leverage (25-30x) + high risk (2.5-3%) = maximum compounding
-- maxConsecutiveLosses=4-5 prevents premature shutdown of a strategy that just needs one more winner
+KEY INSIGHTS:
+- More winning trades = compounding growth. A config with 10 trades at 80% WR outperforms 4 trades at 100% WR
+- To get more trades: widen compressionThreshold, lower expansionThreshold, relax wickRatio, use more sessions, increase maxTradesPerDay
+- Higher riskPerTradePct (5-10%) amplifies returns but watch drawdown — keep DD under 25%
+- Tight stops (ATR 1.5-2.0) + high RR (3-5) + moderate-high risk = strong compounding
+- Safety nets (reduceSizeAfterLoss, atrRiskScale) protect against drawdown spirals
+- Trailing stops can lock in outsized moves on trend trades
 
-STRATEGY: Generate 8 configurations. Make 4 of them aggressive variants near the current best (small mutations to proven winners). Make 4 of them bold experiments targeting MORE TRADES — try wider filters, all sessions, higher maxTradesPerDay, lower thresholds. We need to find configs that produce 8-15+ trades with 70%+ win rate.
+STRATEGY: Generate 8 configurations. Make 4 aggressive variants near the current best (small mutations). Make 4 bold experiments targeting more trades or different risk profiles. Keep drawdown realistic (under 25%).
 
-Respond with ONLY a JSON array of 8 objects:
-{"rewardRatio":4,"atrStopMultiplier":2.75,"riskPerTradePct":1.5,"leverage":10,"compressionThreshold":0.022,"expansionThreshold":1.15,"rangeWidthBars":7,"midpointBandPct":0.1,"wickRatio":0.5,"entryWindowBars":0,"retestBuffer":12,"atrRiskScaleFactor":0.65,"atrRiskScaleThreshold":1.25,"secondTradeRiskFactor":0.75,"maxConsecutiveLosses":2,"spreadPoints":0.3,"slippagePoints":0.1,"sessionMode":"London+NewYork","maxTradesPerDay":5,"hypothesis":"why this might work"}`;
+Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is fixed):
+{"rewardRatio":4,"atrStopMultiplier":2.0,"riskPerTradePct":5,"compressionThreshold":0.022,"expansionThreshold":1.15,"rangeWidthBars":7,"midpointBandPct":0.1,"wickRatio":0.5,"entryWindowBars":2,"retestBuffer":12,"atrRiskScaleFactor":0.65,"atrRiskScaleThreshold":1.25,"secondTradeRiskFactor":0.75,"maxConsecutiveLosses":4,"reduceSizeAfterLoss":false,"trailingStopEnabled":false,"trailingStopTriggerR":1.5,"spreadPoints":0.3,"slippagePoints":0.1,"sessionMode":"London","maxTradesPerDay":5,"hypothesis":"why this might work"}`;
 
             let suggestions: any[] = [];
             try {
@@ -1829,29 +1839,29 @@ Respond with ONLY a JSON array of 8 objects:
                 lotSize: 0.01,
                 atrPeriod: 14,
                 atrStopPeriod: 14,
-                atrStopMultiplier: s.atrStopMultiplier ?? 2.75,
+                atrStopMultiplier: s.atrStopMultiplier ?? 2.0,
                 rewardRatio: s.rewardRatio ?? 4,
                 compressionThreshold: s.compressionThreshold ?? 0.022,
                 expansionThreshold: s.expansionThreshold ?? 1.15,
                 rangeWidthBars: s.rangeWidthBars ?? 7,
                 midpointBandPct: s.midpointBandPct ?? 0.1,
-                entryWindowBars: s.entryWindowBars ?? 0,
+                entryWindowBars: s.entryWindowBars ?? 2,
                 wickRatio: s.wickRatio ?? 0.5,
-                sessionMode: s.sessionMode ?? "London+NewYork",
+                sessionMode: s.sessionMode ?? "London",
                 sessionORBEnabled: true,
-                riskPerTradePct: s.riskPerTradePct ?? 1.5,
-                leverage: s.leverage ?? 10,
+                riskPerTradePct: Math.min(s.riskPerTradePct ?? 5, 10),
+                leverage: 10,
                 maxDrawdownPct: 25,
-                maxDailyLossPct: 2,
-                maxConsecutiveLosses: s.maxConsecutiveLosses ?? 2,
+                maxDailyLossPct: 8,
+                maxConsecutiveLosses: s.maxConsecutiveLosses ?? 4,
                 maxTradesPerDay: s.maxTradesPerDay ?? 5,
-                trailingStopEnabled: false,
-                trailingStopTriggerR: 1,
+                trailingStopEnabled: s.trailingStopEnabled ?? false,
+                trailingStopTriggerR: s.trailingStopTriggerR ?? 1.5,
                 startingBalance: 3000,
                 retestBuffer: s.retestBuffer ?? 12,
                 minRangeATR: 1.5,
                 maxTrendATRRatio: 5.0,
-                reduceSizeAfterLoss: true,
+                reduceSizeAfterLoss: s.reduceSizeAfterLoss ?? false,
                 reducedRiskPerTradePct: 0.5,
                 gapFilterEnabled: true,
                 gapThresholdAtr: 0.5,
@@ -1891,9 +1901,12 @@ Respond with ONLY a JSON array of 8 objects:
 
                 if (!isDup) {
                   await storage.saveBacktestResult(result);
+                  if (st.maxDrawdownPct > 25) {
+                    await storage.archiveBacktestResult(result.id, 'exceeds_max_drawdown');
+                  }
                 }
 
-                const improved = st.returnPct > globalBest;
+                const improved = st.returnPct > globalBest && st.maxDrawdownPct <= 25;
                 const logLine = `  Test ${i+1}: ${st.returnPct}% ret, ${st.maxDrawdownPct}% DD, ${st.totalTrades}t, ${st.winRate}%WR, PF=${st.profitFactor} ${improved ? "★ NEW BEST" : ""} | ${hypothesis}`;
                 aiOptProgress!.log.push(logLine);
                 console.log(`[AI-Optimize] R${round} ${logLine}`);
