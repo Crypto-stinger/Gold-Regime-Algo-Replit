@@ -32,6 +32,16 @@ export default function StrategyPage() {
     refetchOnWindowFocus: true,
   });
 
+  const { data: activeSummary } = useQuery<{
+    params: Record<string, any>;
+    activeStrategy: { id: string; name: string; category: string; notes?: string; stats: any } | null;
+  }>({
+    queryKey: ["/api/active-strategy-summary"],
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
+
+  const activeStrat = activeSummary?.activeStrategy;
   const champion = recommended || undefined;
   const c = champion?.config as Record<string, any> | undefined;
 
@@ -42,14 +52,6 @@ export default function StrategyPage() {
     lastChange?.source === "auto_tuner" ? "Auto-Tuned" :
     lastChange?.source === "user" ? "Manual Update" : "System Default";
 
-  const keyCompareFields = ['rewardRatio', 'atrStopMultiplier', 'compressionThreshold', 'expansionThreshold', 'riskPerTradePct', 'sessionMode', 'entryWindowBars', 'reduceSizeAfterLoss', 'atrRiskScaleEnabled', 'secondTradeRiskFactor'];
-  const activeMatchesChampion = activeParams && c
-    ? keyCompareFields.every(k => String(activeParams[k]) === String(c[k]))
-    : false;
-
-  const mismatchedParams = activeParams && c
-    ? keyCompareFields.filter(k => String(activeParams[k]) !== String(c[k]))
-    : [];
 
   const handleDownload = async () => {
     if (!champion) return;
@@ -125,16 +127,25 @@ export default function StrategyPage() {
               <div className="flex items-center gap-2">
                 <Activity className="w-5 h-5 text-primary" />
                 <CardTitle className="text-base">Currently Active on Live Trading</CardTitle>
-                {activeMatchesChampion ? (
-                  <Badge className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-xs ml-auto" data-testid="badge-strategy-match">
-                    Matches Recommended
-                  </Badge>
-                ) : c ? (
-                  <Badge className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30 text-xs ml-auto" data-testid="badge-strategy-mismatch">
-                    Different from Recommended
-                  </Badge>
-                ) : null}
               </div>
+              {activeStrat && (
+                <div className="mt-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-base font-semibold" data-testid="text-active-name">{activeStrat.name}</span>
+                    <Badge className="bg-primary/10 text-primary border-primary/30 text-[10px]">{activeStrat.category}</Badge>
+                  </div>
+                  {activeStrat.notes && (
+                    <p className="text-[11px] text-muted-foreground mt-0.5">{activeStrat.notes}</p>
+                  )}
+                  <div className="flex gap-3 mt-1 text-xs text-muted-foreground">
+                    <span>Return: <span className="text-emerald-400 font-medium">{Number(activeStrat.stats.returnPct).toFixed(1)}%</span></span>
+                    <span>DD: <span className="text-amber-400 font-medium">{Number(activeStrat.stats.maxDrawdownPct).toFixed(1)}%</span></span>
+                    <span>WR: {Number(activeStrat.stats.winRate).toFixed(1)}%</span>
+                    <span>PF: {Number(activeStrat.stats.profitFactor).toFixed(1)}</span>
+                    <span>Trades: {activeStrat.stats.totalTrades}</span>
+                  </div>
+                </div>
+              )}
               <p className="text-xs text-muted-foreground mt-1">
                 These are the exact parameters your live trader and AI advisor are using right now.
                 {lastChange && (
@@ -145,23 +156,20 @@ export default function StrategyPage() {
             <CardContent className="space-y-3 text-sm">
               <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                 {[
-                  { label: "Risk", value: `${activeParams.riskPerTradePct}%`, key: "riskPerTradePct", fmt: (v: any) => `${v}%` },
-                  { label: "RR", value: `${activeParams.rewardRatio}:1`, key: "rewardRatio", fmt: (v: any) => `${v}:1` },
-                  { label: "ATR Stop", value: `${activeParams.atrStopMultiplier}x`, key: "atrStopMultiplier", fmt: (v: any) => `${v}x` },
-                  { label: "Session", value: activeParams.sessionMode, key: "sessionMode", fmt: (v: any) => v },
-                  { label: "Entry Win", value: activeParams.entryWindowBars === 0 ? "None" : `${activeParams.entryWindowBars}h`, key: "entryWindowBars", fmt: (v: any) => v === 0 ? "None" : `${v}h` },
-                  { label: "Reduce/Loss", value: activeParams.reduceSizeAfterLoss ? "Yes" : "No", key: "reduceSizeAfterLoss", fmt: (v: any) => v ? "Yes" : "No" },
-                  { label: "ATR Scale", value: activeParams.atrRiskScaleEnabled ? "Yes" : "No", key: "atrRiskScaleEnabled", fmt: (v: any) => v ? "Yes" : "No" },
-                  { label: "2nd Trade", value: `${activeParams.secondTradeRiskFactor}x`, key: "secondTradeRiskFactor", fmt: (v: any) => `${v}x` },
-                  { label: "Expansion", value: `${activeParams.expansionThreshold}x`, key: "expansionThreshold", fmt: (v: any) => `${v}x` },
-                  { label: "Compression", value: activeParams.compressionThreshold, key: "compressionThreshold", fmt: (v: any) => v },
-                ].map(({ label, value, key, fmt }) => (
-                  <div key={label} className={`rounded-md p-2.5 text-center border ${mismatchedParams.includes(key) ? "bg-amber-500/10 border-amber-500/30" : "bg-muted/40 border-transparent"}`}>
+                  { label: "Risk", value: `${activeParams.riskPerTradePct}%` },
+                  { label: "RR", value: `${activeParams.rewardRatio}:1` },
+                  { label: "ATR Stop", value: `${activeParams.atrStopMultiplier}x` },
+                  { label: "Session", value: activeParams.sessionMode },
+                  { label: "Entry Win", value: activeParams.entryWindowBars === 0 ? "None" : `${activeParams.entryWindowBars}h` },
+                  { label: "Reduce/Loss", value: activeParams.reduceSizeAfterLoss ? "Yes" : "No" },
+                  { label: "ATR Scale", value: activeParams.atrRiskScaleEnabled ? "Yes" : "No" },
+                  { label: "2nd Trade", value: `${activeParams.secondTradeRiskFactor}x` },
+                  { label: "Expansion", value: `${activeParams.expansionThreshold}x` },
+                  { label: "Compression", value: activeParams.compressionThreshold },
+                ].map(({ label, value }) => (
+                  <div key={label} className="rounded-md p-2.5 text-center border bg-muted/40 border-transparent">
                     <div className="text-[10px] text-muted-foreground">{label}</div>
                     <div className="font-mono font-semibold text-xs">{value}</div>
-                    {mismatchedParams.includes(key) && c && (
-                      <div className="text-[9px] text-amber-600 dark:text-amber-400 mt-0.5">Rec: {fmt(c[key])}</div>
-                    )}
                   </div>
                 ))}
               </div>

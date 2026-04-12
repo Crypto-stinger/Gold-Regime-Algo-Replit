@@ -328,9 +328,14 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const changelog = await storage.listParamChangelog(1);
       const lastChange = changelog.length > 0 ? changelog[0] : null;
       const results = await storage.listBacktestResults();
+      const keyParams = ['rewardRatio', 'atrStopMultiplier', 'compressionThreshold', 'expansionThreshold', 'riskPerTradePct', 'sessionMode', 'entryWindowBars', 'reduceSizeAfterLoss', 'atrRiskScaleEnabled', 'secondTradeRiskFactor'];
       const matchingBacktest = results.find(r => {
         const cfg = r.config as Record<string, any>;
-        const keyParams = ['rewardRatio', 'atrStopMultiplier', 'compressionThreshold', 'expansionThreshold', 'riskPerTradePct', 'sessionMode'];
+        return keyParams.every(k => String(cfg[k]) === String(params[k]));
+      });
+      const catalogue = await storage.listStrategies();
+      const matchingStrategy = catalogue.find((s: any) => {
+        const cfg = s.config as Record<string, any>;
         return keyParams.every(k => String(cfg[k]) === String(params[k]));
       });
       res.json({
@@ -349,6 +354,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           totalTrades: matchingBacktest.stats.totalTrades,
           profitFactor: matchingBacktest.stats.profitFactor,
           label: matchingBacktest.label,
+        } : null,
+        activeStrategy: matchingStrategy ? {
+          id: (matchingStrategy as any).id,
+          name: (matchingStrategy as any).name,
+          category: (matchingStrategy as any).category,
+          notes: (matchingStrategy as any).notes,
+          stats: (matchingStrategy as any).stats,
         } : null,
       });
     } catch (err: any) {

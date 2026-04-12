@@ -1,16 +1,16 @@
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { PageGuide } from "@/components/page-guide";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import {
   Brain, Target, TrendingUp, TrendingDown, Shield, Activity,
   CheckCircle2, XCircle, Clock, AlertTriangle, Eye, Crosshair,
-  BarChart3, ArrowUpDown, Gauge, Zap, Rocket,
+  BarChart3, ArrowUpDown, Gauge, Zap,
 } from "lucide-react";
 import {
   ResponsiveContainer, ComposedChart, Bar, Cell, XAxis, YAxis,
@@ -486,53 +486,25 @@ function formatParamValue(value: any): string {
 }
 
 function ActiveStrategyCard({ analysis }: { analysis: StrategyAnalysis }) {
-  const { toast } = useToast();
-  const { data: recommended } = useQuery<RecommendedStrategy>({
-    queryKey: ["/api/strategies/recommended"],
+  const { data: summary } = useQuery<{
+    params: Record<string, any>;
+    activeStrategy: { id: string; name: string; category: string; notes?: string; stats: any } | null;
+  }>({
+    queryKey: ["/api/active-strategy-summary"],
     staleTime: 0,
     refetchOnMount: "always",
   });
 
-  const applyRecommendedMutation = useMutation({
-    mutationFn: async (config: Record<string, any>) => {
-      const { startDate, endDate, executionTimeframe, startingBalance, dataSource, ...params } = config;
-      params.leverage = 10;
-      params.maxDrawdownPct = 25;
-      params._source = "champion_apply";
-      params._rationale = `Applied recommended strategy from Strategy Mind (${recommended?.stats.returnPct}% return, ${recommended?.stats.maxDrawdownPct}% DD)`;
-      await apiRequest("PUT", "/api/locked-params", params);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/locked-params"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/locked-params/changelog"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/active-strategy-summary"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/live-trading/analysis"] });
-      toast({ title: "Recommended strategy applied!", description: "Live trader parameters updated to match the recommended strategy." });
-    },
-    onError: () => {
-      toast({ title: "Failed to apply strategy", variant: "destructive" });
-    },
-  });
-
   const activeParams = analysis.activeParams;
+  const activeStrat = summary?.activeStrategy;
 
-  const paramDiffs: { key: string; active: any; recommended: any }[] = [];
-  const matchingKeys: string[] = [];
-  if (recommended) {
-    const recConfig = recommended.config;
-    const allKeys = new Set([...Object.keys(activeParams), ...Object.keys(recConfig)]);
-    allKeys.forEach(key => {
-      const av = activeParams[key];
-      const rv = recConfig[key];
-      if (av !== undefined && rv !== undefined && String(av) !== String(rv)) {
-        paramDiffs.push({ key, active: av, recommended: rv });
-      } else if (av !== undefined && rv !== undefined) {
-        matchingKeys.push(key);
-      }
-    });
-  }
-
-  const paramsMatch = recommended && paramDiffs.length === 0;
+  const importantParams = [
+    'lotSize', 'atrPeriod', 'atrStopPeriod', 'atrStopMultiplier', 'rewardRatio',
+    'compressionThreshold', 'expansionThreshold', 'rangeWidthBars', 'midpointBandPct',
+    'entryWindowBars', 'wickRatio', 'sessionMode', 'riskPerTradePct', 'leverage',
+    'maxDrawdownPct', 'maxDailyLossPct', 'maxConsecutiveLosses', 'reduceSizeAfterLoss',
+    'atrRiskScaleEnabled', 'secondTradeRiskFactor', 'trailingStopEnabled',
+  ];
 
   return (
     <Card className="border-amber-500/30 bg-gradient-to-r from-amber-500/5 to-transparent" data-testid="card-active-strategy">
@@ -542,81 +514,41 @@ function ActiveStrategyCard({ analysis }: { analysis: StrategyAnalysis }) {
             <Shield className="w-4 h-4 text-amber-500" />
             Active Strategy
           </CardTitle>
-          <div className="flex items-center gap-2">
-            {paramsMatch ? (
-              <Badge variant="outline" className="text-xs border-emerald-500/50 text-emerald-400" data-testid="badge-strategy-match">
-                <CheckCircle2 className="w-3 h-3 mr-1" /> Matches Recommended
-              </Badge>
-            ) : recommended ? (
-              <Badge variant="outline" className="text-xs border-amber-500/50 text-amber-400" data-testid="badge-strategy-mismatch">
-                <AlertTriangle className="w-3 h-3 mr-1" /> {paramDiffs.length} param{paramDiffs.length !== 1 ? "s" : ""} differ
-              </Badge>
-            ) : null}
-            <Badge variant="outline" className="text-xs" data-testid="badge-strategy-mode">REGIME</Badge>
-          </div>
+          <Badge variant="outline" className="text-xs" data-testid="badge-strategy-mode">REGIME</Badge>
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
-        {recommended && (
+        {activeStrat ? (
           <div>
             <div className="flex items-center gap-2">
-              <p className="text-base font-semibold" data-testid="text-strategy-name">{recommended.name}</p>
-              {recommended.category && (
-                <Badge variant="outline" className="text-[10px] h-5">{recommended.category}</Badge>
-              )}
+              <p className="text-base font-semibold" data-testid="text-strategy-name">{activeStrat.name}</p>
+              <Badge variant="outline" className="text-[10px] h-5">{activeStrat.category}</Badge>
             </div>
-            {recommended.notes && (
-              <p className="text-[11px] text-muted-foreground mt-0.5">{recommended.notes}</p>
+            {activeStrat.notes && (
+              <p className="text-[11px] text-muted-foreground mt-0.5">{activeStrat.notes}</p>
             )}
             <div className="flex gap-3 mt-1 text-xs text-muted-foreground">
-              <span data-testid="text-rec-return">Return: <span className="text-emerald-400 font-medium">{Number(recommended.stats.returnPct).toFixed(1)}%</span></span>
-              <span data-testid="text-rec-dd">DD: <span className="text-amber-400 font-medium">{Number(recommended.stats.maxDrawdownPct).toFixed(1)}%</span></span>
-              <span data-testid="text-rec-wr">Win Rate: {Number(recommended.stats.winRate).toFixed(1)}%</span>
-              <span data-testid="text-rec-trades">Trades: {recommended.stats.totalTrades}</span>
-              <span data-testid="text-rec-pf">PF: {Number(recommended.stats.profitFactor).toFixed(1)}</span>
+              <span data-testid="text-active-return">Return: <span className="text-emerald-400 font-medium">{Number(activeStrat.stats.returnPct).toFixed(1)}%</span></span>
+              <span data-testid="text-active-dd">DD: <span className="text-amber-400 font-medium">{Number(activeStrat.stats.maxDrawdownPct).toFixed(1)}%</span></span>
+              <span data-testid="text-active-wr">Win Rate: {Number(activeStrat.stats.winRate).toFixed(1)}%</span>
+              <span data-testid="text-active-trades">Trades: {activeStrat.stats.totalTrades}</span>
+              <span data-testid="text-active-pf">PF: {Number(activeStrat.stats.profitFactor).toFixed(1)}</span>
             </div>
           </div>
-        )}
-
-        {!recommended && (
-          <p className="text-sm text-muted-foreground" data-testid="text-no-recommended">
-            No recommended strategy found. Run backtests to generate one.
+        ) : (
+          <p className="text-sm text-muted-foreground" data-testid="text-no-strategy">
+            Active params do not match any catalogue strategy.
           </p>
         )}
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-          {Object.entries(activeParams).slice(0, 16).map(([key, value]) => {
-            const diff = paramDiffs.find(d => d.key === key);
-            return (
-              <div key={key} className={`rounded-md p-1.5 text-xs ${diff ? "bg-amber-500/10 border border-amber-500/30" : "bg-muted/30"}`} data-testid={`param-${key}`}>
-                <div className="text-[10px] text-muted-foreground truncate">{paramLabel(key)}</div>
-                <div className="font-semibold">{formatParamValue(value)}</div>
-                {diff && (
-                  <div className="text-[10px] text-amber-400 mt-0.5">rec: {formatParamValue(diff.recommended)}</div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        {paramDiffs.length > 0 && recommended && (
-          <div className="space-y-2">
-            <div className="text-xs text-amber-400/80 flex items-center gap-1" data-testid="text-param-warning">
-              <AlertTriangle className="w-3 h-3" />
-              Live trader params differ from recommended strategy.
+          {importantParams.filter(key => activeParams[key] !== undefined).map(key => (
+            <div key={key} className="rounded-md p-1.5 text-xs bg-muted/30" data-testid={`param-${key}`}>
+              <div className="text-[10px] text-muted-foreground truncate">{paramLabel(key)}</div>
+              <div className="font-semibold">{formatParamValue(activeParams[key])}</div>
             </div>
-            <Button
-              size="sm"
-              className="w-full h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
-              disabled={applyRecommendedMutation.isPending}
-              onClick={() => applyRecommendedMutation.mutate(recommended.config)}
-              data-testid="button-apply-recommended"
-            >
-              <Rocket className="w-3.5 h-3.5 mr-1.5" />
-              {applyRecommendedMutation.isPending ? "Applying…" : "Apply Recommended to Live Trading"}
-            </Button>
-          </div>
-        )}
+          ))}
+        </div>
       </CardContent>
     </Card>
   );
