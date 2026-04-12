@@ -57,7 +57,7 @@ export function StrategyChart() {
     if (!chartContainerRef.current || !data || data.candles.length === 0) return;
 
     if (chartRef.current) {
-      chartRef.current.remove();
+      try { chartRef.current.remove(); } catch {}
       chartRef.current = null;
     }
 
@@ -227,17 +227,22 @@ export function StrategyChart() {
 
     chart.timeScale().fitContent();
 
+    let disposed = false;
     const resizeObserver = new ResizeObserver((entries) => {
-      if (entries.length > 0) {
+      if (disposed || entries.length === 0) return;
+      try {
         const { width, height } = entries[0].contentRect;
-        chart.applyOptions({ width, height });
-      }
+        if (width > 0 && height > 0) {
+          chart.applyOptions({ width, height });
+        }
+      } catch {}
     });
     resizeObserver.observe(container);
 
     return () => {
+      disposed = true;
       resizeObserver.disconnect();
-      chart.remove();
+      try { chart.remove(); } catch {}
       chartRef.current = null;
     };
   }, [data, showSMA, showLevels]);
