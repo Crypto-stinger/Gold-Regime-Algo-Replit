@@ -556,6 +556,30 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   // ─── Internal batch backtest (temporary) ─────────────────────────
+  app.post("/api/internal/seed-strategies", async (req, res) => {
+    try {
+      const { strategies } = req.body;
+      if (!Array.isArray(strategies)) return res.status(400).json({ error: "strategies array required" });
+      const saved = [];
+      for (const s of strategies) {
+        const id = `strat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const result = await storage.saveStrategy({
+          id,
+          name: s.name,
+          category: s.category || '',
+          config: s.config,
+          stats: s.stats,
+          notes: s.notes || undefined,
+          createdAt: new Date().toISOString(),
+        });
+        saved.push(result);
+      }
+      res.json({ saved: saved.length });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   app.post("/api/internal/batch-backtest", async (req, res) => {
     try {
       const { baseConfig, variations } = req.body;

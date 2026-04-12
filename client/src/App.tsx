@@ -14,6 +14,7 @@ import AdvisorPage from "@/pages/advisor-page";
 import StrategyPage from "@/pages/strategy-page";
 import LiveTradingPage from "@/pages/live-trading-page";
 import StrategyMindPage from "@/pages/strategy-mind-page";
+import StrategyCataloguePage from "@/pages/strategy-catalogue-page";
 import AdminSyncPage from "@/pages/admin-sync-page";
 import SettingsPage from "@/pages/settings-page";
 import LogsPage from "@/pages/logs-page";
@@ -30,6 +31,7 @@ function Router() {
       <Route path="/strategy" component={StrategyPage} />
       <Route path="/live-trading" component={LiveTradingPage} />
       <Route path="/strategy-mind" component={StrategyMindPage} />
+      <Route path="/catalogue" component={StrategyCataloguePage} />
       <Route path="/admin-sync" component={AdminSyncPage} />
       <Route path="/settings" component={SettingsPage} />
       <Route path="/logs" component={LogsPage} />
