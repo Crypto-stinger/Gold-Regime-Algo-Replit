@@ -11,14 +11,12 @@ import {
   Minus, Shield, Ban, Download, Zap, Gauge, Copy, ExternalLink, Smartphone, Rocket,
 } from "lucide-react";
 import { useState } from "react";
-import type { BacktestResult } from "@shared/schema";
-
-type LeaderboardEntry = BacktestResult & { returnDD: number };
+import type { SavedStrategy } from "@shared/schema";
 
 export default function StrategyPage() {
   const { toast } = useToast();
-  const { data: leaderboard, isLoading } = useQuery<LeaderboardEntry[]>({
-    queryKey: ["/api/backtests/leaderboard"],
+  const { data: recommended, isLoading } = useQuery<SavedStrategy>({
+    queryKey: ["/api/strategies/recommended"],
     staleTime: 0,
     refetchOnWindowFocus: true,
   });
@@ -34,9 +32,7 @@ export default function StrategyPage() {
     refetchOnWindowFocus: true,
   });
 
-  const champion = leaderboard
-    ? leaderboard.reduce((safest, e) => e.stats.maxDrawdownPct < safest.stats.maxDrawdownPct ? e : safest, leaderboard[0])
-    : undefined;
+  const champion = recommended || undefined;
   const c = champion?.config as Record<string, any> | undefined;
 
   const lastChange = changelog && changelog.length > 0 ? changelog[0] : null;
@@ -46,7 +42,7 @@ export default function StrategyPage() {
     lastChange?.source === "auto_tuner" ? "Auto-Tuned" :
     lastChange?.source === "user" ? "Manual Update" : "System Default";
 
-  const keyCompareFields = ['rewardRatio', 'atrStopMultiplier', 'compressionThreshold', 'expansionThreshold', 'riskPerTradePct', 'sessionMode'];
+  const keyCompareFields = ['rewardRatio', 'atrStopMultiplier', 'compressionThreshold', 'expansionThreshold', 'riskPerTradePct', 'sessionMode', 'entryWindowBars', 'reduceSizeAfterLoss', 'atrRiskScaleEnabled', 'secondTradeRiskFactor'];
   const activeMatchesChampion = activeParams && c
     ? keyCompareFields.every(k => String(activeParams[k]) === String(c[k]))
     : false;
@@ -106,11 +102,11 @@ export default function StrategyPage() {
         </p>
         <PageGuide
           title="Strategy — What's Active and What's Recommended"
-          summary="This page shows you exactly which strategy is being used for live trading right now, and how it compares to the best-performing backtest (the Champion). It also documents how the strategy engine works."
+          summary="This page shows your active live trading strategy and compares it to the top recommended strategy from the catalogue. It also documents how the strategy engine works."
           steps={[
             { title: "Currently Active (top card)", description: "The blue card at the top shows the exact parameters your live bot is trading with right now. It also shows who last changed them (you, the AI, or from a backtest) and when." },
-            { title: "Match/Mismatch Badge", description: "A green 'Matches Champion' badge means your live settings match the best backtest. An amber 'Different from Champion' badge means they've drifted apart — you might want to update." },
-            { title: "Recommended Strategy", description: "The green Champion card shows the backtest with the safest performance (lowest drawdown). Click 'Apply to Live Trading' to make it your active strategy." },
+            { title: "Match/Mismatch Badge", description: "A green 'Matches Recommended' badge means your live settings match the top-ranked strategy from the catalogue. An amber badge means they've drifted apart." },
+            { title: "Recommended Strategy", description: "The green card shows the highest-ranked strategy from the catalogue (best Return/Drawdown ratio). Click 'Apply to Live Trading' to make it your active strategy." },
             { title: "Export to cTrader", description: "Download the strategy as a .algo file for cTrader, copy the source code, or use the direct install links for your phone." },
             { title: "Strategy Documentation", description: "Scroll down to understand how the 3-state regime classifier works, entry/exit rules, and what changed in v9." },
           ]}
@@ -147,20 +143,24 @@ export default function StrategyPage() {
               </p>
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                 {[
-                  { label: "RR", value: `${activeParams.rewardRatio}:1`, key: "rewardRatio" },
-                  { label: "ATR Stop", value: `${activeParams.atrStopMultiplier}x`, key: "atrStopMultiplier" },
-                  { label: "Risk", value: `${activeParams.riskPerTradePct}%`, key: "riskPerTradePct" },
-                  { label: "Session", value: activeParams.sessionMode, key: "sessionMode" },
-                  { label: "Expansion", value: `${activeParams.expansionThreshold}x`, key: "expansionThreshold" },
-                  { label: "Compression", value: activeParams.compressionThreshold, key: "compressionThreshold" },
-                ].map(({ label, value, key }) => (
+                  { label: "Risk", value: `${activeParams.riskPerTradePct}%`, key: "riskPerTradePct", fmt: (v: any) => `${v}%` },
+                  { label: "RR", value: `${activeParams.rewardRatio}:1`, key: "rewardRatio", fmt: (v: any) => `${v}:1` },
+                  { label: "ATR Stop", value: `${activeParams.atrStopMultiplier}x`, key: "atrStopMultiplier", fmt: (v: any) => `${v}x` },
+                  { label: "Session", value: activeParams.sessionMode, key: "sessionMode", fmt: (v: any) => v },
+                  { label: "Entry Win", value: activeParams.entryWindowBars === 0 ? "None" : `${activeParams.entryWindowBars}h`, key: "entryWindowBars", fmt: (v: any) => v === 0 ? "None" : `${v}h` },
+                  { label: "Reduce/Loss", value: activeParams.reduceSizeAfterLoss ? "Yes" : "No", key: "reduceSizeAfterLoss", fmt: (v: any) => v ? "Yes" : "No" },
+                  { label: "ATR Scale", value: activeParams.atrRiskScaleEnabled ? "Yes" : "No", key: "atrRiskScaleEnabled", fmt: (v: any) => v ? "Yes" : "No" },
+                  { label: "2nd Trade", value: `${activeParams.secondTradeRiskFactor}x`, key: "secondTradeRiskFactor", fmt: (v: any) => `${v}x` },
+                  { label: "Expansion", value: `${activeParams.expansionThreshold}x`, key: "expansionThreshold", fmt: (v: any) => `${v}x` },
+                  { label: "Compression", value: activeParams.compressionThreshold, key: "compressionThreshold", fmt: (v: any) => v },
+                ].map(({ label, value, key, fmt }) => (
                   <div key={label} className={`rounded-md p-2.5 text-center border ${mismatchedParams.includes(key) ? "bg-amber-500/10 border-amber-500/30" : "bg-muted/40 border-transparent"}`}>
                     <div className="text-[10px] text-muted-foreground">{label}</div>
                     <div className="font-mono font-semibold text-xs">{value}</div>
                     {mismatchedParams.includes(key) && c && (
-                      <div className="text-[9px] text-amber-600 dark:text-amber-400 mt-0.5">Champion: {key === "sessionMode" ? c[key] : key === "compressionThreshold" ? c[key] : key === "rewardRatio" ? `${c[key]}:1` : key === "riskPerTradePct" ? `${c[key]}%` : `${c[key]}x`}</div>
+                      <div className="text-[9px] text-amber-600 dark:text-amber-400 mt-0.5">Rec: {fmt(c[key])}</div>
                     )}
                   </div>
                 ))}
@@ -184,24 +184,34 @@ export default function StrategyPage() {
               <div className="flex items-center gap-2">
                 <Shield className="w-5 h-5 text-emerald-500" />
                 <CardTitle className="text-base">Recommended Strategy</CardTitle>
-                <Badge className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-xs ml-auto">
-                  Lowest DD — Safest
-                </Badge>
+                {champion?.category && (
+                  <Badge className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-xs ml-auto">
+                    {champion.category} — Best R/DD
+                  </Badge>
+                )}
               </div>
             </CardHeader>
             <CardContent className="space-y-4 text-sm">
+              {champion.name && (
+                <div>
+                  <p className="text-base font-semibold" data-testid="text-champion-name">{champion.name}</p>
+                  {champion?.notes && (
+                    <p className="text-xs text-muted-foreground mt-0.5">{champion.notes}</p>
+                  )}
+                </div>
+              )}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="bg-amber-500/5 border border-amber-500/20 rounded-md p-3 text-center">
                   <div className="text-xs text-muted-foreground mb-0.5">Return</div>
-                  <div className="text-lg font-bold text-emerald-600 dark:text-emerald-400" data-testid="text-champion-return">{champion.stats.returnPct}%</div>
+                  <div className="text-lg font-bold text-emerald-600 dark:text-emerald-400" data-testid="text-champion-return">{Number(champion.stats.returnPct).toFixed(1)}%</div>
                 </div>
                 <div className="bg-amber-500/5 border border-amber-500/20 rounded-md p-3 text-center">
                   <div className="text-xs text-muted-foreground mb-0.5">Max DD</div>
-                  <div className="text-lg font-bold text-amber-700 dark:text-amber-400" data-testid="text-champion-dd">{champion.stats.maxDrawdownPct}%</div>
+                  <div className="text-lg font-bold text-amber-700 dark:text-amber-400" data-testid="text-champion-dd">{Number(champion.stats.maxDrawdownPct).toFixed(1)}%</div>
                 </div>
                 <div className="bg-amber-500/5 border border-amber-500/20 rounded-md p-3 text-center">
                   <div className="text-xs text-muted-foreground mb-0.5">Win Rate</div>
-                  <div className="text-lg font-bold" data-testid="text-champion-wr">{champion.stats.winRate}%</div>
+                  <div className="text-lg font-bold" data-testid="text-champion-wr">{Number(champion.stats.winRate).toFixed(1)}%</div>
                 </div>
                 <div className="bg-amber-500/5 border border-amber-500/20 rounded-md p-3 text-center">
                   <div className="text-xs text-muted-foreground mb-0.5">Trades</div>
@@ -209,12 +219,18 @@ export default function StrategyPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                 {[
-                  { label: "Profit Factor", value: champion.stats.profitFactor },
-                  { label: "Session", value: c.sessionMode },
-                  { label: "Leverage", value: `${Math.min(c.leverage || 10, 10)}x` },
+                  { label: "Profit Factor", value: Number(champion.stats.profitFactor).toFixed(1) },
                   { label: "Risk/Trade", value: `${c.riskPerTradePct}%` },
+                  { label: "Session", value: c.sessionMode },
+                  { label: "Entry Window", value: c.entryWindowBars === 0 ? "None" : `${c.entryWindowBars}h` },
+                  { label: "Leverage", value: `${Math.min(c.leverage || 10, 10)}x` },
+                  { label: "Reduce/Loss", value: c.reduceSizeAfterLoss ? "Yes" : "No" },
+                  { label: "ATR Scale", value: c.atrRiskScaleEnabled ? "Yes" : "No" },
+                  { label: "2nd Trade", value: `${c.secondTradeRiskFactor}x` },
+                  { label: "Trailing Stop", value: c.trailingStopEnabled ? `${c.trailingStopTriggerR}R` : "Off" },
+                  { label: "R/DD Ratio", value: Number(champion.stats.maxDrawdownPct) > 0 ? (Number(champion.stats.returnPct) / Number(champion.stats.maxDrawdownPct)).toFixed(1) : "∞" },
                 ].map(({ label, value }) => (
                   <div key={label} className="bg-muted/40 rounded-md p-2">
                     <div className="text-[10px] text-muted-foreground">{label}</div>

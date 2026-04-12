@@ -26,6 +26,8 @@ interface ConditionCheck {
 interface RecommendedStrategy {
   id: string;
   name: string;
+  category?: string;
+  notes?: string;
   config: Record<string, any>;
   stats: {
     returnPct: number;
@@ -557,13 +559,21 @@ function ActiveStrategyCard({ analysis }: { analysis: StrategyAnalysis }) {
       <CardContent className="space-y-3">
         {recommended && (
           <div>
-            <p className="text-base font-semibold" data-testid="text-strategy-name">{recommended.name}</p>
+            <div className="flex items-center gap-2">
+              <p className="text-base font-semibold" data-testid="text-strategy-name">{recommended.name}</p>
+              {recommended.category && (
+                <Badge variant="outline" className="text-[10px] h-5">{recommended.category}</Badge>
+              )}
+            </div>
+            {recommended.notes && (
+              <p className="text-[11px] text-muted-foreground mt-0.5">{recommended.notes}</p>
+            )}
             <div className="flex gap-3 mt-1 text-xs text-muted-foreground">
-              <span data-testid="text-rec-return">Return: <span className="text-emerald-400 font-medium">{recommended.stats.returnPct}%</span></span>
-              <span data-testid="text-rec-dd">DD: <span className="text-amber-400 font-medium">{recommended.stats.maxDrawdownPct}%</span></span>
-              <span data-testid="text-rec-wr">Win Rate: {recommended.stats.winRate}%</span>
+              <span data-testid="text-rec-return">Return: <span className="text-emerald-400 font-medium">{Number(recommended.stats.returnPct).toFixed(1)}%</span></span>
+              <span data-testid="text-rec-dd">DD: <span className="text-amber-400 font-medium">{Number(recommended.stats.maxDrawdownPct).toFixed(1)}%</span></span>
+              <span data-testid="text-rec-wr">Win Rate: {Number(recommended.stats.winRate).toFixed(1)}%</span>
               <span data-testid="text-rec-trades">Trades: {recommended.stats.totalTrades}</span>
-              <span data-testid="text-rec-pf">PF: {recommended.stats.profitFactor}</span>
+              <span data-testid="text-rec-pf">PF: {Number(recommended.stats.profitFactor).toFixed(1)}</span>
             </div>
           </div>
         )}

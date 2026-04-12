@@ -2055,6 +2055,24 @@ Respond with ONLY a JSON array of 8 objects:
 
   app.get("/api/strategies/recommended", async (_req, res) => {
     try {
+      const catalogue = await storage.listStrategies();
+      if (catalogue.length > 0) {
+        const sorted = [...catalogue].sort((a: any, b: any) => {
+          const aRDD = Number(a.stats.maxDrawdownPct) > 0 ? Number(a.stats.returnPct) / Number(a.stats.maxDrawdownPct) : 0;
+          const bRDD = Number(b.stats.maxDrawdownPct) > 0 ? Number(b.stats.returnPct) / Number(b.stats.maxDrawdownPct) : 0;
+          return bRDD - aRDD;
+        });
+        const best = sorted[0] as any;
+        return res.json({
+          id: best.id,
+          name: best.name,
+          category: best.category,
+          config: best.config,
+          stats: best.stats,
+          notes: best.notes,
+          createdAt: best.createdAt,
+        });
+      }
       const backtests = await storage.listBacktestResults();
       if (!backtests.length) return res.status(404).json({ error: "No backtests found" });
       const qualifying = backtests.filter((b: any) => {
@@ -2064,11 +2082,14 @@ Respond with ONLY a JSON array of 8 objects:
       if (!qualifying.length) return res.status(404).json({ error: "No qualifying strategies" });
       const sorted = [...qualifying].sort((a: any, b: any) => b.stats.returnPct - a.stats.returnPct);
       const best = sorted[0] as any;
+      const retPct = Number(best.stats.returnPct);
       res.json({
         id: best.id,
-        name: `GoldRegime ${best.stats.returnPct}% ret / ${best.stats.maxDrawdownPct}% DD`,
+        name: `GoldRegime ${retPct.toFixed(0)}% ret`,
+        category: retPct >= 500 ? "High Risk" : retPct >= 100 ? "Medium Risk" : "Low Risk",
         config: best.config,
         stats: best.stats,
+        notes: `Backtest fallback: ${retPct.toFixed(1)}% return, ${Number(best.stats.maxDrawdownPct).toFixed(1)}% DD`,
         createdAt: best.createdAt,
       });
     } catch (err: any) {
@@ -2076,30 +2097,45 @@ Respond with ONLY a JSON array of 8 objects:
     }
   });
 
+  async function getRecommendedStrategyForExport(): Promise<{ id: string; name: string; category: string; config: any; stats: any; createdAt: string } | null> {
+    const catalogue = await storage.listStrategies();
+    if (catalogue.length > 0) {
+      const sorted = [...catalogue].sort((a: any, b: any) => {
+        const aRDD = Number(a.stats.maxDrawdownPct) > 0 ? Number(a.stats.returnPct) / Number(a.stats.maxDrawdownPct) : 0;
+        const bRDD = Number(b.stats.maxDrawdownPct) > 0 ? Number(b.stats.returnPct) / Number(b.stats.maxDrawdownPct) : 0;
+        return bRDD - aRDD;
+      });
+      const best = sorted[0] as any;
+      return { id: best.id, name: best.name, category: best.category || "HIGH", config: best.config, stats: best.stats, createdAt: best.createdAt };
+    }
+    const backtests = await storage.listBacktestResults();
+    const qualifying = backtests.filter((b: any) => {
+      const s = b.stats;
+      return s && s.returnPct >= 100 && s.maxDrawdownPct <= 25 && s.totalTrades >= 10;
+    });
+    if (!qualifying.length) return null;
+    const sorted = [...qualifying].sort((a: any, b: any) => b.stats.returnPct - a.stats.returnPct);
+    const best = sorted[0] as any;
+    const retPct = Number(best.stats.returnPct);
+    return {
+      id: best.id,
+      name: `GoldRegime ${retPct.toFixed(0)}% ret`,
+      category: retPct >= 500 ? "High Risk" : retPct >= 100 ? "Medium Risk" : "Low Risk",
+      config: best.config,
+      stats: best.stats,
+      createdAt: best.createdAt || new Date().toISOString(),
+    };
+  }
+
   app.get("/api/strategies/export/recommended.algo", async (_req, res) => {
     try {
-      const backtests = await storage.listBacktestResults();
-      if (!backtests.length) return res.status(404).json({ error: "No backtests found" });
-      const qualifying = backtests.filter((b: any) => {
-        const s = b.stats;
-        return s && s.returnPct >= 100 && s.maxDrawdownPct <= 25 && s.totalTrades >= 10;
-      });
-      if (!qualifying.length) return res.status(404).json({ error: "No qualifying strategies" });
-      const sorted = [...qualifying].sort((a: any, b: any) => a.stats.maxDrawdownPct - b.stats.maxDrawdownPct);
-      const best = sorted[0] as any;
-      const retPct = best.stats.returnPct;
-      const ddPct = best.stats.maxDrawdownPct;
+      const best = await getRecommendedStrategyForExport();
+      if (!best) return res.status(404).json({ error: "No recommended strategy found" });
+      const retPct = Number(best.stats.returnPct).toFixed(0);
       const wins = best.stats.wins || Math.round((best.stats.totalTrades || 0) * (best.stats.winRate || 0) / 100);
       const losses = (best.stats.totalTrades || 0) - wins;
-      const fakeStrategy = {
-        id: "recommended",
-        name: `GoldRegime ${retPct}% ret / ${ddPct}% DD`,
-        category: retPct >= 500 ? "HIGH" : retPct >= 100 ? "MODERATE" : "LOW",
-        config: best.config,
-        stats: { ...best.stats, wins, losses },
-        createdAt: new Date().toISOString(),
-      } as any;
-      const code = generateCTraderBot(fakeStrategy);
+      const strategy = { ...best, stats: { ...best.stats, wins, losses } } as any;
+      const code = generateCTraderBot(strategy);
 
       if (isCompilerAvailable()) {
         try {
@@ -2121,24 +2157,9 @@ Respond with ONLY a JSON array of 8 objects:
 
   app.get("/api/strategies/export/recommended-source", async (_req, res) => {
     try {
-      const backtests = await storage.listBacktestResults();
-      if (!backtests.length) return res.status(404).json({ error: "No backtests found" });
-      const qualifying = backtests.filter((b: any) => {
-        const s = b.stats;
-        return s && s.returnPct >= 100 && s.maxDrawdownPct <= 25 && s.totalTrades >= 10;
-      });
-      if (!qualifying.length) return res.status(404).json({ error: "No qualifying strategies" });
-      const sorted = [...qualifying].sort((a: any, b: any) => a.stats.maxDrawdownPct - b.stats.maxDrawdownPct);
-      const best = sorted[0] as any;
-      const fakeStrategy = {
-        id: "recommended",
-        name: `GoldRegime ${best.stats.returnPct}% ret / ${best.stats.maxDrawdownPct}% DD`,
-        category: "HIGH",
-        config: best.config,
-        stats: best.stats,
-        createdAt: new Date().toISOString(),
-      } as any;
-      const code = generateCTraderBot(fakeStrategy);
+      const best = await getRecommendedStrategyForExport();
+      if (!best) return res.status(404).json({ error: "No recommended strategy found" });
+      const code = generateCTraderBot(best as any);
       res.setHeader("Content-Type", "text/plain; charset=utf-8");
       res.send(code);
     } catch (err: any) {
@@ -2146,31 +2167,15 @@ Respond with ONLY a JSON array of 8 objects:
     }
   });
 
-  // ─── LOCKED (Bulletproof) Versions ──────────────────────────────
   app.get("/api/strategies/export/recommended-locked.algo", async (_req, res) => {
     try {
-      const backtests = await storage.listBacktestResults();
-      if (!backtests.length) return res.status(404).json({ error: "No backtests found" });
-      const qualifying = backtests.filter((b: any) => {
-        const s = b.stats;
-        return s && s.returnPct >= 100 && s.maxDrawdownPct <= 25 && s.totalTrades >= 10;
-      });
-      if (!qualifying.length) return res.status(404).json({ error: "No qualifying strategies" });
-      const sorted = [...qualifying].sort((a: any, b: any) => a.stats.maxDrawdownPct - b.stats.maxDrawdownPct);
-      const best = sorted[0] as any;
-      const retPct = best.stats.returnPct;
-      const ddPct = best.stats.maxDrawdownPct;
+      const best = await getRecommendedStrategyForExport();
+      if (!best) return res.status(404).json({ error: "No recommended strategy found" });
+      const retPct = Number(best.stats.returnPct).toFixed(0);
       const wins = best.stats.wins || Math.round((best.stats.totalTrades || 0) * (best.stats.winRate || 0) / 100);
       const losses = (best.stats.totalTrades || 0) - wins;
-      const fakeStrategy = {
-        id: "recommended-locked",
-        name: `GoldRegime ${retPct}% ret / ${ddPct}% DD (LOCKED)`,
-        category: retPct >= 500 ? "HIGH" : retPct >= 100 ? "MODERATE" : "LOW",
-        config: best.config,
-        stats: { ...best.stats, wins, losses },
-        createdAt: new Date().toISOString(),
-      } as any;
-      let code = generateCTraderBot(fakeStrategy);
+      const strategy = { ...best, id: "recommended-locked", name: `${best.name} (LOCKED)`, stats: { ...best.stats, wins, losses } } as any;
+      let code = generateCTraderBot(strategy);
       code = lockCriticalParameters(code, best.config);
 
       if (isCompilerAvailable()) {
@@ -2193,24 +2198,9 @@ Respond with ONLY a JSON array of 8 objects:
 
   app.get("/api/strategies/export/recommended-locked-source", async (_req, res) => {
     try {
-      const backtests = await storage.listBacktestResults();
-      if (!backtests.length) return res.status(404).json({ error: "No backtests found" });
-      const qualifying = backtests.filter((b: any) => {
-        const s = b.stats;
-        return s && s.returnPct >= 100 && s.maxDrawdownPct <= 25 && s.totalTrades >= 10;
-      });
-      if (!qualifying.length) return res.status(404).json({ error: "No qualifying strategies" });
-      const sorted = [...qualifying].sort((a: any, b: any) => a.stats.maxDrawdownPct - b.stats.maxDrawdownPct);
-      const best = sorted[0] as any;
-      const fakeStrategy = {
-        id: "recommended-locked",
-        name: `GoldRegime ${best.stats.returnPct}% ret / ${best.stats.maxDrawdownPct}% DD (LOCKED)`,
-        category: "HIGH",
-        config: best.config,
-        stats: best.stats,
-        createdAt: new Date().toISOString(),
-      } as any;
-      let code = generateCTraderBot(fakeStrategy);
+      const best = await getRecommendedStrategyForExport();
+      if (!best) return res.status(404).json({ error: "No recommended strategy found" });
+      let code = generateCTraderBot({ ...best, id: "recommended-locked", name: `${best.name} (LOCKED)` } as any);
       code = lockCriticalParameters(code, best.config);
       res.setHeader("Content-Type", "text/plain; charset=utf-8");
       res.send(code);
