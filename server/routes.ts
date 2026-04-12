@@ -504,6 +504,57 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  // ─── Internal apply params (temporary) ─────────────────────────
+  app.put("/api/internal/apply-params", async (req, res) => {
+    try {
+      const currentParams = await getLockedParams();
+      const body = req.body;
+      const allowedKeys = new Set([
+        'lotSize', 'atrPeriod', 'atrStopMultiplier', 'rewardRatio', 'compressionThreshold',
+        'expansionThreshold', 'rangeWidthBars', 'midpointBandPct', 'entryWindowBars', 'wickRatio', 'minRangeATR', 'maxTrendATRRatio',
+        'sessionMode', 'sessionORBEnabled', 'riskPerTradePct', 'leverage', 'maxDrawdownPct',
+        'maxDailyLossPct', 'maxConsecutiveLosses', 'maxTradesPerDay', 'trailingStopEnabled',
+        'trailingStopTriggerR', 'reduceSizeAfterLoss', 'reducedRiskPerTradePct',
+        'atrRiskScaleEnabled', 'atrRiskScaleFactor', 'atrRiskScaleThreshold',
+        'secondTradeRiskFactor', 'postLossCooldownBars',
+        'spreadPoints', 'slippagePoints', 'commissionPerLot',
+      ]);
+      const filtered: Record<string, any> = {};
+      for (const [k, v] of Object.entries(body)) {
+        if (allowedKeys.has(k)) filtered[k] = v;
+      }
+      filtered.leverage = 10;
+      filtered.maxDrawdownPct = 25;
+      const changedKeys: string[] = [];
+      const oldValues: Record<string, any> = {};
+      const newValues: Record<string, any> = {};
+      for (const k of Object.keys(filtered)) {
+        if (JSON.stringify(filtered[k]) !== JSON.stringify(currentParams[k])) {
+          changedKeys.push(k);
+          oldValues[k] = currentParams[k];
+          newValues[k] = filtered[k];
+        }
+      }
+      const updated = await updateLockedParams(filtered);
+      if (changedKeys.length > 0) {
+        await storage.saveParamChangelog({
+          source: body._source || "champion_apply",
+          changedKeys,
+          oldValues,
+          newValues,
+          rationale: body._rationale || "Applied via internal API",
+          fullParams: updated,
+        });
+      }
+      if (activeLiveTrader) {
+        await activeLiveTrader.reloadLockedParams();
+      }
+      res.json({ success: true, changed: changedKeys, params: updated });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   // ─── Internal batch backtest (temporary) ─────────────────────────
   app.post("/api/internal/batch-backtest", async (req, res) => {
     try {
