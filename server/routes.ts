@@ -1814,7 +1814,7 @@ Respond with ONLY a JSON array of 8 objects:
               const fullConfig: any = {
                 startDate: "2026-01-01",
                 endDate: "2026-04-08",
-                lotSize: 1,
+                lotSize: 0.01,
                 atrPeriod: 14,
                 atrStopPeriod: 14,
                 atrStopMultiplier: s.atrStopMultiplier ?? 2.75,
@@ -2000,7 +2000,7 @@ Respond with ONLY a JSON array of 8 objects:
       const { config, stats } = req.body.config ? req.body : { config: req.body, stats: {} };
       if (!config || typeof config !== "object") return res.status(400).json({ error: "Missing config object" });
       const defaults: Record<string, any> = {
-        lotSize: 1, leverage: 1, atrPeriod: 14, wickRatio: 0.6, rewardRatio: 2,
+        lotSize: 0.01, leverage: 10, atrPeriod: 14, wickRatio: 0.6, rewardRatio: 2,
         sessionMode: "London+NewYork", newsAfterMin: 30, retestBuffer: 12, newsBeforeMin: 30,
         maxDrawdownPct: 25, rangeWidthBars: 8, gapCooldownBars: 2, gapThresholdAtr: 0.5,
         maxDailyLossPct: 2, maxTradesPerDay: 5, midpointBandPct: 0.1, riskPerTradePct: 1,

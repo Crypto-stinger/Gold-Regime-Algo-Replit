@@ -1,7 +1,7 @@
 import { storage } from "./storage";
 
 const DEFAULT_LOCKED_PARAMS: Record<string, any> = {
-  lotSize: 1,
+  lotSize: 0.01,
   atrPeriod: 14,
   atrStopPeriod: 14,
   atrStopMultiplier: 2.75,

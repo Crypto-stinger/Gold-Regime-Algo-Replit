@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("GoldRegime_Locked_7065_92pct")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+b9afbc2510f6eb51fb03efbf4ecb064ea7d24121")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+fb0b8f76c3c8e03770a371b99e7573b820e56de8")]
 [assembly: System.Reflection.AssemblyProductAttribute("GoldRegime_Locked_7065_92pct")]
 [assembly: System.Reflection.AssemblyTitleAttribute("GoldRegime_Locked_7065_92pct")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
