@@ -2056,8 +2056,9 @@ Respond with ONLY a JSON array of 8 objects:
   app.get("/api/strategies/recommended", async (_req, res) => {
     try {
       const catalogue = await storage.listStrategies();
-      if (catalogue.length > 0) {
-        const sorted = [...catalogue].sort((a: any, b: any) => {
+      const safeStrategies = catalogue.filter((s: any) => s.category === "Medium Risk" || s.category === "Low Risk");
+      if (safeStrategies.length > 0) {
+        const sorted = [...safeStrategies].sort((a: any, b: any) => {
           const aRDD = Number(a.stats.maxDrawdownPct) > 0 ? Number(a.stats.returnPct) / Number(a.stats.maxDrawdownPct) : 0;
           const bRDD = Number(b.stats.maxDrawdownPct) > 0 ? Number(b.stats.returnPct) / Number(b.stats.maxDrawdownPct) : 0;
           return bRDD - aRDD;
@@ -2099,14 +2100,15 @@ Respond with ONLY a JSON array of 8 objects:
 
   async function getRecommendedStrategyForExport(): Promise<{ id: string; name: string; category: string; config: any; stats: any; createdAt: string } | null> {
     const catalogue = await storage.listStrategies();
-    if (catalogue.length > 0) {
-      const sorted = [...catalogue].sort((a: any, b: any) => {
+    const safeStrategies = catalogue.filter((s: any) => s.category === "Medium Risk" || s.category === "Low Risk");
+    if (safeStrategies.length > 0) {
+      const sorted = [...safeStrategies].sort((a: any, b: any) => {
         const aRDD = Number(a.stats.maxDrawdownPct) > 0 ? Number(a.stats.returnPct) / Number(a.stats.maxDrawdownPct) : 0;
         const bRDD = Number(b.stats.maxDrawdownPct) > 0 ? Number(b.stats.returnPct) / Number(b.stats.maxDrawdownPct) : 0;
         return bRDD - aRDD;
       });
       const best = sorted[0] as any;
-      return { id: best.id, name: best.name, category: best.category || "HIGH", config: best.config, stats: best.stats, createdAt: best.createdAt };
+      return { id: best.id, name: best.name, category: best.category || "Medium Risk", config: best.config, stats: best.stats, createdAt: best.createdAt };
     }
     const backtests = await storage.listBacktestResults();
     const qualifying = backtests.filter((b: any) => {

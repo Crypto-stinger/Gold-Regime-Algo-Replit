@@ -111,7 +111,7 @@ export default function StrategyPage() {
             { title: "Strategy Documentation", description: "Scroll down to understand how the 3-state regime classifier works, entry/exit rules, and what changed in v9." },
           ]}
           tips={[
-            "If the badge says 'Different from Champion', click 'Apply to Live Trading' on the Champion card to sync them up.",
+            "If the badge says 'Different from Recommended', click 'Apply to Live Trading' on the Recommended card to sync them up.",
             "The AI Advisor can also change your active strategy — check the changelog in Settings to see all changes.",
           ]}
         />
@@ -127,11 +127,11 @@ export default function StrategyPage() {
                 <CardTitle className="text-base">Currently Active on Live Trading</CardTitle>
                 {activeMatchesChampion ? (
                   <Badge className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-xs ml-auto" data-testid="badge-strategy-match">
-                    Matches Champion
+                    Matches Recommended
                   </Badge>
                 ) : c ? (
                   <Badge className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30 text-xs ml-auto" data-testid="badge-strategy-mismatch">
-                    Different from Champion
+                    Different from Recommended
                   </Badge>
                 ) : null}
               </div>
