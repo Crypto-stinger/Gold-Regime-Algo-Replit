@@ -283,7 +283,7 @@ const BACKTEST_TOOL_DEFINITION = {
         entryWindowBars: { type: "number", description: "Only allow entries in the first N hours after session open (0=disabled, 1-12). E.g. entryWindowBars=2 with London session = only trade 07:00-08:00 UTC" },
         maxTradesPerDay: { type: "number", description: "Max trades per day (1-10)" },
         riskPerTradePct: { type: "number", description: "% of balance risked per trade (0.1-10)" },
-        leverage: { type: "number", description: "Position size multiplier (1-10, MUST NOT exceed 10)" },
+        leverage: { type: "number", description: "Margin leverage (FIXED at 10, determines max position via margin only — does NOT multiply risk)" },
         maxDrawdownPct: { type: "number", description: "Circuit breaker DD threshold (5-25, MUST NOT exceed 25)" },
         maxDailyLossPct: { type: "number", description: "Daily loss cap % (0.5-20)" },
         maxConsecutiveLosses: { type: "number", description: "Pause after N consecutive losses (1-20)" },
@@ -2039,7 +2039,7 @@ Entry/Structure:
 
 Risk Management:
 - riskPerTradePct (0.1-10, default 0.75) — % of balance risked per trade
-- leverage (1-10, default 1, MUST NOT exceed 10) — position size multiplier
+- leverage (FIXED at 10, cannot be changed) — margin leverage, determines max position size via margin only (does NOT multiply risk per trade)
 - maxDrawdownPct (FIXED at 25, cannot be changed) — circuit breaker: stops all trading when DD exceeds this
 - maxDailyLossPct (0.5-10, default 2.0) — stops trading for the day when daily loss exceeds this %
 - maxConsecutiveLosses (1-10, default 2) — pauses entries after N consecutive losses

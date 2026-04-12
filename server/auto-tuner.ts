@@ -59,7 +59,7 @@ Tunable parameters and their valid ranges:
 - wickRatio (0.3-5, default 0.6) — rejection candle validation
 - maxTradesPerDay (1-10, default 5)
 - riskPerTradePct (0.1-10, default 0.75) — % balance risked per trade
-- leverage (FIXED at 10, cannot be changed) — position size multiplier
+- leverage (FIXED at 10, cannot be changed) — margin leverage only, does NOT multiply risk
 - maxDrawdownPct (FIXED at 25, cannot be changed) — circuit breaker threshold
 - maxDailyLossPct (0.5-20, default 2.0) — daily loss cap
 - maxConsecutiveLosses (1-20, default 2)

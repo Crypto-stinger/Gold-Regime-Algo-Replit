@@ -247,7 +247,9 @@ export function runRSIBacktest(
     }
 
     const riskDollarsPerTrade = balance * (effectiveRiskPct / 100);
-    const tradeLotSize = Math.max(0.01, +((riskDollarsPerTrade / stopDistance) * leverageMultiplier).toFixed(2));
+    let tradeLotSize = Math.max(0.01, +(riskDollarsPerTrade / stopDistance).toFixed(2));
+    const maxLotsByMargin = (balance * leverageMultiplier) / candle.close;
+    if (tradeLotSize > maxLotsByMargin) tradeLotSize = Math.max(0.01, +maxLotsByMargin.toFixed(2));
 
     if (prevRSI < rsiOversold) {
       diagnostics.buyCandidates++;

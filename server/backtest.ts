@@ -494,7 +494,9 @@ export function runBacktest(
 
     const leverageMultiplier = config.leverage ?? 1;
     const riskDollarsPerTrade = balance * (effectiveRiskPct / 100);
-    const tradeLotSize = stopDistance > 0 ? Math.max(0.01, +((riskDollarsPerTrade / stopDistance) * leverageMultiplier).toFixed(2)) : config.lotSize;
+    let tradeLotSize = stopDistance > 0 ? Math.max(0.01, +(riskDollarsPerTrade / stopDistance).toFixed(2)) : config.lotSize;
+    const maxLotsByMargin = (balance * leverageMultiplier) / row.close;
+    if (tradeLotSize > maxLotsByMargin) tradeLotSize = Math.max(0.01, +maxLotsByMargin.toFixed(2));
 
     if (midpointBlock(row.close, rangeHigh, rangeLow, config.midpointBandPct)) {
       diagnostics.blockedByMidpointBand++;
