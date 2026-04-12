@@ -504,6 +504,35 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  // ─── Internal batch backtest (temporary) ─────────────────────────
+  app.post("/api/internal/batch-backtest", async (req, res) => {
+    try {
+      const { baseConfig, variations } = req.body;
+      await ensureDataReady();
+      const cached = getCachedData();
+      const dataPayload = {
+        m1: cached.m1, m15: cached.m15, h1: cached.h1, h4: cached.h4, daily: cached.daily,
+        events: cached.events.map((e: any) => ({ timestamp: e.timestamp })),
+        gvz: cached.gvz.map((g: any) => ({ date: g.date, value: Number(g.value) })),
+        cot: cached.cot.map((c: any) => ({ date: c.date, noncommLong: c.noncommLong, noncommShort: c.noncommShort, netPosition: c.netPosition, openInterest: c.openInterest })),
+        sge: cached.sge?.map((s: any) => ({ date: s.date, premium: Number(s.premium) })),
+      };
+      const results: any[] = [];
+      for (const v of variations) {
+        const config = { ...baseConfig, ...v.changes };
+        const parsed = backtestConfigSchema.safeParse(config);
+        if (!parsed.success) { results.push({ label: v.label, error: "Invalid config" }); continue; }
+        parsed.data.leverage = 10; parsed.data.maxDrawdownPct = 25;
+        try {
+          const result = runBacktest(parsed.data, dataPayload);
+          await storage.saveBacktestResult(result);
+          results.push({ label: v.label, stats: result.stats, id: result.id });
+        } catch (err: any) { results.push({ label: v.label, error: err.message }); }
+      }
+      res.json({ results });
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
+
   // ─── Backtest Endpoints ───────────────────────────────────────────
   app.post("/api/backtest", async (req, res) => {
     try {
