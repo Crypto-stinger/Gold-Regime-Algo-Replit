@@ -19,13 +19,19 @@ export default function StrategyPage() {
   const { toast } = useToast();
   const { data: leaderboard, isLoading } = useQuery<LeaderboardEntry[]>({
     queryKey: ["/api/backtests/leaderboard"],
+    staleTime: 0,
+    refetchOnWindowFocus: true,
   });
   const { data: activeParams } = useQuery<Record<string, any>>({
     queryKey: ["/api/locked-params"],
+    staleTime: 0,
+    refetchOnWindowFocus: true,
   });
 
   const { data: changelog } = useQuery<any[]>({
     queryKey: ["/api/locked-params/changelog"],
+    staleTime: 0,
+    refetchOnWindowFocus: true,
   });
 
   const champion = leaderboard

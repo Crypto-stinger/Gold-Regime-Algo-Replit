@@ -1,13 +1,16 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { PageGuide } from "@/components/page-guide";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 import {
   Brain, Target, TrendingUp, TrendingDown, Shield, Activity,
   CheckCircle2, XCircle, Clock, AlertTriangle, Eye, Crosshair,
-  BarChart3, ArrowUpDown, Gauge, Zap,
+  BarChart3, ArrowUpDown, Gauge, Zap, Rocket,
 } from "lucide-react";
 import {
   ResponsiveContainer, ComposedChart, Bar, Cell, XAxis, YAxis,
@@ -481,10 +484,32 @@ function formatParamValue(value: any): string {
 }
 
 function ActiveStrategyCard({ analysis }: { analysis: StrategyAnalysis }) {
+  const { toast } = useToast();
   const { data: recommended } = useQuery<RecommendedStrategy>({
     queryKey: ["/api/strategies/recommended"],
     staleTime: 0,
     refetchOnMount: "always",
+  });
+
+  const applyRecommendedMutation = useMutation({
+    mutationFn: async (config: Record<string, any>) => {
+      const { startDate, endDate, executionTimeframe, startingBalance, dataSource, ...params } = config;
+      params.leverage = 10;
+      params.maxDrawdownPct = 25;
+      params._source = "champion_apply";
+      params._rationale = `Applied recommended strategy from Strategy Mind (${recommended?.stats.returnPct}% return, ${recommended?.stats.maxDrawdownPct}% DD)`;
+      await apiRequest("PUT", "/api/locked-params", params);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/locked-params"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/locked-params/changelog"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/active-strategy-summary"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/live-trading/analysis"] });
+      toast({ title: "Recommended strategy applied!", description: "Live trader parameters updated to match the recommended strategy." });
+    },
+    onError: () => {
+      toast({ title: "Failed to apply strategy", variant: "destructive" });
+    },
   });
 
   const activeParams = analysis.activeParams;
@@ -564,10 +589,22 @@ function ActiveStrategyCard({ analysis }: { analysis: StrategyAnalysis }) {
           })}
         </div>
 
-        {paramDiffs.length > 0 && (
-          <div className="text-xs text-amber-400/80 flex items-center gap-1" data-testid="text-param-warning">
-            <AlertTriangle className="w-3 h-3" />
-            Live trader params differ from recommended strategy. Update LOCKED_PARAMS to match.
+        {paramDiffs.length > 0 && recommended && (
+          <div className="space-y-2">
+            <div className="text-xs text-amber-400/80 flex items-center gap-1" data-testid="text-param-warning">
+              <AlertTriangle className="w-3 h-3" />
+              Live trader params differ from recommended strategy.
+            </div>
+            <Button
+              size="sm"
+              className="w-full h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+              disabled={applyRecommendedMutation.isPending}
+              onClick={() => applyRecommendedMutation.mutate(recommended.config)}
+              data-testid="button-apply-recommended"
+            >
+              <Rocket className="w-3.5 h-3.5 mr-1.5" />
+              {applyRecommendedMutation.isPending ? "Applying…" : "Apply Recommended to Live Trading"}
+            </Button>
           </div>
         )}
       </CardContent>
