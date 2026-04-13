@@ -880,15 +880,15 @@ export class DatabaseStorage implements IStorage {
     await priceTableReady;
     const { rows } = await pool.query(`
       SELECT
-        COUNT(*) FILTER (WHERE decision = 'entry' AND timestamp >= CURRENT_DATE)::int as today,
-        COUNT(*) FILTER (WHERE decision = 'entry' AND timestamp >= date_trunc('week', CURRENT_DATE))::int as this_week,
-        COUNT(*) FILTER (WHERE decision = 'entry' AND timestamp >= date_trunc('month', CURRENT_DATE))::int as this_month,
-        COUNT(*) FILTER (WHERE decision = 'entry')::int as all_time,
-        COALESCE(SUM(pnl) FILTER (WHERE decision = 'entry' AND pnl IS NOT NULL AND timestamp >= CURRENT_DATE), 0)::float as pnl_today,
-        COALESCE(SUM(pnl) FILTER (WHERE decision = 'entry' AND pnl IS NOT NULL AND timestamp >= date_trunc('week', CURRENT_DATE)), 0)::float as pnl_this_week,
-        COALESCE(SUM(pnl) FILTER (WHERE decision = 'entry' AND pnl IS NOT NULL AND timestamp >= date_trunc('month', CURRENT_DATE)), 0)::float as pnl_this_month,
-        COALESCE(SUM(pnl) FILTER (WHERE decision = 'entry' AND pnl IS NOT NULL), 0)::float as pnl_all_time
-      FROM trade_decisions
+        COUNT(*) FILTER (WHERE opened_at >= CURRENT_DATE)::int as today,
+        COUNT(*) FILTER (WHERE opened_at >= date_trunc('week', CURRENT_DATE))::int as this_week,
+        COUNT(*) FILTER (WHERE opened_at >= date_trunc('month', CURRENT_DATE))::int as this_month,
+        COUNT(*)::int as all_time,
+        COALESCE(SUM(pnl) FILTER (WHERE pnl IS NOT NULL AND opened_at >= CURRENT_DATE), 0)::float as pnl_today,
+        COALESCE(SUM(pnl) FILTER (WHERE pnl IS NOT NULL AND opened_at >= date_trunc('week', CURRENT_DATE)), 0)::float as pnl_this_week,
+        COALESCE(SUM(pnl) FILTER (WHERE pnl IS NOT NULL AND opened_at >= date_trunc('month', CURRENT_DATE)), 0)::float as pnl_this_month,
+        COALESCE(SUM(pnl) FILTER (WHERE pnl IS NOT NULL), 0)::float as pnl_all_time
+      FROM live_trades
     `);
     return {
       today: rows[0]?.today || 0,

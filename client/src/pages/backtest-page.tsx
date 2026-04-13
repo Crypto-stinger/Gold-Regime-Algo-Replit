@@ -180,6 +180,12 @@ export default function BacktestPage() {
     refetchOnMount: "always",
   });
 
+  useEffect(() => {
+    if (!selectedResultId && backtests && backtests.length > 0) {
+      setSelectedResultId(backtests[0].id);
+    }
+  }, [backtests, selectedResultId]);
+
   const activeResultId = selectedResultId;
 
   const { data: fullResult, isLoading: loadingResult } = useQuery<BacktestResult>({

@@ -135,12 +135,38 @@ function DecisionRow({ d, expanded, onToggle }: { d: TradeDecision; expanded: bo
               <div className="grid grid-cols-2 md:grid-cols-4 gap-1.5 text-xs">
                 {Object.entries(d.signal_details).flatMap(([k, v]) => {
                   if (v && typeof v === "object" && !Array.isArray(v)) {
-                    return Object.entries(v as Record<string, unknown>).map(([sk, sv]) => (
-                      <div key={`${k}.${sk}`} className="p-1.5 rounded bg-muted/30">
-                        <span className="text-muted-foreground">{sk}: </span>
-                        <span className="font-mono">{typeof sv === "number" ? Number(sv).toFixed(2) : String(sv ?? "")}</span>
+                    return Object.entries(v as Record<string, unknown>).flatMap(([sk, sv]) => {
+                      if (sv && typeof sv === "object" && !Array.isArray(sv)) {
+                        return Object.entries(sv as Record<string, unknown>).map(([dk, dv]) => (
+                          <div key={`${k}.${sk}.${dk}`} className="p-1.5 rounded bg-muted/30">
+                            <span className="text-muted-foreground">{dk}: </span>
+                            <span className="font-mono">{typeof dv === "number" ? Number(dv).toFixed(2) : String(dv ?? "")}</span>
+                          </div>
+                        ));
+                      }
+                      if (Array.isArray(sv)) {
+                        return [(
+                          <div key={`${k}.${sk}`} className="p-1.5 rounded bg-muted/30">
+                            <span className="text-muted-foreground">{sk}: </span>
+                            <span className="font-mono">{sv.map(item => typeof item === "object" ? JSON.stringify(item) : String(item)).join(", ")}</span>
+                          </div>
+                        )];
+                      }
+                      return [(
+                        <div key={`${k}.${sk}`} className="p-1.5 rounded bg-muted/30">
+                          <span className="text-muted-foreground">{sk}: </span>
+                          <span className="font-mono">{typeof sv === "number" ? Number(sv).toFixed(2) : String(sv ?? "")}</span>
+                        </div>
+                      )];
+                    });
+                  }
+                  if (Array.isArray(v)) {
+                    return [(
+                      <div key={k} className="p-1.5 rounded bg-muted/30">
+                        <span className="text-muted-foreground">{k}: </span>
+                        <span className="font-mono">{(v as any[]).map(item => typeof item === "object" ? JSON.stringify(item) : String(item)).join(", ")}</span>
                       </div>
-                    ));
+                    )];
                   }
                   return [(
                     <div key={k} className="p-1.5 rounded bg-muted/30">
@@ -156,12 +182,22 @@ function DecisionRow({ d, expanded, onToggle }: { d: TradeDecision; expanded: bo
             <div>
               <div className="text-[10px] text-muted-foreground uppercase font-medium mb-1">Market Context</div>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-1.5 text-xs">
-                {Object.entries(d.market_context).map(([k, v]) => (
-                  <div key={k} className="p-1.5 rounded bg-muted/30">
-                    <span className="text-muted-foreground">{k}: </span>
-                    <span className="font-mono">{typeof v === "number" ? Number(v).toFixed(2) : String(v)}</span>
-                  </div>
-                ))}
+                {Object.entries(d.market_context).flatMap(([k, v]) => {
+                  if (v && typeof v === "object" && !Array.isArray(v)) {
+                    return Object.entries(v as Record<string, unknown>).map(([sk, sv]) => (
+                      <div key={`${k}.${sk}`} className="p-1.5 rounded bg-muted/30">
+                        <span className="text-muted-foreground">{sk}: </span>
+                        <span className="font-mono">{typeof sv === "number" ? Number(sv).toFixed(2) : String(sv ?? "")}</span>
+                      </div>
+                    ));
+                  }
+                  return [(
+                    <div key={k} className="p-1.5 rounded bg-muted/30">
+                      <span className="text-muted-foreground">{k}: </span>
+                      <span className="font-mono">{typeof v === "number" ? Number(v).toFixed(2) : String(v ?? "")}</span>
+                    </div>
+                  )];
+                })}
               </div>
             </div>
           )}
