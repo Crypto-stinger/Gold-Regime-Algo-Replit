@@ -18,7 +18,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 const navItems = [
   { title: "Dashboard", url: "/", icon: BarChart3 },
   { title: "Run Backtest", url: "/backtest", icon: FlaskConical },
-  { title: "Trade Log", url: "/trades", icon: List },
+  { title: "Test Log", url: "/trades", icon: List },
   { title: "AI Advisor", url: "/advisor", icon: Brain },
   { title: "Strategy", url: "/strategy", icon: BookOpen },
   { title: "Live Trading", url: "/live-trading", icon: Radio },

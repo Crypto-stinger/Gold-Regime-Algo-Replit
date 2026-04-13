@@ -958,13 +958,20 @@ export class LiveTrader extends EventEmitter {
     }
 
     if (!this.isInSession(utcHour)) {
-      this.log("info", `No trade: outside session (hour=${utcHour} UTC)`);
+      this.log("info", `Outside ${LOCKED_PARAMS.sessionMode} session (hour=${utcHour} UTC) | Regime: ${this.regime} | Price: $${this.currentPrice.toFixed(2)}`);
       this.recordDecision("skip", "outside_session");
       return;
     }
 
     if (!this.isInEntryWindow(utcHour)) {
-      this.log("info", `No trade: outside entry window (hour=${utcHour})`);
+      const h1Atrs = calcATR(this.h1Bars, LOCKED_PARAMS.atrPeriod);
+      const atr = h1Atrs[h1Atrs.length - 1] || 0;
+      const recentH4 = this.h4Bars.slice(-LOCKED_PARAMS.rangeWidthBars);
+      const rangeH = recentH4.length > 0 ? Math.max(...recentH4.map(c => c.high)) : 0;
+      const rangeL = recentH4.length > 0 ? Math.min(...recentH4.map(c => c.low)) : 0;
+      const entryStart = this.getEntryWindowStart();
+      const entryEnd = entryStart + LOCKED_PARAMS.entryWindowBars;
+      this.log("info", `Waiting for entry window (${entryStart}:00-${entryEnd}:00 UTC, now=${utcHour}:00) | Regime: ${this.regime} | ATR: ${atr.toFixed(2)} | Price: $${this.currentPrice.toFixed(2)} | Range: $${rangeL.toFixed(2)}-$${rangeH.toFixed(2)}`);
       this.recordDecision("skip", "outside_entry_window");
       return;
     }
@@ -1075,6 +1082,10 @@ export class LiveTrader extends EventEmitter {
     if (LOCKED_PARAMS.entryWindowBars <= 0) return true;
     const londonOpen = 7;
     return utcHour >= londonOpen && utcHour < londonOpen + LOCKED_PARAMS.entryWindowBars;
+  }
+
+  private getEntryWindowStart(): number {
+    return 7;
   }
 
   private generateSignal(): TradeSignal | null {
@@ -1345,6 +1356,15 @@ export class LiveTrader extends EventEmitter {
       log(`ORDER ACCEPTED: ${JSON.stringify(result).substring(0, 300)}`);
       log(`Pipeline verified — order placement works!`);
 
+      this.recordDecision("entry", undefined, {
+        side: testSignal.side,
+        volume: testSignal.volume,
+        sl: testSignal.stopLoss,
+        tp: testSignal.takeProfit,
+        atrStop: slDistance,
+        entryReasoning: { side: testSignal.side, price, regime: this.regime, isTestTrade: true },
+      });
+
       await new Promise(r => setTimeout(r, 2000));
       await this.api.reconcilePositions();
       const positions = this.api.currentPositions;
@@ -1355,31 +1375,66 @@ export class LiveTrader extends EventEmitter {
         try {
           await this.api.closePosition(pos.positionId, pos.volume);
           log(`Position closed successfully`);
+          if (this.lastTradeDecisionId) {
+            storage.updateTradeDecisionOutcome(this.lastTradeDecisionId, "test_closed", 0)
+              .catch(e => console.error("[Decision] update error:", e.message));
+          }
         } catch (closeErr: any) {
           log(`Failed to close test position: ${closeErr.message}`);
         }
       } else {
         log(`No position opened (expected on weekend — market closed)`);
+        if (this.lastTradeDecisionId) {
+          storage.updateTradeDecisionOutcome(this.lastTradeDecisionId, "test_not_filled", 0)
+            .catch(e => console.error("[Decision] update error:", e.message));
+        }
       }
 
       return { success: true, logs: testLogs };
     } catch (err: any) {
       const errMsg = err.message || "Unknown error";
       log(`Order rejected: ${errMsg}`);
+
+      this.recordDecision("entry", undefined, {
+        side: testSignal.side,
+        volume: testSignal.volume,
+        sl: testSignal.stopLoss,
+        tp: testSignal.takeProfit,
+        atrStop: slDistance,
+        entryReasoning: { side: testSignal.side, price, regime: this.regime, isTestTrade: true, rejected: true, error: errMsg },
+      });
+      await new Promise(r => setTimeout(r, 200));
+
       const isMarketClosed = /MARKET_CLOSED|TRADING_DISABLED|market|TRADING_BAD_VOLUME|weekend|session|closed|NOT_ENOUGH/i.test(errMsg);
       if (isMarketClosed) {
         log(`Expected rejection — market is closed or volume too small. The full order pipeline works correctly!`);
+        if (this.lastTradeDecisionId) {
+          storage.updateTradeDecisionOutcome(this.lastTradeDecisionId, "test_rejected_market_closed", 0)
+            .catch(e => console.error("[Decision] update error:", e.message));
+        }
         return { success: true, logs: testLogs };
       }
       if (/TRADING_BAD_STOPLOSS|INVALID_STOPLOSS|BAD_STOP|TRADING_BAD_TAKEPROFIT|INVALID_TAKEPROFIT|BAD_TAKEPROFIT/i.test(errMsg)) {
         log(`SL/TP rejected by broker — SL=$${testSignal.stopLoss} TP=$${testSignal.takeProfit} price=$${price.toFixed(2)}. Error: ${errMsg}`);
+        if (this.lastTradeDecisionId) {
+          storage.updateTradeDecisionOutcome(this.lastTradeDecisionId, "test_rejected_bad_sl_tp", 0)
+            .catch(e => console.error("[Decision] update error:", e.message));
+        }
         return { success: false, logs: testLogs };
       }
       if (errMsg.includes("Timeout")) {
         log(`Order timed out — cTrader may be slow to respond on weekends. Pipeline reached cTrader but no response received.`);
+        if (this.lastTradeDecisionId) {
+          storage.updateTradeDecisionOutcome(this.lastTradeDecisionId, "test_timeout", 0)
+            .catch(e => console.error("[Decision] update error:", e.message));
+        }
         return { success: true, logs: testLogs };
       }
       log(`Unexpected error — investigate the rejection reason above`);
+      if (this.lastTradeDecisionId) {
+        storage.updateTradeDecisionOutcome(this.lastTradeDecisionId, "test_rejected_error", 0)
+          .catch(e => console.error("[Decision] update error:", e.message));
+      }
       return { success: false, logs: testLogs };
     }
   }

@@ -123,56 +123,73 @@ export default function StrategyPage() {
 
         {activeParams && (
           <Card className="border-primary/30 bg-gradient-to-r from-primary/5 to-transparent" data-testid="active-strategy-status">
-            <CardHeader className="pb-2">
+            <CardHeader className="pb-3">
               <div className="flex items-center gap-2">
                 <Activity className="w-5 h-5 text-primary" />
                 <CardTitle className="text-base">Currently Active on Live Trading</CardTitle>
+                {activeStrat?.category && (
+                  <Badge className="bg-primary/10 text-primary border-primary/30 text-xs ml-auto">
+                    {activeStrat.category}
+                  </Badge>
+                )}
               </div>
+            </CardHeader>
+            <CardContent className="space-y-4 text-sm">
               {activeStrat && (
-                <div className="mt-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-base font-semibold" data-testid="text-active-name">{activeStrat.name}</span>
-                    <Badge className="bg-primary/10 text-primary border-primary/30 text-[10px]">{activeStrat.category}</Badge>
-                  </div>
+                <div>
+                  <p className="text-base font-semibold" data-testid="text-active-name">{activeStrat.name}</p>
                   {activeStrat.notes && (
-                    <p className="text-[11px] text-muted-foreground mt-0.5">{activeStrat.notes}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">{activeStrat.notes}</p>
                   )}
-                  <div className="flex gap-3 mt-1 text-xs text-muted-foreground">
-                    <span>Return: <span className="text-emerald-400 font-medium">{Number(activeStrat.stats.returnPct).toFixed(1)}%</span></span>
-                    <span>DD: <span className="text-amber-400 font-medium">{Number(activeStrat.stats.maxDrawdownPct).toFixed(1)}%</span></span>
-                    <span>WR: {Number(activeStrat.stats.winRate).toFixed(1)}%</span>
-                    <span>PF: {Number(activeStrat.stats.profitFactor).toFixed(1)}</span>
-                    <span>Trades: {activeStrat.stats.totalTrades}</span>
+                </div>
+              )}
+              {activeStrat && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="bg-primary/5 border border-primary/20 rounded-md p-3 text-center">
+                    <div className="text-xs text-muted-foreground mb-0.5">Return</div>
+                    <div className="text-lg font-bold text-emerald-600 dark:text-emerald-400" data-testid="text-active-return">{Number(activeStrat.stats.returnPct).toFixed(1)}%</div>
+                  </div>
+                  <div className="bg-primary/5 border border-primary/20 rounded-md p-3 text-center">
+                    <div className="text-xs text-muted-foreground mb-0.5">Max DD</div>
+                    <div className="text-lg font-bold text-amber-700 dark:text-amber-400" data-testid="text-active-dd">{Number(activeStrat.stats.maxDrawdownPct).toFixed(1)}%</div>
+                  </div>
+                  <div className="bg-primary/5 border border-primary/20 rounded-md p-3 text-center">
+                    <div className="text-xs text-muted-foreground mb-0.5">Win Rate</div>
+                    <div className="text-lg font-bold" data-testid="text-active-wr">{Number(activeStrat.stats.winRate).toFixed(1)}%</div>
+                  </div>
+                  <div className="bg-primary/5 border border-primary/20 rounded-md p-3 text-center">
+                    <div className="text-xs text-muted-foreground mb-0.5">Trades</div>
+                    <div className="text-lg font-bold" data-testid="text-active-trades">{activeStrat.stats.totalTrades}</div>
                   </div>
                 </div>
               )}
-              <p className="text-xs text-muted-foreground mt-1">
-                These are the exact parameters your live trader and AI advisor are using right now.
-                {lastChange && (
-                  <span className="font-medium text-foreground"> Last changed: {sourceLabel}{lastChange.timestamp ? ` on ${new Date(lastChange.timestamp).toLocaleDateString()}` : ""}</span>
-                )}
-              </p>
-            </CardHeader>
-            <CardContent className="space-y-3 text-sm">
+
               <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                 {[
-                  { label: "Risk", value: `${activeParams.riskPerTradePct}%` },
-                  { label: "RR", value: `${activeParams.rewardRatio}:1` },
-                  { label: "ATR Stop", value: `${activeParams.atrStopMultiplier}x` },
+                  { label: "Profit Factor", value: activeStrat ? Number(activeStrat.stats.profitFactor).toFixed(1) : "--" },
+                  { label: "Risk/Trade", value: `${activeParams.riskPerTradePct}%` },
                   { label: "Session", value: activeParams.sessionMode },
-                  { label: "Entry Win", value: activeParams.entryWindowBars === 0 ? "None" : `${activeParams.entryWindowBars}h` },
+                  { label: "Entry Window", value: activeParams.entryWindowBars === 0 ? "None" : `${activeParams.entryWindowBars}h` },
+                  { label: "Leverage", value: `${Math.min(activeParams.leverage || 10, 10)}x` },
                   { label: "Reduce/Loss", value: activeParams.reduceSizeAfterLoss ? "Yes" : "No" },
                   { label: "ATR Scale", value: activeParams.atrRiskScaleEnabled ? "Yes" : "No" },
                   { label: "2nd Trade", value: `${activeParams.secondTradeRiskFactor}x` },
                   { label: "Expansion", value: `${activeParams.expansionThreshold}x` },
                   { label: "Compression", value: activeParams.compressionThreshold },
                 ].map(({ label, value }) => (
-                  <div key={label} className="rounded-md p-2.5 text-center border bg-muted/40 border-transparent">
+                  <div key={label} className="bg-muted/40 rounded-md p-2">
                     <div className="text-[10px] text-muted-foreground">{label}</div>
-                    <div className="font-mono font-semibold text-xs">{value}</div>
+                    <div className="font-semibold text-xs">{value}</div>
                   </div>
                 ))}
               </div>
+
+              <p className="text-xs text-muted-foreground">
+                These are the exact parameters your live trader and AI advisor are using right now.
+                {lastChange && (
+                  <span className="font-medium text-foreground"> Last changed: {sourceLabel}{lastChange.timestamp ? ` on ${new Date(lastChange.timestamp).toLocaleDateString()}` : ""}</span>
+                )}
+              </p>
               {lastChange?.rationale && (
                 <div className="text-xs text-muted-foreground italic border-l-2 border-primary/30 pl-2">
                   "{lastChange.rationale}"

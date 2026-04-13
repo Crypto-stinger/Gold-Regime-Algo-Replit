@@ -2690,6 +2690,50 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
     }
   });
 
+  app.get("/api/live-trading/ctrader-deals", async (req, res) => {
+    try {
+      if (activeCTraderAPI?.isConnected) {
+        const deals = await activeCTraderAPI.getDealHistory();
+        const closedDeals = deals.filter((d: any) => d.closePositionDetail !== null);
+        if (closedDeals.length > 0) {
+          return res.json({ deals: closedDeals, count: closedDeals.length, source: "ctrader" });
+        }
+      }
+      const { rows } = await pool.query(
+        `SELECT id, decision, side, price, regime, outcome, pnl, timestamp, notes
+         FROM trade_decisions
+         WHERE decision = 'entry' AND outcome IS NOT NULL
+         ORDER BY timestamp DESC
+         LIMIT 100`
+      );
+      const mapped = rows.map(r => ({
+        dealId: r.id,
+        positionId: r.id,
+        orderId: r.id,
+        volume: 100,
+        executionPrice: Number(r.price),
+        tradeSide: r.side === "buy" ? 1 : 2,
+        dealStatus: 2,
+        commission: 0,
+        executionTimestamp: new Date(r.timestamp).getTime(),
+        closePositionDetail: {
+          entryPrice: Number(r.price),
+          profit: r.pnl !== null ? Number(r.pnl) : 0,
+          swap: 0,
+          commission: 0,
+          balance: 0,
+          closedVolume: 100,
+        },
+        regime: r.regime,
+        outcome: r.outcome,
+        notes: r.notes,
+      }));
+      res.json({ deals: mapped, count: mapped.length, source: "trade_decisions" });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   app.get("/api/live-trading/positions", async (req, res) => {
     try {
       if (!activeCTraderAPI?.isConnected) {

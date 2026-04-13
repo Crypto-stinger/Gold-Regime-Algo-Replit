@@ -36,6 +36,8 @@ export enum ProtoOAPayloadType {
   SYMBOL_BY_ID_RES = 2117,
   SUBSCRIBE_LIVE_TRENDBAR_REQ = 2161,
   TRENDBAR_EVENT = 2165,
+  DEAL_LIST_REQ = 2053,
+  DEAL_LIST_RES = 2054,
 }
 
 export enum ProtoOAOrderType {
@@ -367,6 +369,15 @@ function buildProtoRoot(): protobuf.Root {
     .add(new protobuf.Field("takeProfit", 5, "double"))
   );
 
+  root.add(new protobuf.Type("ProtoOAClosePositionDetail")
+    .add(new protobuf.Field("entryPrice", 1, "double"))
+    .add(new protobuf.Field("profit", 2, "int64"))
+    .add(new protobuf.Field("swap", 3, "int64"))
+    .add(new protobuf.Field("commission", 4, "int64"))
+    .add(new protobuf.Field("balance", 5, "int64"))
+    .add(new protobuf.Field("closedVolume", 7, "int64"))
+  );
+
   root.add(new protobuf.Type("ProtoOADeal")
     .add(new protobuf.Field("dealId", 1, "int64"))
     .add(new protobuf.Field("orderId", 2, "int64"))
@@ -376,8 +387,10 @@ function buildProtoRoot(): protobuf.Root {
     .add(new protobuf.Field("symbolId", 6, "int64"))
     .add(new protobuf.Field("createTimestamp", 7, "int64"))
     .add(new protobuf.Field("executionTimestamp", 8, "int64"))
+    .add(new protobuf.Field("dealStatus", 9, "int32"))
     .add(new protobuf.Field("executionPrice", 10, "double"))
     .add(new protobuf.Field("tradeSide", 11, "int32"))
+    .add(new protobuf.Field("closePositionDetail", 12, "ProtoOAClosePositionDetail"))
     .add(new protobuf.Field("closePrice", 15, "double"))
     .add(new protobuf.Field("commission", 16, "int64"))
   );
@@ -411,6 +424,21 @@ function buildProtoRoot(): protobuf.Root {
     .add(new protobuf.Field("period", 4, "int32"))
   );
 
+  root.add(new protobuf.Type("ProtoOADealListReq")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
+    .add(new protobuf.Field("fromTimestamp", 3, "int64"))
+    .add(new protobuf.Field("toTimestamp", 4, "int64"))
+    .add(new protobuf.Field("maxRows", 5, "int32"))
+  );
+
+  root.add(new protobuf.Type("ProtoOADealListRes")
+    .add(new protobuf.Field("payloadType", 1, "uint32"))
+    .add(new protobuf.Field("ctidTraderAccountId", 2, "int64"))
+    .add(new protobuf.Field("deal", 3, "ProtoOADeal", "repeated"))
+    .add(new protobuf.Field("hasMore", 4, "bool"))
+  );
+
   root.resolveAll();
   return root;
 }
@@ -442,6 +470,8 @@ const payloadTypeToMessageName: Record<number, string> = {
   [ProtoOAPayloadType.SUBSCRIBE_LIVE_TRENDBAR_REQ]: "ProtoOASubscribeLiveTrendbarReq",
   [ProtoOAPayloadType.SYMBOL_BY_ID_REQ]: "ProtoOASymbolByIdReq",
   [ProtoOAPayloadType.SYMBOL_BY_ID_RES]: "ProtoOASymbolByIdRes",
+  [ProtoOAPayloadType.DEAL_LIST_REQ]: "ProtoOADealListReq",
+  [ProtoOAPayloadType.DEAL_LIST_RES]: "ProtoOADealListRes",
 };
 
 export class CTraderAPI extends EventEmitter {
@@ -1174,6 +1204,50 @@ export class CTraderAPI extends EventEmitter {
       volume,
     });
     return res;
+  }
+
+  private _dealHistorySupported = true;
+
+  async getDealHistory(fromTimestamp?: number, maxRows = 500): Promise<any[]> {
+    if (!this.isConnected || !this._dealHistorySupported) return [];
+    const now = Date.now();
+    const from = fromTimestamp || (now - 365 * 24 * 60 * 60 * 1000);
+    try {
+      const res = await this.sendAndWait(ProtoOAPayloadType.DEAL_LIST_REQ, {
+        ctidTraderAccountId: this.config.accountId,
+        fromTimestamp: from,
+        toTimestamp: now,
+        maxRows,
+      }, 15000);
+      const deals = res?.deal || [];
+      return deals.map((d: any) => ({
+        dealId: d.dealId,
+        positionId: d.positionId,
+        orderId: d.orderId,
+        volume: d.volume || d.filledVolume || 0,
+        executionPrice: d.executionPrice || 0,
+        tradeSide: d.tradeSide,
+        dealStatus: d.dealStatus,
+        commission: (d.commission || 0) / 100,
+        executionTimestamp: d.executionTimestamp,
+        closePositionDetail: d.closePositionDetail ? {
+          entryPrice: d.closePositionDetail.entryPrice || 0,
+          profit: (d.closePositionDetail.profit || 0) / 100,
+          swap: (d.closePositionDetail.swap || 0) / 100,
+          commission: (d.closePositionDetail.commission || 0) / 100,
+          balance: (d.closePositionDetail.balance || 0) / 100,
+          closedVolume: d.closePositionDetail.closedVolume || 0,
+        } : null,
+      }));
+    } catch (err: any) {
+      if (err.message?.includes("UNSUPPORTED_MESSAGE") || err.message?.includes("Unsupported payloadType")) {
+        console.warn("[cTrader] Deal history not supported on this server — disabling future requests");
+        this._dealHistorySupported = false;
+      } else {
+        console.error("[cTrader] getDealHistory error:", err.message);
+      }
+      return [];
+    }
   }
 
   async amendPositionSLTP(positionId: number, stopLoss?: number, takeProfit?: number): Promise<any> {

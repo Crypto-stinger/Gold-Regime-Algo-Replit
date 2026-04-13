@@ -57,12 +57,12 @@ export default function TradesPage() {
       <div className="p-6 border-b bg-background/80 backdrop-blur-sm sticky top-0 z-10">
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div>
-            <h1 className="text-xl font-semibold" data-testid="heading-trades">Trade Log</h1>
+            <h1 className="text-xl font-semibold" data-testid="heading-trades">Test Log</h1>
             <p className="text-sm text-muted-foreground mt-0.5">
               {hasData ? `${trades.length} trades from latest backtest` : "No backtest run yet"}
             </p>
             <PageGuide
-              title="Trade Log — Every Trade in Detail"
+              title="Test Log — Every Backtest Trade in Detail"
               summary="This page shows every individual trade from your most recent backtest. It's your audit trail — see exactly when the bot entered and exited, at what price, and whether it won or lost."
               steps={[
                 { title: "Review the Table", description: "Each row is one trade showing: entry/exit time, direction (buy/sell), entry/exit price, stop loss, take profit, and the profit or loss in dollars." },

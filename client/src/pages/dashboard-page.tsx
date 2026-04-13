@@ -543,6 +543,11 @@ function LiveTradingStatsPanel() {
 
   const trader = liveStatus?.trader;
   const tradeCounts = liveStatus?.tradeCounts;
+  const { data: ctraderDealData } = useQuery<{ deals: any[]; count: number }>({
+    queryKey: ["/api/live-trading/ctrader-deals"],
+    refetchInterval: 30000,
+  });
+  const ctraderDealCount = ctraderDealData?.count || 0;
   const brokerBalance = liveStatus?.connection?.balance || liveStatus?.trader?.balance || 0;
   const startBal = liveStatus?.startingBalance || 3000;
   const accountPnl = (liveStatus?.accountPnl && liveStatus.accountPnl !== 0) ? liveStatus.accountPnl : (brokerBalance > 0 ? brokerBalance - startBal : 0);
@@ -573,7 +578,7 @@ function LiveTradingStatsPanel() {
         <StatCard
           label="Account P&L"
           value={`${accountPnl >= 0 ? "+" : ""}$${accountPnl.toFixed(2)}`}
-          sub={tradeCounts ? `${tradeCounts.allTime} all-time trades` : undefined}
+          sub={`${Math.max(ctraderDealCount, tradeCounts?.allTime || 0)} all-time trades`}
           positive={accountPnl >= 0}
           icon={accountPnl >= 0 ? TrendingUp : TrendingDown}
           loading={isLoading}
@@ -606,7 +611,7 @@ function LiveTradingStatsPanel() {
         <StatCard
           label="This Month"
           value={tradeCounts ? `${tradeCounts.thisMonth}` : "--"}
-          sub={tradeCounts ? `${tradeCounts.allTime} all-time` : undefined}
+          sub={`${Math.max(ctraderDealCount, tradeCounts?.allTime || 0)} all-time`}
           icon={Activity}
           loading={isLoading}
         />

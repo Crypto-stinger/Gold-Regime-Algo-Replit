@@ -238,18 +238,30 @@ export default function LiveTradingPage() {
     refetchInterval: 30000,
   });
 
-  type TradeHistoryEntry = {
-    id: number;
-    side: string;
-    price: number;
-    regime: string;
-    outcome: string;
-    pnl: number | null;
-    timestamp: string;
+  type CTraderDeal = {
+    dealId: number;
+    positionId: number;
+    orderId: number;
+    volume: number;
+    executionPrice: number;
+    tradeSide: number;
+    dealStatus: number;
+    commission: number;
+    executionTimestamp: number;
+    closePositionDetail: {
+      entryPrice: number;
+      profit: number;
+      swap: number;
+      commission: number;
+      balance: number;
+      closedVolume: number;
+    } | null;
+    regime?: string;
+    outcome?: string;
   };
 
-  const { data: tradeHistory } = useQuery<TradeHistoryEntry[]>({
-    queryKey: ["/api/live-trading/trade-history"],
+  const { data: ctraderDeals } = useQuery<{ deals: CTraderDeal[]; count: number; source?: string }>({
+    queryKey: ["/api/live-trading/ctrader-deals"],
     refetchInterval: 30000,
   });
 
@@ -346,10 +358,11 @@ export default function LiveTradingPage() {
     const leverage = status?.connection?.leverage || 0;
     const dailyPnl = status?.trader?.dailyPnl || 0;
     const totalPnl = status?.trader?.totalPnl || 0;
+    const ctraderCount = ctraderDeals?.count || 0;
     const tradesToday = status?.tradeCounts?.today || status?.trader?.tradestoday || 0;
     const tradesThisWeek = status?.tradeCounts?.thisWeek || tradesToday;
     const tradesThisMonth = status?.tradeCounts?.thisMonth || tradesToday;
-    const tradesAllTime = status?.tradeCounts?.allTime || tradesToday;
+    const tradesAllTime = Math.max(ctraderCount, status?.tradeCounts?.allTime || 0);
     const consecutiveLosses = status?.trader?.consecutiveLosses || 0;
     const bid = status?.connection?.lastSpot?.bid || currentPrice;
     const ask = status?.connection?.lastSpot?.ask || currentPrice;
@@ -398,7 +411,7 @@ export default function LiveTradingPage() {
       pnlToday, pnlThisWeek, pnlThisMonth, pnlAllTime,
       accountPnl, startingBalance,
     };
-  }, [status]);
+  }, [status, ctraderDeals]);
 
   const {
     regime, positions, logs, params, dailyPnl, totalPnl,
@@ -821,10 +834,11 @@ export default function LiveTradingPage() {
                   <div className="flex items-center gap-2">
                     <History className="w-4 h-4 text-[#ffaa00]" />
                     <span className="text-sm font-bold text-white uppercase tracking-wider">Trade History</span>
-                    <Badge className="bg-[#ffaa00]/10 text-[#ffaa00] border-0 text-[10px] font-mono">{tradeHistory?.length || 0}</Badge>
+                    <Badge className="bg-[#ffaa00]/10 text-[#ffaa00] border-0 text-[10px] font-mono">{ctraderDeals?.count || 0}</Badge>
                   </div>
+                  <span className="text-[10px] text-[#556677] font-mono">Source: {ctraderDeals?.source === "ctrader" ? "cTrader" : "Trade Log"}</span>
                 </div>
-                {!tradeHistory || tradeHistory.length === 0 ? (
+                {!ctraderDeals || ctraderDeals.deals.length === 0 ? (
                   <div className="py-6 text-center">
                     <History className="w-8 h-8 text-[#334455] mx-auto mb-2" />
                     <p className="text-sm text-[#556677] font-mono">No completed trades yet</p>
@@ -837,45 +851,42 @@ export default function LiveTradingPage() {
                           <th className="text-left pb-2 pr-3">Date</th>
                           <th className="text-left pb-2 pr-3">Side</th>
                           <th className="text-right pb-2 pr-3">Entry</th>
-                          <th className="text-left pb-2 pr-3">Regime</th>
-                          <th className="text-left pb-2 pr-3">Status</th>
+                          <th className="text-right pb-2 pr-3">Close</th>
+                          <th className="text-right pb-2 pr-3">Lots</th>
                           <th className="text-right pb-2">P&L</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {tradeHistory.map((trade) => (
-                          <tr key={trade.id} className="border-b border-[#111a25] hover:bg-[#0d1520]" data-testid={`row-trade-${trade.id}`}>
-                            <td className="py-2 pr-3 text-[#8899aa]">{new Date(trade.timestamp).toLocaleDateString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
-                            <td className="py-2 pr-3">
-                              <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${trade.side === "buy" ? "bg-emerald-500/10 text-emerald-400" : "bg-red-500/10 text-red-400"}`}>
-                                {trade.side.toUpperCase()}
-                              </span>
-                            </td>
-                            <td className="py-2 pr-3 text-right text-white">${trade.price.toFixed(2)}</td>
-                            <td className="py-2 pr-3">
-                              <span className={`text-[10px] ${trade.regime === "trend" ? "text-amber-400" : trade.regime === "range" ? "text-blue-400" : "text-[#667788]"}`}>
-                                {trade.regime}
-                              </span>
-                            </td>
-                            <td className="py-2 pr-3">
-                              <span className="text-[10px] text-emerald-400">{trade.outcome}</span>
-                            </td>
-                            <td className={`py-2 text-right font-bold ${trade.pnl !== null ? (trade.pnl >= 0 ? "text-emerald-400" : "text-red-400") : "text-[#667788]"}`}>
-                              {trade.pnl !== null ? `${trade.pnl >= 0 ? "+" : ""}$${trade.pnl.toFixed(2)}` : "—"}
-                            </td>
-                          </tr>
-                        ))}
+                        {ctraderDeals.deals.map((deal) => {
+                          const pnl = deal.closePositionDetail ? deal.closePositionDetail.profit + deal.closePositionDetail.swap + deal.closePositionDetail.commission + deal.commission : 0;
+                          const entryPrice = deal.closePositionDetail?.entryPrice || 0;
+                          const lots = deal.closePositionDetail?.closedVolume || deal.volume;
+                          return (
+                            <tr key={deal.dealId} className="border-b border-[#111a25] hover:bg-[#0d1520]" data-testid={`row-deal-${deal.dealId}`}>
+                              <td className="py-2 pr-3 text-[#8899aa]">{new Date(Number(deal.executionTimestamp)).toLocaleDateString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
+                              <td className="py-2 pr-3">
+                                <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${deal.tradeSide === 1 ? "bg-emerald-500/10 text-emerald-400" : "bg-red-500/10 text-red-400"}`}>
+                                  {deal.tradeSide === 1 ? "BUY" : "SELL"}
+                                </span>
+                              </td>
+                              <td className="py-2 pr-3 text-right text-white">${entryPrice.toFixed(2)}</td>
+                              <td className="py-2 pr-3 text-right text-white">${deal.executionPrice.toFixed(2)}</td>
+                              <td className="py-2 pr-3 text-right text-[#8899aa]">{(lots / 10000).toFixed(2)}</td>
+                              <td className={`py-2 text-right font-bold ${pnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                                {`${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)}`}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
-                      {tradeHistory.some(t => t.pnl !== null) && (
-                        <tfoot>
-                          <tr className="border-t border-[#1a2535]">
-                            <td colSpan={5} className="py-2 text-right text-[#8899aa] font-bold">Total:</td>
-                            <td className={`py-2 text-right font-bold ${tradeHistory.reduce((s, t) => s + (t.pnl || 0), 0) >= 0 ? "text-emerald-400" : "text-red-400"}`}>
-                              {(() => { const total = tradeHistory.reduce((s, t) => s + (t.pnl || 0), 0); return `${total >= 0 ? "+" : ""}$${total.toFixed(2)}`; })()}
-                            </td>
-                          </tr>
-                        </tfoot>
-                      )}
+                      <tfoot>
+                        <tr className="border-t border-[#1a2535]">
+                          <td colSpan={5} className="py-2 text-right text-[#8899aa] font-bold">Total:</td>
+                          <td className={`py-2 text-right font-bold ${ctraderDeals.deals.reduce((s, d) => s + (d.closePositionDetail ? d.closePositionDetail.profit + d.closePositionDetail.swap + d.closePositionDetail.commission + d.commission : 0), 0) >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                            {(() => { const total = ctraderDeals.deals.reduce((s, d) => s + (d.closePositionDetail ? d.closePositionDetail.profit + d.closePositionDetail.swap + d.closePositionDetail.commission + d.commission : 0), 0); return `${total >= 0 ? "+" : ""}$${total.toFixed(2)}`; })()}
+                          </td>
+                        </tr>
+                      </tfoot>
                     </table>
                   </div>
                 )}
