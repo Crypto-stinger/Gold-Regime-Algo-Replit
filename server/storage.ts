@@ -69,18 +69,54 @@ export interface IStorage {
   listParamChangelog(limit?: number): Promise<any[]>;
 }
 
+const isProduction = process.env.NODE_ENV === "production";
+
 export const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 10000,
-  max: 10,
+  idleTimeoutMillis: isProduction ? 20000 : 30000,
+  connectionTimeoutMillis: isProduction ? 15000 : 10000,
+  max: isProduction ? 5 : 10,
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 10000,
+  allowExitOnIdle: false,
 });
 
 pool.on("error", (err) => {
   console.error("Unexpected PostgreSQL pool error (non-fatal):", err.message);
 });
 
+async function queryWithRetry(sql: string, params?: any[], retries = 3): Promise<pg.QueryResult> {
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    try {
+      return await pool.query(sql, params);
+    } catch (err: any) {
+      const isConnectionError = err.message?.includes("terminated") ||
+        err.message?.includes("timeout") ||
+        err.message?.includes("ECONNRESET") ||
+        err.message?.includes("Connection refused") ||
+        err.code === "57P01" || err.code === "08006" || err.code === "08003";
+      if (isConnectionError && attempt < retries) {
+        console.warn(`[DB] Query failed (attempt ${attempt}/${retries}): ${err.message}. Retrying in ${attempt * 1000}ms...`);
+        await new Promise(r => setTimeout(r, attempt * 1000));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw new Error("queryWithRetry: unreachable");
+}
+
 const priceTableReady = (async () => {
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    try {
+      await pool.query(`SELECT 1`);
+      break;
+    } catch (err: any) {
+      console.warn(`[DB] Connection check failed (attempt ${attempt}/5): ${err.message}`);
+      if (attempt === 5) throw err;
+      await new Promise(r => setTimeout(r, attempt * 2000));
+    }
+  }
   await pool.query(`
     CREATE TABLE IF NOT EXISTS price_data (
       id SERIAL PRIMARY KEY,
@@ -332,7 +368,7 @@ export class DatabaseStorage implements IStorage {
         );
         values.push(timeframe, c.timestamp, c.open, c.high, c.low, c.close, c.volume ?? 0);
       });
-      const result = await pool.query(
+      const result = await queryWithRetry(
         `INSERT INTO price_data (timeframe, timestamp, open, high, low, close, volume)
          VALUES ${placeholders.join(", ")}
          ON CONFLICT (timeframe, timestamp) DO UPDATE SET volume = EXCLUDED.volume WHERE price_data.volume = 0 AND EXCLUDED.volume > 0`,
@@ -345,7 +381,7 @@ export class DatabaseStorage implements IStorage {
 
   async getCandles(timeframe: string): Promise<Candle[]> {
     await priceTableReady;
-    const { rows } = await pool.query(
+    const { rows } = await queryWithRetry(
       `SELECT timestamp, open, high, low, close, COALESCE(volume, 0) AS volume FROM price_data
        WHERE timeframe = $1 ORDER BY timestamp ASC`,
       [timeframe]
@@ -362,7 +398,7 @@ export class DatabaseStorage implements IStorage {
 
   async getCandleCount(timeframe: string): Promise<number> {
     await priceTableReady;
-    const { rows } = await pool.query(
+    const { rows } = await queryWithRetry(
       `SELECT COUNT(*)::int AS count FROM price_data WHERE timeframe = $1`,
       [timeframe]
     );
@@ -371,7 +407,7 @@ export class DatabaseStorage implements IStorage {
 
   async getCandleDateRange(timeframe: string): Promise<{ from: string; to: string } | null> {
     await priceTableReady;
-    const { rows } = await pool.query(
+    const { rows } = await queryWithRetry(
       `SELECT MIN(timestamp) AS min_ts, MAX(timestamp) AS max_ts FROM price_data WHERE timeframe = $1`,
       [timeframe]
     );
@@ -381,7 +417,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async saveBacktestResult(result: BacktestResult): Promise<BacktestResult> {
-    await pool.query(
+    await queryWithRetry(
       `INSERT INTO backtest_results (id, config, trades, stats, equity_curve, regime_counts, monthly_returns, diagnostics, data_source, created_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        ON CONFLICT (id) DO UPDATE SET
@@ -410,7 +446,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async insertBacktestIfNotExists(result: BacktestResult): Promise<boolean> {
-    const res = await pool.query(
+    const res = await queryWithRetry(
       `INSERT INTO backtest_results (id, config, trades, stats, equity_curve, regime_counts, monthly_returns, diagnostics, data_source, created_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        ON CONFLICT (id) DO NOTHING`,
@@ -431,7 +467,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getBacktestResult(id: string): Promise<BacktestResult | undefined> {
-    const { rows } = await pool.query(
+    const { rows } = await queryWithRetry(
       `SELECT * FROM backtest_results WHERE id = $1`,
       [id]
     );
@@ -440,49 +476,49 @@ export class DatabaseStorage implements IStorage {
   }
 
   async listBacktestResults(): Promise<BacktestResult[]> {
-    const { rows } = await pool.query(
+    const { rows } = await queryWithRetry(
       `SELECT * FROM backtest_results WHERE archived = FALSE ORDER BY created_at DESC`
     );
     return rows.map((row) => this.rowToResult(row));
   }
 
   async deleteBacktestResult(id: string): Promise<void> {
-    await pool.query(
+    await queryWithRetry(
       `UPDATE backtest_results SET archived = TRUE, archive_reason = 'user_deleted' WHERE id = $1`,
       [id]
     );
   }
 
   async archiveBacktestResult(id: string, reason?: string): Promise<void> {
-    await pool.query(
+    await queryWithRetry(
       `UPDATE backtest_results SET archived = TRUE, archive_reason = $2 WHERE id = $1`,
       [id, reason || 'archived']
     );
   }
 
   async restoreBacktestResult(id: string): Promise<void> {
-    await pool.query(
+    await queryWithRetry(
       `UPDATE backtest_results SET archived = FALSE, archive_reason = NULL WHERE id = $1`,
       [id]
     );
   }
 
   async listArchivedBacktests(): Promise<BacktestResult[]> {
-    const { rows } = await pool.query(
+    const { rows } = await queryWithRetry(
       `SELECT * FROM backtest_results WHERE archived = TRUE ORDER BY created_at DESC`
     );
     return rows.map((row) => this.rowToResult(row));
   }
 
   async labelBacktestResult(id: string, label: string): Promise<void> {
-    await pool.query(
+    await queryWithRetry(
       `UPDATE backtest_results SET label = $2 WHERE id = $1`,
       [id, label]
     );
   }
 
   async logStrategyChange(entry: { backtestId?: string; action: string; description?: string; configSnapshot?: any; statsSnapshot?: any; previousBestId?: string; previousBestStats?: any }): Promise<void> {
-    await pool.query(
+    await queryWithRetry(
       `INSERT INTO strategy_changelog (backtest_id, action, description, config_snapshot, stats_snapshot, previous_best_id, previous_best_stats)
        VALUES ($1, $2, $3, $4, $5, $6, $7)`,
       [entry.backtestId || null, entry.action, entry.description || null,
@@ -494,7 +530,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getStrategyChangelog(): Promise<any[]> {
-    const { rows } = await pool.query(
+    const { rows } = await queryWithRetry(
       `SELECT * FROM strategy_changelog ORDER BY created_at DESC`
     );
     return rows;
@@ -547,7 +583,7 @@ export class DatabaseStorage implements IStorage {
 
   async saveStrategy(strategy: SavedStrategy): Promise<SavedStrategy> {
     await priceTableReady;
-    await pool.query(
+    await queryWithRetry(
       `INSERT INTO saved_strategies (id, name, category, config, stats, diagnostics, notes, created_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        ON CONFLICT (id) DO UPDATE SET
@@ -573,27 +609,27 @@ export class DatabaseStorage implements IStorage {
 
   async getStrategy(id: string): Promise<SavedStrategy | undefined> {
     await priceTableReady;
-    const { rows } = await pool.query(`SELECT * FROM saved_strategies WHERE id = $1`, [id]);
+    const { rows } = await queryWithRetry(`SELECT * FROM saved_strategies WHERE id = $1`, [id]);
     if (rows.length === 0) return undefined;
     return this.rowToStrategy(rows[0]);
   }
 
   async getStrategyByName(name: string): Promise<SavedStrategy | undefined> {
     await priceTableReady;
-    const { rows } = await pool.query(`SELECT * FROM saved_strategies WHERE LOWER(name) = LOWER($1) LIMIT 1`, [name]);
+    const { rows } = await queryWithRetry(`SELECT * FROM saved_strategies WHERE LOWER(name) = LOWER($1) LIMIT 1`, [name]);
     if (rows.length === 0) return undefined;
     return this.rowToStrategy(rows[0]);
   }
 
   async listStrategies(): Promise<SavedStrategy[]> {
     await priceTableReady;
-    const { rows } = await pool.query(`SELECT * FROM saved_strategies ORDER BY created_at DESC`);
+    const { rows } = await queryWithRetry(`SELECT * FROM saved_strategies ORDER BY created_at DESC`);
     return rows.map((row: any) => this.rowToStrategy(row));
   }
 
   async deleteStrategy(id: string): Promise<void> {
     await priceTableReady;
-    await pool.query(`DELETE FROM saved_strategies WHERE id = $1`, [id]);
+    await queryWithRetry(`DELETE FROM saved_strategies WHERE id = $1`, [id]);
   }
 
   private rowToStrategy(row: any): SavedStrategy {
@@ -615,7 +651,7 @@ export class DatabaseStorage implements IStorage {
 
   async saveJournalEntry(entry: JournalEntry): Promise<JournalEntry> {
     await priceTableReady;
-    await pool.query(
+    await queryWithRetry(
       `INSERT INTO optimization_journal (id, created_at, source, suggestions, before_backtest_id, before_stats, after_backtest_id, after_stats, outcome, learnings)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        ON CONFLICT (id) DO UPDATE SET
@@ -644,7 +680,7 @@ export class DatabaseStorage implements IStorage {
 
   async insertJournalIfNotExists(entry: JournalEntry): Promise<boolean> {
     await priceTableReady;
-    const res = await pool.query(
+    const res = await queryWithRetry(
       `INSERT INTO optimization_journal (id, created_at, source, suggestions, before_backtest_id, before_stats, after_backtest_id, after_stats, outcome, learnings)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        ON CONFLICT (id) DO NOTHING`,
@@ -675,12 +711,12 @@ export class DatabaseStorage implements IStorage {
     if (updates.learnings !== undefined) { sets.push(`learnings = $${idx++}`); values.push(updates.learnings); }
     if (sets.length === 0) return;
     values.push(id);
-    await pool.query(`UPDATE optimization_journal SET ${sets.join(', ')} WHERE id = $${idx}`, values);
+    await queryWithRetry(`UPDATE optimization_journal SET ${sets.join(', ')} WHERE id = $${idx}`, values);
   }
 
   async listJournalEntries(limit = 50): Promise<JournalEntry[]> {
     await priceTableReady;
-    const { rows } = await pool.query(
+    const { rows } = await queryWithRetry(
       `SELECT * FROM optimization_journal ORDER BY created_at DESC LIMIT $1`, [limit]
     );
     return rows.map((row: any) => ({
@@ -699,7 +735,7 @@ export class DatabaseStorage implements IStorage {
 
   async getLatestPendingJournal(): Promise<JournalEntry | undefined> {
     await priceTableReady;
-    const { rows } = await pool.query(
+    const { rows } = await queryWithRetry(
       `SELECT * FROM optimization_journal WHERE outcome = 'pending' ORDER BY created_at DESC LIMIT 1`
     );
     if (rows.length === 0) return undefined;
@@ -720,13 +756,13 @@ export class DatabaseStorage implements IStorage {
 
   async getLockedParams(): Promise<Record<string, any> | null> {
     await priceTableReady;
-    const { rows } = await pool.query(`SELECT value FROM locked_params WHERE key = 'current' LIMIT 1`);
+    const { rows } = await queryWithRetry(`SELECT value FROM locked_params WHERE key = 'current' LIMIT 1`);
     return rows.length > 0 ? rows[0].value : null;
   }
 
   async setLockedParams(params: Record<string, any>): Promise<void> {
     await priceTableReady;
-    await pool.query(
+    await queryWithRetry(
       `INSERT INTO locked_params (key, value, updated_at) VALUES ('current', $1, NOW())
        ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = NOW()`,
       [JSON.stringify(params)]
@@ -735,7 +771,7 @@ export class DatabaseStorage implements IStorage {
 
   async saveLockedParamsProposal(proposal: LockedParamsProposal): Promise<void> {
     await priceTableReady;
-    await pool.query(
+    await queryWithRetry(
       `INSERT INTO locked_params_proposals (id, created_at, source, current_params, proposed_params, changed_keys, current_stats, proposed_stats, rationale, status, backtest_id)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
        ON CONFLICT (id) DO NOTHING`,
@@ -745,7 +781,7 @@ export class DatabaseStorage implements IStorage {
 
   async getLockedParamsProposal(id: string): Promise<LockedParamsProposal | undefined> {
     await priceTableReady;
-    const { rows } = await pool.query(`SELECT * FROM locked_params_proposals WHERE id = $1`, [id]);
+    const { rows } = await queryWithRetry(`SELECT * FROM locked_params_proposals WHERE id = $1`, [id]);
     if (rows.length === 0) return undefined;
     const r = rows[0];
     return {
@@ -765,7 +801,7 @@ export class DatabaseStorage implements IStorage {
 
   async listLockedParamsProposals(): Promise<LockedParamsProposal[]> {
     await priceTableReady;
-    const { rows } = await pool.query(`SELECT * FROM locked_params_proposals ORDER BY created_at DESC LIMIT 50`);
+    const { rows } = await queryWithRetry(`SELECT * FROM locked_params_proposals ORDER BY created_at DESC LIMIT 50`);
     return rows.map((r: any) => ({
       id: r.id,
       createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at,
@@ -783,12 +819,12 @@ export class DatabaseStorage implements IStorage {
 
   async updateLockedParamsProposalStatus(id: string, status: "approved" | "rejected"): Promise<void> {
     await priceTableReady;
-    await pool.query(`UPDATE locked_params_proposals SET status = $1 WHERE id = $2`, [status, id]);
+    await queryWithRetry(`UPDATE locked_params_proposals SET status = $1 WHERE id = $2`, [status, id]);
   }
 
   async saveParamChangelog(entry: { source: string; changedKeys: string[]; oldValues: Record<string, any>; newValues: Record<string, any>; rationale: string; fullParams: Record<string, any> }): Promise<void> {
     await priceTableReady;
-    await pool.query(
+    await queryWithRetry(
       `INSERT INTO param_changelog (source, changed_keys, old_values, new_values, rationale, full_params)
        VALUES ($1, $2, $3, $4, $5, $6)`,
       [entry.source, JSON.stringify(entry.changedKeys), JSON.stringify(entry.oldValues), JSON.stringify(entry.newValues), entry.rationale, JSON.stringify(entry.fullParams)]
@@ -797,7 +833,7 @@ export class DatabaseStorage implements IStorage {
 
   async listParamChangelog(limit = 50): Promise<any[]> {
     await priceTableReady;
-    const result = await pool.query(
+    const result = await queryWithRetry(
       `SELECT id, timestamp, source, changed_keys, old_values, new_values, rationale FROM param_changelog ORDER BY timestamp DESC LIMIT $1`,
       [limit]
     );
@@ -819,7 +855,7 @@ export class DatabaseStorage implements IStorage {
     conditions?: Record<string, any>; notes?: string;
   }): Promise<void> {
     await priceTableReady;
-    await pool.query(
+    await queryWithRetry(
       `INSERT INTO market_observations (price, bid, ask, spread, atr_h1, atr_h4, regime, range_high, range_low, session, conditions, notes)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
       [obs.price, obs.bid, obs.ask, obs.spread, obs.atrH1, obs.atrH4, obs.regime,
@@ -829,7 +865,7 @@ export class DatabaseStorage implements IStorage {
 
   async getRecentObservations(limit = 50): Promise<any[]> {
     await priceTableReady;
-    const { rows } = await pool.query(`SELECT * FROM market_observations ORDER BY timestamp DESC LIMIT $1`, [limit]);
+    const { rows } = await queryWithRetry(`SELECT * FROM market_observations ORDER BY timestamp DESC LIMIT $1`, [limit]);
     return rows;
   }
 
@@ -840,7 +876,7 @@ export class DatabaseStorage implements IStorage {
     outcome?: string; pnl?: number; notes?: string;
   }): Promise<number> {
     await priceTableReady;
-    const { rows } = await pool.query(
+    const { rows } = await queryWithRetry(
       `INSERT INTO trade_decisions (decision, side, price, regime, conditions, block_reason, signal_details, market_context, outcome, pnl, notes)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
       [dec.decision, dec.side, dec.price, dec.regime, JSON.stringify(dec.conditions || {}),
@@ -852,18 +888,18 @@ export class DatabaseStorage implements IStorage {
 
   async updateTradeDecisionOutcome(id: number, outcome: string, pnl?: number): Promise<void> {
     await priceTableReady;
-    await pool.query(`UPDATE trade_decisions SET outcome = $1, pnl = $2 WHERE id = $3`, [outcome, pnl, id]);
+    await queryWithRetry(`UPDATE trade_decisions SET outcome = $1, pnl = $2 WHERE id = $3`, [outcome, pnl, id]);
   }
 
   async getRecentTradeDecisions(limit = 100): Promise<any[]> {
     await priceTableReady;
-    const { rows } = await pool.query(`SELECT * FROM trade_decisions ORDER BY timestamp DESC LIMIT $1`, [limit]);
+    const { rows } = await queryWithRetry(`SELECT * FROM trade_decisions ORDER BY timestamp DESC LIMIT $1`, [limit]);
     return rows;
   }
 
   async getTradeDecisionStats(): Promise<{ total: number; entries: number; skips: number; wins: number; losses: number; totalPnl: number; total_pnl: number }> {
     await priceTableReady;
-    const { rows } = await pool.query(`
+    const { rows } = await queryWithRetry(`
       SELECT
         COUNT(*)::int as total,
         COUNT(*) FILTER (WHERE decision = 'entry')::int as entries,
@@ -878,7 +914,7 @@ export class DatabaseStorage implements IStorage {
 
   async getTradeCountsByPeriod(): Promise<{ today: number; thisWeek: number; thisMonth: number; allTime: number; pnlToday: number; pnlThisWeek: number; pnlThisMonth: number; pnlAllTime: number }> {
     await priceTableReady;
-    const { rows } = await pool.query(`
+    const { rows } = await queryWithRetry(`
       SELECT
         COUNT(*) FILTER (WHERE opened_at >= CURRENT_DATE)::int as today,
         COUNT(*) FILTER (WHERE opened_at >= date_trunc('week', CURRENT_DATE))::int as this_week,
@@ -920,7 +956,7 @@ export class DatabaseStorage implements IStorage {
     notes?: string | null;
   }): Promise<number> {
     await priceTableReady;
-    const { rows } = await pool.query(
+    const { rows } = await queryWithRetry(
       `INSERT INTO live_trades (opened_at, closed_at, side, entry_price, exit_price, volume, stop_loss, take_profit, pnl, status, regime, source, ctrader_position_id, ctrader_deal_id, notes)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
       [trade.openedAt, trade.closedAt || null, trade.side, trade.entryPrice, trade.exitPrice ?? null,
@@ -949,7 +985,7 @@ export class DatabaseStorage implements IStorage {
     if (updates.notes !== undefined) { sets.push(`notes = $${idx++}`); vals.push(updates.notes); }
     if (sets.length === 0) return;
     vals.push(id);
-    await pool.query(`UPDATE live_trades SET ${sets.join(", ")} WHERE id = $${idx}`, vals);
+    await queryWithRetry(`UPDATE live_trades SET ${sets.join(", ")} WHERE id = $${idx}`, vals);
   }
 
   async closeLiveTradeByPositionId(positionId: string, updates: {
@@ -958,7 +994,7 @@ export class DatabaseStorage implements IStorage {
     pnl?: number;
   }): Promise<number | null> {
     await priceTableReady;
-    const { rows } = await pool.query(
+    const { rows } = await queryWithRetry(
       `UPDATE live_trades SET closed_at = $1, exit_price = $2, pnl = $3, status = 'closed'
        WHERE ctrader_position_id = $4 AND status = 'open' RETURNING id`,
       [updates.closedAt || new Date(), updates.exitPrice, updates.pnl, positionId]
@@ -968,7 +1004,7 @@ export class DatabaseStorage implements IStorage {
 
   async listLiveTrades(limit = 100): Promise<any[]> {
     await priceTableReady;
-    const { rows } = await pool.query(
+    const { rows } = await queryWithRetry(
       `SELECT * FROM live_trades ORDER BY opened_at DESC LIMIT $1`, [limit]
     );
     return rows;
@@ -976,7 +1012,7 @@ export class DatabaseStorage implements IStorage {
 
   async getLiveTradeStats(): Promise<{ total: number; wins: number; losses: number; open: number; totalPnl: number; winRate: number }> {
     await priceTableReady;
-    const { rows } = await pool.query(`
+    const { rows } = await queryWithRetry(`
       SELECT
         COUNT(*)::int as total,
         COUNT(*) FILTER (WHERE status = 'closed' AND pnl > 0)::int as wins,
@@ -999,22 +1035,22 @@ export class DatabaseStorage implements IStorage {
 
   async deleteLiveTrade(id: number): Promise<void> {
     await priceTableReady;
-    await pool.query(`DELETE FROM live_trades WHERE id = $1`, [id]);
+    await queryWithRetry(`DELETE FROM live_trades WHERE id = $1`, [id]);
   }
 
   async saveLearning(category: string, insight: string, confidence = 0.5, sourceData?: Record<string, any>): Promise<void> {
     await priceTableReady;
-    const { rows } = await pool.query(
+    const { rows } = await queryWithRetry(
       `SELECT id, times_reinforced FROM ai_learnings WHERE category = $1 AND insight = $2 LIMIT 1`,
       [category, insight]
     );
     if (rows.length > 0) {
-      await pool.query(
+      await queryWithRetry(
         `UPDATE ai_learnings SET times_reinforced = times_reinforced + 1, confidence = LEAST(confidence + 0.1, 1.0) WHERE id = $1`,
         [rows[0].id]
       );
     } else {
-      await pool.query(
+      await queryWithRetry(
         `INSERT INTO ai_learnings (category, insight, confidence, source_data) VALUES ($1,$2,$3,$4)`,
         [category, insight, confidence, sourceData ? JSON.stringify(sourceData) : null]
       );
@@ -1030,13 +1066,13 @@ export class DatabaseStorage implements IStorage {
       params.push(category);
     }
     query += ` ORDER BY confidence DESC, times_reinforced DESC LIMIT 100`;
-    const { rows } = await pool.query(query, params);
+    const { rows } = await queryWithRetry(query, params);
     return rows;
   }
 
   async getObservationCount(): Promise<number> {
     await priceTableReady;
-    const { rows } = await pool.query(`SELECT COUNT(*)::int as count FROM market_observations`);
+    const { rows } = await queryWithRetry(`SELECT COUNT(*)::int as count FROM market_observations`);
     return rows[0].count;
   }
 
@@ -1046,7 +1082,7 @@ export class DatabaseStorage implements IStorage {
     let inserted = 0;
     for (const row of data) {
       try {
-        await pool.query(
+        await queryWithRetry(
           `INSERT INTO gvz_data (date, value) VALUES ($1, $2) ON CONFLICT (date) DO UPDATE SET value = $2`,
           [row.date, row.value]
         );
@@ -1062,7 +1098,7 @@ export class DatabaseStorage implements IStorage {
 
   async getGVZData(limit = 500): Promise<{ date: string; value: number }[]> {
     await priceTableReady;
-    const { rows } = await pool.query(
+    const { rows } = await queryWithRetry(
       `SELECT date::text, value::float FROM gvz_data ORDER BY date DESC LIMIT $1`,
       [limit]
     );
@@ -1071,7 +1107,7 @@ export class DatabaseStorage implements IStorage {
 
   async getLatestGVZ(): Promise<{ date: string; value: number } | null> {
     await priceTableReady;
-    const { rows } = await pool.query(
+    const { rows } = await queryWithRetry(
       `SELECT date::text, value::float FROM gvz_data ORDER BY date DESC LIMIT 1`
     );
     return rows[0] || null;
@@ -1079,7 +1115,7 @@ export class DatabaseStorage implements IStorage {
 
   async getGVZForDate(date: string): Promise<number | null> {
     await priceTableReady;
-    const { rows } = await pool.query(
+    const { rows } = await queryWithRetry(
       `SELECT value::float FROM gvz_data WHERE date <= $1 ORDER BY date DESC LIMIT 1`,
       [date]
     );
@@ -1092,7 +1128,7 @@ export class DatabaseStorage implements IStorage {
     let inserted = 0;
     for (const row of data) {
       try {
-        await pool.query(
+        await queryWithRetry(
           `INSERT INTO cot_data (date, noncomm_long, noncomm_short, net_position, open_interest, comm_long, comm_short)
            VALUES ($1, $2, $3, $4, $5, $6, $7)
            ON CONFLICT (date) DO UPDATE SET noncomm_long=$2, noncomm_short=$3, net_position=$4, open_interest=$5, comm_long=$6, comm_short=$7`,
@@ -1110,7 +1146,7 @@ export class DatabaseStorage implements IStorage {
 
   async getCOTData(limit = 260): Promise<{ date: string; noncommLong: number; noncommShort: number; netPosition: number; openInterest: number }[]> {
     await priceTableReady;
-    const { rows } = await pool.query(
+    const { rows } = await queryWithRetry(
       `SELECT date::text, noncomm_long::int as "noncommLong", noncomm_short::int as "noncommShort", net_position::int as "netPosition", open_interest::int as "openInterest" FROM cot_data ORDER BY date DESC LIMIT $1`,
       [limit]
     );
@@ -1119,7 +1155,7 @@ export class DatabaseStorage implements IStorage {
 
   async getLatestCOT(): Promise<{ date: string; noncommLong: number; noncommShort: number; netPosition: number; openInterest: number } | null> {
     await priceTableReady;
-    const { rows } = await pool.query(
+    const { rows } = await queryWithRetry(
       `SELECT date::text, noncomm_long::int as "noncommLong", noncomm_short::int as "noncommShort", net_position::int as "netPosition", open_interest::int as "openInterest" FROM cot_data ORDER BY date DESC LIMIT 1`
     );
     return rows[0] || null;
@@ -1127,7 +1163,7 @@ export class DatabaseStorage implements IStorage {
 
   async getCOTForDate(date: string): Promise<{ netPosition: number; openInterest: number } | null> {
     await priceTableReady;
-    const { rows } = await pool.query(
+    const { rows } = await queryWithRetry(
       `SELECT net_position::int as "netPosition", open_interest::int as "openInterest" FROM cot_data WHERE date <= $1 ORDER BY date DESC LIMIT 1`,
       [date]
     );
@@ -1140,7 +1176,7 @@ export class DatabaseStorage implements IStorage {
     let inserted = 0;
     for (const row of data) {
       try {
-        await pool.query(
+        await queryWithRetry(
           `INSERT INTO sge_data (date, sge_price_cny, usdcny_rate, sge_price_usd, spot_price_usd, premium)
            VALUES ($1, $2, $3, $4, $5, $6)
            ON CONFLICT (date) DO UPDATE SET sge_price_cny=$2, usdcny_rate=$3, sge_price_usd=$4, spot_price_usd=$5, premium=$6`,
@@ -1158,7 +1194,7 @@ export class DatabaseStorage implements IStorage {
 
   async getSGEData(limit = 500): Promise<{ date: string; premium: number; sgePriceUsd: number; spotPriceUsd: number; usdcnyRate: number }[]> {
     await priceTableReady;
-    const { rows } = await pool.query(
+    const { rows } = await queryWithRetry(
       `SELECT date::text, premium::float, sge_price_usd::float as "sgePriceUsd", spot_price_usd::float as "spotPriceUsd", usdcny_rate::float as "usdcnyRate" FROM sge_data ORDER BY date DESC LIMIT $1`,
       [limit]
     );
@@ -1167,7 +1203,7 @@ export class DatabaseStorage implements IStorage {
 
   async getLatestSGE(): Promise<{ date: string; premium: number; sgePriceUsd: number } | null> {
     await priceTableReady;
-    const { rows } = await pool.query(
+    const { rows } = await queryWithRetry(
       `SELECT date::text, premium::float, sge_price_usd::float as "sgePriceUsd" FROM sge_data ORDER BY date DESC LIMIT 1`
     );
     return rows[0] || null;
@@ -1175,7 +1211,7 @@ export class DatabaseStorage implements IStorage {
 
   async getSGEForDate(date: string): Promise<number | null> {
     await priceTableReady;
-    const { rows } = await pool.query(
+    const { rows } = await queryWithRetry(
       `SELECT premium::float FROM sge_data WHERE date <= $1 ORDER BY date DESC LIMIT 1`,
       [date]
     );

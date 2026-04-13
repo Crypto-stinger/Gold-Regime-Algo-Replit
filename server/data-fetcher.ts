@@ -745,13 +745,11 @@ export function getSGEForDate(targetDate: string): number | null {
 
 export async function loadCachedDataFromDB(): Promise<{ m1: number; m15: number; h1: number; h4: number; daily: number }> {
   try {
-    const [dbM1, dbM15, dbH1, dbH4, dbDaily] = await Promise.all([
-      storage.getCandles("1min"),
-      storage.getCandles("15min"),
-      storage.getCandles("1h"),
-      storage.getCandles("4h"),
-      storage.getCandles("1day"),
-    ]);
+    const dbM1 = await storage.getCandles("1min");
+    const dbM15 = await storage.getCandles("15min");
+    const dbH1 = await storage.getCandles("1h");
+    const dbH4 = await storage.getCandles("4h");
+    const dbDaily = await storage.getCandles("1day");
     if (dbM1.length > cachedM1.length) cachedM1 = dbM1;
     if (dbM15.length > cachedM15.length) cachedM15 = dbM15;
     if (dbH1.length > cachedH1.length) cachedH1 = dbH1;
@@ -781,18 +779,16 @@ export async function getDbPriceStatus(): Promise<{
   h4: { count: number; range: { from: string; to: string } | null };
   daily: { count: number; range: { from: string; to: string } | null };
 }> {
-  const [m1Count, m15Count, h1Count, h4Count, dailyCount, m1Range, m15Range, h1Range, h4Range, dailyRange] = await Promise.all([
-    storage.getCandleCount("1min"),
-    storage.getCandleCount("15min"),
-    storage.getCandleCount("1h"),
-    storage.getCandleCount("4h"),
-    storage.getCandleCount("1day"),
-    storage.getCandleDateRange("1min"),
-    storage.getCandleDateRange("15min"),
-    storage.getCandleDateRange("1h"),
-    storage.getCandleDateRange("4h"),
-    storage.getCandleDateRange("1day"),
-  ]);
+  const m1Count = await storage.getCandleCount("1min");
+  const m15Count = await storage.getCandleCount("15min");
+  const h1Count = await storage.getCandleCount("1h");
+  const h4Count = await storage.getCandleCount("4h");
+  const dailyCount = await storage.getCandleCount("1day");
+  const m1Range = await storage.getCandleDateRange("1min");
+  const m15Range = await storage.getCandleDateRange("15min");
+  const h1Range = await storage.getCandleDateRange("1h");
+  const h4Range = await storage.getCandleDateRange("4h");
+  const dailyRange = await storage.getCandleDateRange("1day");
   return {
     m1: { count: m1Count, range: m1Range },
     m15: { count: m15Count, range: m15Range },
