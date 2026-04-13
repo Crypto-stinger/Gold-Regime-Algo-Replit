@@ -1371,6 +1371,10 @@ export class LiveTrader extends EventEmitter {
         log(`Expected rejection — market is closed or volume too small. The full order pipeline works correctly!`);
         return { success: true, logs: testLogs };
       }
+      if (/TRADING_BAD_STOPLOSS|INVALID_STOPLOSS|BAD_STOP/i.test(errMsg)) {
+        log(`Stop loss rejected by broker — SL=$${testSignal.stopLoss} may be too close or invalid for current price $${price.toFixed(2)}`);
+        return { success: false, logs: testLogs };
+      }
       if (errMsg.includes("Timeout")) {
         log(`Order timed out — cTrader may be slow to respond on weekends. Pipeline reached cTrader but no response received.`);
         return { success: true, logs: testLogs };
@@ -1454,6 +1458,10 @@ export class LiveTrader extends EventEmitter {
     } catch (err: any) {
       const errMsg = err.message || "Unknown error";
       this.log("error", `[AI MANUAL] Order failed: ${errMsg}`);
+      const isStopIssue = /TRADING_BAD_STOPLOSS|INVALID_STOPLOSS|BAD_STOP/i.test(errMsg);
+      if (isStopIssue) {
+        return { success: false, details: `Order rejected — invalid stop loss ($${signal.stopLoss.toFixed(2)}). Stop may be too close to current price $${price.toFixed(2)} or exceeds broker limits. Error: ${errMsg}` };
+      }
       const isMarketClosed = /MARKET_CLOSED|TRADING_DISABLED|market|TRADING_BAD_VOLUME|weekend|session|closed|NOT_ENOUGH/i.test(errMsg);
       if (isMarketClosed) {
         return { success: false, details: `Order rejected — market is likely closed or volume issue: ${errMsg}. The order pipeline is working correctly but the market is not accepting orders right now.` };

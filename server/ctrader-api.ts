@@ -1089,14 +1089,34 @@ export class CTraderAPI extends EventEmitter {
 
     if (signal.stopLoss > 0) {
       const slDistance = Math.abs(currentPrice - signal.stopLoss);
+      if (slDistance < 0.01 || isNaN(slDistance)) {
+        const msg = `Invalid stop loss: SL=$${signal.stopLoss} price=$${currentPrice} distance=$${slDistance} — stop too close or NaN`;
+        console.error(`[cTrader] ${msg}`);
+        throw new Error(msg);
+      }
+      if (signal.side === "buy" && signal.stopLoss >= currentPrice) {
+        const msg = `Invalid stop loss for BUY: SL=$${signal.stopLoss} must be below price $${currentPrice}`;
+        console.error(`[cTrader] ${msg}`);
+        throw new Error(msg);
+      }
+      if (signal.side === "sell" && signal.stopLoss <= currentPrice) {
+        const msg = `Invalid stop loss for SELL: SL=$${signal.stopLoss} must be above price $${currentPrice}`;
+        console.error(`[cTrader] ${msg}`);
+        throw new Error(msg);
+      }
       fields.relativeStopLoss = Math.round(slDistance * 100000);
     }
     if (signal.takeProfit > 0) {
       const tpDistance = Math.abs(signal.takeProfit - currentPrice);
+      if (tpDistance < 0.01 || isNaN(tpDistance)) {
+        const msg = `Invalid take profit: TP=$${signal.takeProfit} price=$${currentPrice} distance=$${tpDistance}`;
+        console.error(`[cTrader] ${msg}`);
+        throw new Error(msg);
+      }
       fields.relativeTakeProfit = Math.round(tpDistance * 100000);
     }
 
-    console.log(`[cTrader] Placing ${signal.side} order: vol=${signal.volume} SL=${signal.stopLoss} (rel=${fields.relativeStopLoss} units) TP=${signal.takeProfit} (rel=${fields.relativeTakeProfit} units) price=${currentPrice}`);
+    console.log(`[cTrader] Placing ${signal.side} order: vol=${signal.volume} SL=$${signal.stopLoss} (rel=${fields.relativeStopLoss} units, dist=$${(fields.relativeStopLoss/100000).toFixed(2)}) TP=$${signal.takeProfit} (rel=${fields.relativeTakeProfit} units, dist=$${(fields.relativeTakeProfit/100000).toFixed(2)}) price=$${currentPrice}`);
 
     return new Promise((resolve, reject) => {
       let settled = false;
