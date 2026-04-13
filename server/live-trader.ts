@@ -577,6 +577,8 @@ export class LiveTrader extends EventEmitter {
     return this.priceHistory;
   }
 
+  private lastLiveTradeId: number | null = null;
+
   private onExecution(event: any) {
     if (event.executionType === "ORDER_FILLED" || event.executionType === 1) {
       this.log("order", `Order filled: ${JSON.stringify(event).substring(0, 200)}`);
@@ -585,6 +587,29 @@ export class LiveTrader extends EventEmitter {
         storage.updateTradeDecisionOutcome(this.lastTradeDecisionId, "filled")
           .catch(err => console.error("[Decision] fill mark error:", err.message));
       }
+
+      const pos = event.position;
+      const deal = event.deal;
+      const tradeSide = pos?.tradeData?.tradeSide;
+      const fillPrice = deal?.executionPrice || pos?.price || this.currentPrice;
+      const volume = pos?.tradeData?.volume || deal?.filledVolume || deal?.volume || 100;
+      const posId = String(pos?.positionId || deal?.positionId || "");
+
+      storage.insertLiveTrade({
+        openedAt: new Date(),
+        side: tradeSide === 1 ? "buy" : "sell",
+        entryPrice: fillPrice,
+        volume,
+        stopLoss: this.lastSignalSL || null,
+        takeProfit: this.lastSignalTP || null,
+        status: "open",
+        regime: this.regime,
+        source: "bot",
+        ctraderPositionId: posId,
+      }).then(id => {
+        this.lastLiveTradeId = id;
+        this.log("info", `Live trade #${id} recorded: ${tradeSide === 1 ? "BUY" : "SELL"} @ $${fillPrice.toFixed(2)}`);
+      }).catch(err => console.error("[LiveTrade] insert error:", err.message));
     }
     if (event.executionType === "ORDER_CANCELLED" || event.executionType === 4) {
       this.log("warning", `Order cancelled: ${event.errorCode || "unknown"}`);
@@ -625,6 +650,32 @@ export class LiveTrader extends EventEmitter {
         storage.updateTradeDecisionOutcome(this.lastTradeDecisionId, outcome, pnl)
           .catch(err => console.error("[Decision] outcome update error:", err.message));
         this.lastTradeDecisionId = null;
+      }
+
+      const closePosId = String(pos?.positionId || deal?.positionId || "");
+      if (closePosId) {
+        storage.closeLiveTradeByPositionId(closePosId, {
+          closedAt: new Date(),
+          exitPrice: closePrice,
+          pnl,
+        }).then(closedId => {
+          if (closedId) {
+            this.log("info", `Live trade #${closedId} closed by positionId ${closePosId}: ${outcome.toUpperCase()} $${pnl.toFixed(2)}`);
+          } else {
+            this.log("warning", `No open live_trade found for positionId ${closePosId}`);
+          }
+          this.lastLiveTradeId = null;
+        }).catch(err => console.error("[LiveTrade] close error:", err.message));
+      } else if (this.lastLiveTradeId) {
+        storage.updateLiveTrade(this.lastLiveTradeId, {
+          closedAt: new Date().toISOString(),
+          exitPrice: closePrice,
+          pnl,
+          status: "closed",
+        }).then(() => {
+          this.log("info", `Live trade #${this.lastLiveTradeId} closed (fallback): ${outcome.toUpperCase()} $${pnl.toFixed(2)}`);
+          this.lastLiveTradeId = null;
+        }).catch(err => console.error("[LiveTrade] update error:", err.message));
       }
     }
   }
@@ -876,6 +927,8 @@ export class LiveTrader extends EventEmitter {
 
   private lastObservationHour = -1;
   private lastTradeDecisionId: number | null = null;
+  private lastSignalSL: number | null = null;
+  private lastSignalTP: number | null = null;
 
   private recordObservation() {
     const spot = this.api.currentSpot;
@@ -1529,6 +1582,8 @@ export class LiveTrader extends EventEmitter {
     try {
       const slDist = Math.abs(this.currentPrice - signal.stopLoss);
       const tpDist = Math.abs(signal.takeProfit - this.currentPrice);
+      this.lastSignalSL = signal.stopLoss;
+      this.lastSignalTP = signal.takeProfit;
       this.log("order", `Executing ${signal.side.toUpperCase()}: vol=${signal.volume} (${(signal.volume/10000).toFixed(2)} lots) @ $${this.currentPrice.toFixed(2)} | SL=$${signal.stopLoss.toFixed(2)} (dist=$${slDist.toFixed(2)}) | TP=$${signal.takeProfit.toFixed(2)} (dist=$${tpDist.toFixed(2)}) | RR=${(tpDist/slDist).toFixed(1)}:1`);
       const result = await this.api.placeMarketOrder(signal);
       this.log("order", `Order response received`);

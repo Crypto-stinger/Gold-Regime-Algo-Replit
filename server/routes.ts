@@ -716,6 +716,30 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   app.get("/api/backtests/leaderboard", async (req, res) => {
     try {
+      const catalogue = await storage.listStrategies();
+      const catalogueStrategies = catalogue
+        .filter((s: any) => s.stats && s.stats.totalTrades >= 1)
+        .map((s: any) => {
+          const rdd = s.stats.maxDrawdownPct > 0 ? s.stats.returnPct / s.stats.maxDrawdownPct : 0;
+          return {
+            id: s.id,
+            label: s.name,
+            config: s.config,
+            stats: s.stats,
+            dataSource: "real" as const,
+            category: s.category,
+            notes: s.notes,
+            returnDD: Math.round(rdd * 100) / 100,
+            tradeCount: s.stats.totalTrades,
+          };
+        })
+        .sort((a: any, b: any) => b.returnDD - a.returnDD || b.stats.returnPct - a.stats.returnPct)
+        .slice(0, 5);
+
+      if (catalogueStrategies.length >= 3) {
+        return res.json(catalogueStrategies);
+      }
+
       const results = await storage.listBacktestResults();
       const withRDD = results
         .filter(r => r.stats.totalTrades >= 5 && r.dataSource === "real")
@@ -2692,43 +2716,57 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
 
   app.get("/api/live-trading/ctrader-deals", async (req, res) => {
     try {
-      if (activeCTraderAPI?.isConnected) {
-        const deals = await activeCTraderAPI.getDealHistory();
-        const closedDeals = deals.filter((d: any) => d.closePositionDetail !== null);
-        if (closedDeals.length > 0) {
-          return res.json({ deals: closedDeals, count: closedDeals.length, source: "ctrader" });
-        }
+      const trades = await storage.listLiveTrades(100);
+      const stats = await storage.getLiveTradeStats();
+      res.json({ trades, stats, count: trades.length, source: "live_trades" });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/live-trades", async (req, res) => {
+    try {
+      const trades = await storage.listLiveTrades(100);
+      const stats = await storage.getLiveTradeStats();
+      res.json({ trades, stats });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post("/api/live-trades", async (req, res) => {
+    try {
+      const { openedAt, closedAt, side, entryPrice, exitPrice, volume, stopLoss, takeProfit, pnl, status, regime, source, notes } = req.body;
+      if (!openedAt || !side || !entryPrice) {
+        return res.status(400).json({ error: "openedAt, side, and entryPrice are required" });
       }
-      const { rows } = await pool.query(
-        `SELECT id, decision, side, price, regime, outcome, pnl, timestamp, notes
-         FROM trade_decisions
-         WHERE decision = 'entry' AND outcome IS NOT NULL
-         ORDER BY timestamp DESC
-         LIMIT 100`
-      );
-      const mapped = rows.map(r => ({
-        dealId: r.id,
-        positionId: r.id,
-        orderId: r.id,
-        volume: 100,
-        executionPrice: Number(r.price),
-        tradeSide: r.side === "buy" ? 1 : 2,
-        dealStatus: 2,
-        commission: 0,
-        executionTimestamp: new Date(r.timestamp).getTime(),
-        closePositionDetail: {
-          entryPrice: Number(r.price),
-          profit: r.pnl !== null ? Number(r.pnl) : 0,
-          swap: 0,
-          commission: 0,
-          balance: 0,
-          closedVolume: 100,
-        },
-        regime: r.regime,
-        outcome: r.outcome,
-        notes: r.notes,
-      }));
-      res.json({ deals: mapped, count: mapped.length, source: "trade_decisions" });
+      const id = await storage.insertLiveTrade({
+        openedAt, closedAt, side, entryPrice: Number(entryPrice), exitPrice: exitPrice ? Number(exitPrice) : null,
+        volume: volume ? Number(volume) : 100, stopLoss: stopLoss ? Number(stopLoss) : null,
+        takeProfit: takeProfit ? Number(takeProfit) : null, pnl: pnl !== undefined ? Number(pnl) : null,
+        status: status || (closedAt ? "closed" : "open"), regime, source: source || "manual", notes,
+      });
+      res.json({ success: true, id });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.patch("/api/live-trades/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      await storage.updateLiveTrade(id, req.body);
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.delete("/api/live-trades/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      await storage.deleteLiveTrade(id);
+      res.json({ success: true });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }

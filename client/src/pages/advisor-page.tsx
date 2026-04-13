@@ -208,7 +208,7 @@ export default function AdvisorPage() {
   const [strategiesOpen, setStrategiesOpen] = useState(false);
   const [leaderboardOpen, setLeaderboardOpen] = useState(true);
 
-  type LeaderboardEntry = BacktestSummary & { returnDD: number };
+  type LeaderboardEntry = BacktestSummary & { returnDD: number; label?: string; category?: string; notes?: string };
 
   const { data: leaderboard } = useQuery<LeaderboardEntry[]>({
     queryKey: ["/api/backtests/leaderboard"],
@@ -815,8 +815,8 @@ export default function AdvisorPage() {
                 data-testid="button-toggle-leaderboard"
               >
                 <Trophy className="w-4 h-4 text-amber-500" />
-                <span className="text-sm font-semibold text-amber-700 dark:text-amber-400">Top 5 Leaderboard</span>
-                <span className="text-xs text-muted-foreground ml-1">— ranked by Return/DD ratio (best risk-adjusted)</span>
+                <span className="text-sm font-semibold text-amber-700 dark:text-amber-400">Top Strategies</span>
+                <span className="text-xs text-muted-foreground ml-1">— catalogue strategies ranked by R/DD ratio</span>
                 {leaderboardOpen ? <ChevronUp className="w-3.5 h-3.5 ml-auto text-muted-foreground" /> : <ChevronDown className="w-3.5 h-3.5 ml-auto text-muted-foreground" />}
               </button>
               {leaderboardOpen && (
@@ -843,6 +843,12 @@ export default function AdvisorPage() {
                           <div className="flex items-center gap-1.5 mb-0.5">
                             <Crown className="w-3.5 h-3.5 text-amber-500" />
                             <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">Best R/DD Ratio</span>
+                          </div>
+                        )}
+                        {entry.label && (
+                          <div className="flex items-center gap-1.5 ml-6 mb-0.5">
+                            <span className="font-semibold text-xs text-foreground">{entry.label}</span>
+                            {entry.category && <span className="text-[9px] text-muted-foreground bg-muted/50 px-1.5 py-0.5 rounded">{entry.category}</span>}
                           </div>
                         )}
                         <div className="flex items-center gap-3">

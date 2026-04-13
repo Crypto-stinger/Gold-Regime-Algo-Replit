@@ -123,7 +123,7 @@ function DecisionRow({ d, expanded, onToggle }: { d: TradeDecision; expanded: bo
                 {Object.entries(d.conditions).map(([k, v]) => (
                   <div key={k} className="p-1.5 rounded bg-muted/30">
                     <span className="text-muted-foreground">{k}: </span>
-                    <span className="font-mono">{typeof v === "number" ? v.toFixed(2) : String(v)}</span>
+                    <span className="font-mono">{typeof v === "number" ? Number(v).toFixed(2) : String(v)}</span>
                   </div>
                 ))}
               </div>
@@ -133,12 +133,22 @@ function DecisionRow({ d, expanded, onToggle }: { d: TradeDecision; expanded: bo
             <div>
               <div className="text-[10px] text-muted-foreground uppercase font-medium mb-1">Signal Details</div>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-1.5 text-xs">
-                {Object.entries(d.signal_details).map(([k, v]) => (
-                  <div key={k} className="p-1.5 rounded bg-muted/30">
-                    <span className="text-muted-foreground">{k}: </span>
-                    <span className="font-mono">{typeof v === "number" ? v.toFixed(2) : String(v)}</span>
-                  </div>
-                ))}
+                {Object.entries(d.signal_details).flatMap(([k, v]) => {
+                  if (v && typeof v === "object" && !Array.isArray(v)) {
+                    return Object.entries(v as Record<string, unknown>).map(([sk, sv]) => (
+                      <div key={`${k}.${sk}`} className="p-1.5 rounded bg-muted/30">
+                        <span className="text-muted-foreground">{sk}: </span>
+                        <span className="font-mono">{typeof sv === "number" ? Number(sv).toFixed(2) : String(sv ?? "")}</span>
+                      </div>
+                    ));
+                  }
+                  return [(
+                    <div key={k} className="p-1.5 rounded bg-muted/30">
+                      <span className="text-muted-foreground">{k}: </span>
+                      <span className="font-mono">{typeof v === "number" ? Number(v).toFixed(2) : String(v ?? "")}</span>
+                    </div>
+                  )];
+                })}
               </div>
             </div>
           )}
@@ -149,7 +159,7 @@ function DecisionRow({ d, expanded, onToggle }: { d: TradeDecision; expanded: bo
                 {Object.entries(d.market_context).map(([k, v]) => (
                   <div key={k} className="p-1.5 rounded bg-muted/30">
                     <span className="text-muted-foreground">{k}: </span>
-                    <span className="font-mono">{typeof v === "number" ? v.toFixed(2) : String(v)}</span>
+                    <span className="font-mono">{typeof v === "number" ? Number(v).toFixed(2) : String(v)}</span>
                   </div>
                 ))}
               </div>

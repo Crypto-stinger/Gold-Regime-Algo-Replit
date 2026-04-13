@@ -180,7 +180,7 @@ export default function BacktestPage() {
     refetchOnMount: "always",
   });
 
-  const activeResultId = selectedResultId ?? backtests?.[0]?.id ?? null;
+  const activeResultId = selectedResultId;
 
   const { data: fullResult, isLoading: loadingResult } = useQuery<BacktestResult>({
     queryKey: ["/api/backtest", activeResultId],

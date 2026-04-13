@@ -244,6 +244,26 @@ const priceTableReady = (async () => {
     )
   `);
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS live_trades (
+      id SERIAL PRIMARY KEY,
+      opened_at TIMESTAMPTZ NOT NULL,
+      closed_at TIMESTAMPTZ,
+      side TEXT NOT NULL,
+      entry_price NUMERIC NOT NULL,
+      exit_price NUMERIC,
+      volume NUMERIC NOT NULL DEFAULT 100,
+      stop_loss NUMERIC,
+      take_profit NUMERIC,
+      pnl NUMERIC,
+      status TEXT NOT NULL DEFAULT 'open',
+      regime TEXT,
+      source TEXT NOT NULL DEFAULT 'bot',
+      ctrader_position_id TEXT,
+      ctrader_deal_id TEXT,
+      notes TEXT
+    )
+  `);
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS ai_learnings (
       id SERIAL PRIMARY KEY,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -860,14 +880,14 @@ export class DatabaseStorage implements IStorage {
     await priceTableReady;
     const { rows } = await pool.query(`
       SELECT
-        COUNT(*) FILTER (WHERE decision = 'entry' AND outcome IS NOT NULL AND timestamp >= CURRENT_DATE)::int as today,
-        COUNT(*) FILTER (WHERE decision = 'entry' AND outcome IS NOT NULL AND timestamp >= date_trunc('week', CURRENT_DATE))::int as this_week,
-        COUNT(*) FILTER (WHERE decision = 'entry' AND outcome IS NOT NULL AND timestamp >= date_trunc('month', CURRENT_DATE))::int as this_month,
-        COUNT(*) FILTER (WHERE decision = 'entry' AND outcome IS NOT NULL)::int as all_time,
-        COALESCE(SUM(pnl) FILTER (WHERE pnl IS NOT NULL AND timestamp >= CURRENT_DATE), 0)::float as pnl_today,
-        COALESCE(SUM(pnl) FILTER (WHERE pnl IS NOT NULL AND timestamp >= date_trunc('week', CURRENT_DATE)), 0)::float as pnl_this_week,
-        COALESCE(SUM(pnl) FILTER (WHERE pnl IS NOT NULL AND timestamp >= date_trunc('month', CURRENT_DATE)), 0)::float as pnl_this_month,
-        COALESCE(SUM(pnl) FILTER (WHERE pnl IS NOT NULL), 0)::float as pnl_all_time
+        COUNT(*) FILTER (WHERE decision = 'entry' AND timestamp >= CURRENT_DATE)::int as today,
+        COUNT(*) FILTER (WHERE decision = 'entry' AND timestamp >= date_trunc('week', CURRENT_DATE))::int as this_week,
+        COUNT(*) FILTER (WHERE decision = 'entry' AND timestamp >= date_trunc('month', CURRENT_DATE))::int as this_month,
+        COUNT(*) FILTER (WHERE decision = 'entry')::int as all_time,
+        COALESCE(SUM(pnl) FILTER (WHERE decision = 'entry' AND pnl IS NOT NULL AND timestamp >= CURRENT_DATE), 0)::float as pnl_today,
+        COALESCE(SUM(pnl) FILTER (WHERE decision = 'entry' AND pnl IS NOT NULL AND timestamp >= date_trunc('week', CURRENT_DATE)), 0)::float as pnl_this_week,
+        COALESCE(SUM(pnl) FILTER (WHERE decision = 'entry' AND pnl IS NOT NULL AND timestamp >= date_trunc('month', CURRENT_DATE)), 0)::float as pnl_this_month,
+        COALESCE(SUM(pnl) FILTER (WHERE decision = 'entry' AND pnl IS NOT NULL), 0)::float as pnl_all_time
       FROM trade_decisions
     `);
     return {
@@ -880,6 +900,106 @@ export class DatabaseStorage implements IStorage {
       pnlThisMonth: rows[0]?.pnl_this_month || 0,
       pnlAllTime: rows[0]?.pnl_all_time || 0,
     };
+  }
+
+  async insertLiveTrade(trade: {
+    openedAt: Date | string;
+    closedAt?: Date | string | null;
+    side: string;
+    entryPrice: number;
+    exitPrice?: number | null;
+    volume?: number;
+    stopLoss?: number | null;
+    takeProfit?: number | null;
+    pnl?: number | null;
+    status?: string;
+    regime?: string | null;
+    source?: string;
+    ctraderPositionId?: string | null;
+    ctraderDealId?: string | null;
+    notes?: string | null;
+  }): Promise<number> {
+    await priceTableReady;
+    const { rows } = await pool.query(
+      `INSERT INTO live_trades (opened_at, closed_at, side, entry_price, exit_price, volume, stop_loss, take_profit, pnl, status, regime, source, ctrader_position_id, ctrader_deal_id, notes)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
+      [trade.openedAt, trade.closedAt || null, trade.side, trade.entryPrice, trade.exitPrice ?? null,
+       trade.volume ?? 100, trade.stopLoss ?? null, trade.takeProfit ?? null, trade.pnl ?? null,
+       trade.status || (trade.closedAt ? "closed" : "open"), trade.regime || null,
+       trade.source || "bot", trade.ctraderPositionId || null, trade.ctraderDealId || null, trade.notes || null]
+    );
+    return rows[0].id;
+  }
+
+  async updateLiveTrade(id: number, updates: {
+    closedAt?: Date | string;
+    exitPrice?: number;
+    pnl?: number;
+    status?: string;
+    notes?: string;
+  }): Promise<void> {
+    await priceTableReady;
+    const sets: string[] = [];
+    const vals: any[] = [];
+    let idx = 1;
+    if (updates.closedAt !== undefined) { sets.push(`closed_at = $${idx++}`); vals.push(updates.closedAt); }
+    if (updates.exitPrice !== undefined) { sets.push(`exit_price = $${idx++}`); vals.push(updates.exitPrice); }
+    if (updates.pnl !== undefined) { sets.push(`pnl = $${idx++}`); vals.push(updates.pnl); }
+    if (updates.status !== undefined) { sets.push(`status = $${idx++}`); vals.push(updates.status); }
+    if (updates.notes !== undefined) { sets.push(`notes = $${idx++}`); vals.push(updates.notes); }
+    if (sets.length === 0) return;
+    vals.push(id);
+    await pool.query(`UPDATE live_trades SET ${sets.join(", ")} WHERE id = $${idx}`, vals);
+  }
+
+  async closeLiveTradeByPositionId(positionId: string, updates: {
+    closedAt?: Date | string;
+    exitPrice?: number;
+    pnl?: number;
+  }): Promise<number | null> {
+    await priceTableReady;
+    const { rows } = await pool.query(
+      `UPDATE live_trades SET closed_at = $1, exit_price = $2, pnl = $3, status = 'closed'
+       WHERE ctrader_position_id = $4 AND status = 'open' RETURNING id`,
+      [updates.closedAt || new Date(), updates.exitPrice, updates.pnl, positionId]
+    );
+    return rows.length > 0 ? rows[0].id : null;
+  }
+
+  async listLiveTrades(limit = 100): Promise<any[]> {
+    await priceTableReady;
+    const { rows } = await pool.query(
+      `SELECT * FROM live_trades ORDER BY opened_at DESC LIMIT $1`, [limit]
+    );
+    return rows;
+  }
+
+  async getLiveTradeStats(): Promise<{ total: number; wins: number; losses: number; open: number; totalPnl: number; winRate: number }> {
+    await priceTableReady;
+    const { rows } = await pool.query(`
+      SELECT
+        COUNT(*)::int as total,
+        COUNT(*) FILTER (WHERE status = 'closed' AND pnl > 0)::int as wins,
+        COUNT(*) FILTER (WHERE status = 'closed' AND pnl <= 0)::int as losses,
+        COUNT(*) FILTER (WHERE status = 'open')::int as open,
+        COALESCE(SUM(pnl) FILTER (WHERE status = 'closed'), 0)::float as total_pnl
+      FROM live_trades
+    `);
+    const r = rows[0];
+    const closed = r.wins + r.losses;
+    return {
+      total: r.total,
+      wins: r.wins,
+      losses: r.losses,
+      open: r.open,
+      totalPnl: r.total_pnl,
+      winRate: closed > 0 ? Math.round((r.wins / closed) * 1000) / 10 : 0,
+    };
+  }
+
+  async deleteLiveTrade(id: number): Promise<void> {
+    await priceTableReady;
+    await pool.query(`DELETE FROM live_trades WHERE id = $1`, [id]);
   }
 
   async saveLearning(category: string, insight: string, confidence = 0.5, sourceData?: Record<string, any>): Promise<void> {
