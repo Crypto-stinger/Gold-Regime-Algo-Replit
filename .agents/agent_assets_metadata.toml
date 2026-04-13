@@ -6,3 +6,15 @@ id = "iLCygUzPGpeh_mQWm0oKa"
 uri = "file://xauusd-trading-platform.tar.gz"
 type = "unspecified"
 title = "XAUUSD Trading Platform - Complete Source"
+
+[[outputs]]
+id = "j9Jq0U-277dmiuYAvhh1f"
+uri = "file://gold-regime-lab-v9-complete.tar.gz"
+type = "unspecified"
+title = "Gold Regime Lab v9 — Complete Project Archive"
+
+[[outputs]]
+id = "tEhWQxGcCXkW1NmpjoIuz"
+uri = "file://GOLD_REGIME_LAB_DOCUMENTATION.md"
+type = "text"
+title = "Gold Regime Lab v9 — Full Documentation"
