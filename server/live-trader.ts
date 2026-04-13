@@ -589,15 +589,15 @@ export class LiveTrader extends EventEmitter {
     if (event.executionType === "ORDER_CANCELLED" || event.executionType === 4) {
       this.log("warning", `Order cancelled: ${event.errorCode || "unknown"}`);
     }
-    if (event.position?.positionStatus === 2) {
+    if (event.position?.positionStatus === 2 || event.executionType === 5 || event.executionType === "POSITION_CLOSED") {
       const pos = event.position;
       const deal = event.deal;
       const swap = (pos?.swap || 0) / 100;
       const commission = (pos?.commission || 0) / 100;
       const tradeSide = pos?.tradeData?.tradeSide;
-      const volume = pos?.tradeData?.volume || 0;
-      const closePrice = deal?.executionPrice || deal?.closePrice || 0;
-      const openPrice = pos?.price || 0;
+      const volume = pos?.tradeData?.volume || deal?.filledVolume || deal?.volume || 0;
+      const closePrice = deal?.executionPrice || deal?.closePrice || pos?.price || this.currentPrice;
+      const openPrice = pos?.price || deal?.executionPrice || 0;
 
       let pricePnl = 0;
       if (tradeSide === 1) {
@@ -1371,8 +1371,8 @@ export class LiveTrader extends EventEmitter {
         log(`Expected rejection — market is closed or volume too small. The full order pipeline works correctly!`);
         return { success: true, logs: testLogs };
       }
-      if (/TRADING_BAD_STOPLOSS|INVALID_STOPLOSS|BAD_STOP/i.test(errMsg)) {
-        log(`Stop loss rejected by broker — SL=$${testSignal.stopLoss} may be too close or invalid for current price $${price.toFixed(2)}`);
+      if (/TRADING_BAD_STOPLOSS|INVALID_STOPLOSS|BAD_STOP|TRADING_BAD_TAKEPROFIT|INVALID_TAKEPROFIT|BAD_TAKEPROFIT/i.test(errMsg)) {
+        log(`SL/TP rejected by broker — SL=$${testSignal.stopLoss} TP=$${testSignal.takeProfit} price=$${price.toFixed(2)}. Error: ${errMsg}`);
         return { success: false, logs: testLogs };
       }
       if (errMsg.includes("Timeout")) {
@@ -1458,9 +1458,9 @@ export class LiveTrader extends EventEmitter {
     } catch (err: any) {
       const errMsg = err.message || "Unknown error";
       this.log("error", `[AI MANUAL] Order failed: ${errMsg}`);
-      const isStopIssue = /TRADING_BAD_STOPLOSS|INVALID_STOPLOSS|BAD_STOP/i.test(errMsg);
-      if (isStopIssue) {
-        return { success: false, details: `Order rejected — invalid stop loss ($${signal.stopLoss.toFixed(2)}). Stop may be too close to current price $${price.toFixed(2)} or exceeds broker limits. Error: ${errMsg}` };
+      const isSlTpIssue = /TRADING_BAD_STOPLOSS|INVALID_STOPLOSS|BAD_STOP|TRADING_BAD_TAKEPROFIT|INVALID_TAKEPROFIT|BAD_TAKEPROFIT/i.test(errMsg);
+      if (isSlTpIssue) {
+        return { success: false, details: `Order rejected — invalid SL/TP. SL=$${signal.stopLoss.toFixed(2)} TP=$${signal.takeProfit.toFixed(2)} Price=$${price.toFixed(2)}. Error: ${errMsg}` };
       }
       const isMarketClosed = /MARKET_CLOSED|TRADING_DISABLED|market|TRADING_BAD_VOLUME|weekend|session|closed|NOT_ENOUGH/i.test(errMsg);
       if (isMarketClosed) {
@@ -1472,7 +1472,9 @@ export class LiveTrader extends EventEmitter {
 
   private async executeSignal(signal: TradeSignal) {
     try {
-      this.log("order", `Executing ${signal.side.toUpperCase()}: vol=${signal.volume} SL=${signal.stopLoss.toFixed(2)} TP=${signal.takeProfit.toFixed(2)}`);
+      const slDist = Math.abs(this.currentPrice - signal.stopLoss);
+      const tpDist = Math.abs(signal.takeProfit - this.currentPrice);
+      this.log("order", `Executing ${signal.side.toUpperCase()}: vol=${signal.volume} (${(signal.volume/10000).toFixed(2)} lots) @ $${this.currentPrice.toFixed(2)} | SL=$${signal.stopLoss.toFixed(2)} (dist=$${slDist.toFixed(2)}) | TP=$${signal.takeProfit.toFixed(2)} (dist=$${tpDist.toFixed(2)}) | RR=${(tpDist/slDist).toFixed(1)}:1`);
       const result = await this.api.placeMarketOrder(signal);
       this.log("order", `Order response received`);
 

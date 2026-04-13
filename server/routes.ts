@@ -2744,6 +2744,7 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
     }
   });
 
+
   app.get("/api/live-trading/logs", async (req, res) => {
     try {
       if (!activeLiveTrader) {

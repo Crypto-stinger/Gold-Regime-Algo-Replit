@@ -1109,7 +1109,17 @@ export class CTraderAPI extends EventEmitter {
     if (signal.takeProfit > 0) {
       const tpDistance = Math.abs(signal.takeProfit - currentPrice);
       if (tpDistance < 0.01 || isNaN(tpDistance)) {
-        const msg = `Invalid take profit: TP=$${signal.takeProfit} price=$${currentPrice} distance=$${tpDistance}`;
+        const msg = `Invalid take profit: TP=$${signal.takeProfit} price=$${currentPrice} distance=$${tpDistance} — TP too close or NaN`;
+        console.error(`[cTrader] ${msg}`);
+        throw new Error(msg);
+      }
+      if (signal.side === "buy" && signal.takeProfit <= currentPrice) {
+        const msg = `Invalid take profit for BUY: TP=$${signal.takeProfit} must be above price $${currentPrice}`;
+        console.error(`[cTrader] ${msg}`);
+        throw new Error(msg);
+      }
+      if (signal.side === "sell" && signal.takeProfit >= currentPrice) {
+        const msg = `Invalid take profit for SELL: TP=$${signal.takeProfit} must be below price $${currentPrice}`;
         console.error(`[cTrader] ${msg}`);
         throw new Error(msg);
       }
@@ -1171,8 +1181,19 @@ export class CTraderAPI extends EventEmitter {
       ctidTraderAccountId: this.config.accountId,
       positionId,
     };
-    if (stopLoss !== undefined) fields.stopLoss = stopLoss;
-    if (takeProfit !== undefined) fields.takeProfit = takeProfit;
+    if (stopLoss !== undefined) {
+      if (isNaN(stopLoss) || stopLoss <= 0) {
+        throw new Error(`Invalid SL for amend: ${stopLoss}`);
+      }
+      fields.stopLoss = stopLoss;
+    }
+    if (takeProfit !== undefined) {
+      if (isNaN(takeProfit) || takeProfit <= 0) {
+        throw new Error(`Invalid TP for amend: ${takeProfit}`);
+      }
+      fields.takeProfit = takeProfit;
+    }
+    console.log(`[cTrader] Amending position ${positionId}: SL=${stopLoss ?? 'unchanged'} TP=${takeProfit ?? 'unchanged'}`);
 
     const res = await this.sendAndWait(ProtoOAPayloadType.AMEND_POSITION_SLTP_REQ, fields);
     return res;
