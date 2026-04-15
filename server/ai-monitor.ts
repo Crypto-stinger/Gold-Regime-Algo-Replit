@@ -219,30 +219,35 @@ The SGE premium is the price difference between Shanghai gold and international 
 - Track whether SGE-aligned trades (going long with high premium) outperform neutral trades. Note when premium shifts precede price moves.
 
 ## YOUR TASK
-Analyze the current market state and your recent performance. Generate NEW learnings or reinforce existing ones.
+Analyze the current state and produce ACTIONABLE learnings — not vague observations. Focus on TRADE OUTCOMES and WHAT WENT WRONG/RIGHT.
+
+BEFORE generating learnings, review what you already know (YOUR ACCUMULATED LEARNINGS above). Do NOT repeat the same observation you've already made. Only generate a learning if it is GENUINELY NEW information, contradicts a prior learning, or adds a concrete metric/number not previously captured.
 
 Respond with a JSON object:
 {
-  "marketAssessment": "Brief current market read (2-3 sentences)",
+  "marketAssessment": "Brief current market read — include specific price levels, ATR value, and regime rationale (2-3 sentences)",
   "learnings": [
     {
-      "category": "one of: regime_behavior, entry_timing, risk_management, market_structure, spread_patterns, news_impact, session_patterns, price_action, gvz_volatility, cot_positioning",
-      "insight": "A specific, actionable observation (one sentence). Must be concrete, not generic.",
-      "confidence": 0.3-0.9
+      "category": "one of: regime_behavior, entry_timing, risk_management, market_structure, spread_patterns, news_impact, session_patterns, price_action, gvz_volatility, cot_positioning, system_issues",
+      "insight": "MUST follow this format: [WHAT HAPPENED] → [WHY IT MATTERS] → [WHAT TO DO]. Example: 'Stop-loss at 2x ATR ($36) was hit 3 times this week during London session fakeouts → ATR may be too tight for current vol regime → Consider 2.5x ATR during GVZ>P70 periods'. Must reference specific numbers, prices, or timeframes from the data above.",
+      "confidence": 0.3-0.9,
+      "supersedes": "If this learning updates/replaces a prior learning, briefly describe which one. Otherwise null."
     }
   ],
-  "concerns": ["Any immediate risk concerns"],
-  "systemHealthNotes": "If you see any system errors above, note what they mean and whether they need attention. Otherwise null.",
-  "suggestion": "One concrete suggestion for the next review cycle, or null"
+  "concerns": ["Any immediate risk concerns — be specific about what could go wrong and at what price levels"],
+  "systemHealthNotes": "If you see system errors above, diagnose them specifically. Otherwise null.",
+  "suggestion": "One specific, implementable action with exact parameters. Example: 'Increase atrStopMultiplier from 2.0 to 2.5 during high-GVZ (>P70) sessions to reduce fakeout stops'. Or null if nothing actionable."
 }
 
 RULES:
-- Only generate learnings from REAL observations, never theoretical.
-- Each learning must be specific to what you actually see in the data.
-- If you see a pattern repeating, increase confidence. If contradicted, note it.
-- Max 3 learnings per cycle. Quality over quantity.
-- If market is quiet and nothing notable happened, return empty learnings array — don't force insights.
-- If there are system errors, always mention them in systemHealthNotes — they may affect trading reliability.`;
+- NEVER repeat an observation you've already made. Check YOUR ACCUMULATED LEARNINGS first.
+- Only generate learnings from REAL data visible above — specific prices, times, trade results.
+- Every learning MUST include at least one concrete number (price, percentage, time, count).
+- If the last 10 decisions are all skips with no entries, analyze WHY the bot isn't trading and whether filters are too restrictive.
+- If trades are being rejected (system errors), that IS a learning — categorize as system_issues.
+- Max 2 learnings per cycle. ZERO if nothing new happened since last review.
+- If market is closed or quiet with no new data, return empty learnings array.
+- Focus on trade outcomes: wins, losses, rejected orders, missed entries. Not price descriptions.`;
 
     const response = await openai.chat.completions.create({
       model: AI_MODEL,
@@ -283,6 +288,16 @@ RULES:
 
     if (result.systemHealthNotes && result.systemHealthNotes !== "null") {
       console.log(`[AI Monitor] System Health: ${result.systemHealthNotes}`);
+    }
+
+    if (result.suggestion && result.suggestion !== "null" && result.suggestion.trim()) {
+      console.log(`[AI Monitor] Suggestion: ${result.suggestion}`);
+      await storage.saveLearning(
+        "ai_suggestion",
+        result.suggestion,
+        0.6,
+        { source: "hourly_review_suggestion", timestamp: new Date().toISOString() }
+      );
     }
 
   } catch (err: any) {

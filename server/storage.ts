@@ -1040,14 +1040,29 @@ export class DatabaseStorage implements IStorage {
 
   async saveLearning(category: string, insight: string, confidence = 0.5, sourceData?: Record<string, any>): Promise<void> {
     await priceTableReady;
-    const { rows } = await queryWithRetry(
-      `SELECT id, times_reinforced FROM ai_learnings WHERE category = $1 AND insight = $2 LIMIT 1`,
-      [category, insight]
+    const { rows: existing } = await queryWithRetry(
+      `SELECT id, insight, confidence, times_reinforced FROM ai_learnings WHERE category = $1 ORDER BY times_reinforced DESC, confidence DESC LIMIT 50`,
+      [category]
     );
-    if (rows.length > 0) {
+    const normalize = (s: string) => s.toLowerCase().replace(/\$[\d.]+/g, '$X').replace(/\d+(\.\d+)?%/g, 'X%').replace(/p\d+/gi, 'PX').replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const normNew = normalize(insight);
+    const words = (s: string) => new Set(s.split(' ').filter(w => w.length > 3));
+    const newWords = words(normNew);
+    let matchId: number | null = null;
+    for (const row of existing) {
+      const normOld = normalize(row.insight);
+      const oldWords = words(normOld);
+      const intersection = [...newWords].filter(w => oldWords.has(w));
+      const similarity = intersection.length / Math.max(newWords.size, oldWords.size, 1);
+      if (similarity > 0.6) {
+        matchId = row.id;
+        break;
+      }
+    }
+    if (matchId) {
       await queryWithRetry(
-        `UPDATE ai_learnings SET times_reinforced = times_reinforced + 1, confidence = LEAST(confidence + 0.1, 1.0) WHERE id = $1`,
-        [rows[0].id]
+        `UPDATE ai_learnings SET times_reinforced = times_reinforced + 1, confidence = LEAST(confidence + 0.05, 1.0), insight = $2 WHERE id = $1`,
+        [matchId, insight]
       );
     } else {
       await queryWithRetry(
