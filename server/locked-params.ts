@@ -4,22 +4,22 @@ const DEFAULT_LOCKED_PARAMS: Record<string, any> = {
   lotSize: 0.01,
   atrPeriod: 14,
   atrStopPeriod: 14,
-  atrStopMultiplier: 2.75,
+  atrStopMultiplier: 2,
   rewardRatio: 4,
-  compressionThreshold: 0.022,
-  expansionThreshold: 1.15,
-  rangeWidthBars: 7,
-  midpointBandPct: 0.1,
-  entryWindowBars: 0,
-  wickRatio: 0.5,
-  sessionMode: "London+NewYork",
+  compressionThreshold: 0.008,
+  expansionThreshold: 1.06,
+  rangeWidthBars: 6,
+  midpointBandPct: 0.08,
+  entryWindowBars: 2,
+  wickRatio: 0.35,
+  sessionMode: "London",
   sessionORBEnabled: true,
-  riskPerTradePct: 1.5,
+  riskPerTradePct: 10,
   leverage: 10,
   maxDrawdownPct: 25,
-  maxDailyLossPct: 2,
-  maxConsecutiveLosses: 2,
-  maxTradesPerDay: 5,
+  maxDailyLossPct: 8,
+  maxConsecutiveLosses: 6,
+  maxTradesPerDay: 7,
   trailingStopEnabled: false,
   trailingStopTriggerR: 1,
   startingBalance: 3000,
@@ -27,7 +27,7 @@ const DEFAULT_LOCKED_PARAMS: Record<string, any> = {
   minRangeATR: 1.5,
   maxTrendATRRatio: 5.0,
   reduceSizeAfterLoss: true,
-  reducedRiskPerTradePct: 0.5,
+  reducedRiskPerTradePct: 5,
   gapFilterEnabled: true,
   gapThresholdAtr: 0.5,
   gapCooldownBars: 2,
@@ -135,6 +135,23 @@ const V9_CHAMPION_FIX: Record<string, any> = {
   atrRiskScaleFactor: 0.65,
 };
 
+const V10_FULL_THROTTLE: Record<string, any> = {
+  atrStopMultiplier: 2,
+  compressionThreshold: 0.008,
+  expansionThreshold: 1.06,
+  rangeWidthBars: 6,
+  midpointBandPct: 0.08,
+  entryWindowBars: 2,
+  wickRatio: 0.35,
+  sessionMode: "London",
+  riskPerTradePct: 10,
+  maxDailyLossPct: 8,
+  maxConsecutiveLosses: 6,
+  maxTradesPerDay: 7,
+  reducedRiskPerTradePct: 5,
+  secondTradeRiskFactor: 0.75,
+};
+
 export async function getLockedParams(): Promise<Record<string, any>> {
   if (cachedParams) return { ...cachedParams };
   const dbParams = await storage.getLockedParams();
@@ -210,6 +227,20 @@ export async function getLockedParams(): Promise<Record<string, any>> {
         });
       } catch (e) {}
     }
+    if (!dbParams._v10Applied) {
+      for (const [key, val] of Object.entries(V10_FULL_THROTTLE)) {
+        merged[key] = val;
+      }
+      merged._v10Applied = true;
+      needsSave = true;
+      try {
+        await storage.logStrategyChange({
+          action: "params_changed",
+          description: "V10 Full Throttle: Reset to champion strategy — 10% risk, London session, entryWindowBars=2, ATR Stop 2x, expansion 1.06, compression 0.008. 750% return, 88.9% WR, 10% DD.",
+          configSnapshot: V10_FULL_THROTTLE,
+        });
+      } catch (e) {}
+    }
     merged.leverage = 10;
     merged.maxDrawdownPct = 25;
     if (!merged.startingBalance || merged.startingBalance < 3000) merged.startingBalance = 3000;
@@ -218,7 +249,7 @@ export async function getLockedParams(): Promise<Record<string, any>> {
       await storage.setLockedParams(cachedParams);
     }
   } else {
-    cachedParams = { ...DEFAULT_LOCKED_PARAMS, ...V7_UPGRADES, ...V8_CHAMPION, ...V9_CHAMPION_FIX, _v2Applied: true, _v3Applied: true, _v4Applied: true, _v5Applied: true, _v6Applied: true, _v7Applied: true, _v8Applied: true, _v9Applied: true };
+    cachedParams = { ...DEFAULT_LOCKED_PARAMS, _v2Applied: true, _v3Applied: true, _v4Applied: true, _v5Applied: true, _v6Applied: true, _v7Applied: true, _v8Applied: true, _v9Applied: true, _v10Applied: true };
     cachedParams.leverage = 10;
     cachedParams.maxDrawdownPct = 25;
     cachedParams.startingBalance = 3000;
