@@ -665,7 +665,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const existing = await storage.listBacktestResults();
       const archived = await storage.listArchivedBacktests();
       const allExisting = [...existing, ...archived];
-      const isDuplicate = allExisting.some(e =>
+      const existingMatch = allExisting.find(e =>
         e.config.startDate === result.config.startDate &&
         e.config.endDate === result.config.endDate &&
         e.stats.returnPct === result.stats.returnPct &&
@@ -674,7 +674,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         e.stats.winRate === result.stats.winRate &&
         e.stats.netPnl === result.stats.netPnl
       );
-      if (!isDuplicate) {
+      if (!existingMatch) {
         await storage.saveBacktestResult(result);
         const allResults = await storage.listBacktestResults();
         const sorted = [...allResults].sort((a, b) => (b.stats.returnPct || 0) - (a.stats.returnPct || 0));
@@ -688,10 +688,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           previousBestId: previousBest?.id,
           previousBestStats: previousBest?.stats,
         });
+        res.json(result);
       } else {
-        console.log(`[Backtest] Skipping duplicate save: ${result.stats.returnPct}% ret, ${result.stats.totalTrades} trades`);
+        console.log(`[Backtest] Returning existing match: ${existingMatch.id} (${result.stats.returnPct}% ret, ${result.stats.totalTrades} trades)`);
+        res.json(existingMatch);
       }
-      res.json(result);
     } catch (err: any) {
       console.error("Backtest error:", err);
       res.status(500).json({ error: err.message });
@@ -964,10 +965,18 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const cached = getCachedData();
 
       const allResults = await storage.listBacktestResults();
+      const currentParams = await getLockedParams();
+      const keyParams = ['rewardRatio', 'atrStopMultiplier', 'compressionThreshold', 'expansionThreshold', 'riskPerTradePct', 'sessionMode', 'entryWindowBars'];
 
       let result = null;
       if (backtestId) {
         result = allResults.find(r => r.id === backtestId) ?? null;
+      }
+      if (!result) {
+        result = allResults.find(r => {
+          const cfg = r.config as Record<string, any>;
+          return keyParams.every(k => String(cfg[k]) === String(currentParams[k]));
+        }) ?? null;
       }
       if (!result && allResults.length > 0) {
         result = allResults[0];
@@ -1031,10 +1040,18 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const { message, context, attachments } = parsed.data;
       const cached = getCachedData();
       const allResults = await storage.listBacktestResults();
+      const currentParams = await getLockedParams();
+      const keyParams = ['rewardRatio', 'atrStopMultiplier', 'compressionThreshold', 'expansionThreshold', 'riskPerTradePct', 'sessionMode', 'entryWindowBars'];
 
       let result = null;
       if (context?.backtestId) {
         result = allResults.find(r => r.id === context.backtestId) ?? null;
+      }
+      if (!result) {
+        result = allResults.find(r => {
+          const cfg = r.config as Record<string, any>;
+          return keyParams.every(k => String(cfg[k]) === String(currentParams[k]));
+        }) ?? null;
       }
       if (!result && allResults.length > 0) {
         result = allResults[0];

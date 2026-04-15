@@ -199,7 +199,12 @@ export default function AdvisorPage() {
   });
 
   const { data: backtests } = useQuery<BacktestSummary[]>({ queryKey: ["/api/backtests"] });
-  const latestBacktest = backtests?.[0];
+  const { data: activeSummaryData } = useQuery<{ matchingBacktest?: { id: string } }>({
+    queryKey: ["/api/active-strategy-summary"],
+    staleTime: 0,
+  });
+  const activeMatchId = activeSummaryData?.matchingBacktest?.id;
+  const latestBacktest = (activeMatchId ? backtests?.find(b => b.id === activeMatchId) : null) ?? backtests?.[0];
 
   const hasCachedData = (marketStatus?.data.xauusd.h1 ?? 0) > 0;
   const hasBacktests = (backtests?.length ?? 0) > 0;

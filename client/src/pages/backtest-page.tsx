@@ -169,6 +169,7 @@ export default function BacktestPage() {
   const [aiOptRounds, setAiOptRounds] = useState(5);
   const [aiOptPolling, setAiOptPolling] = useState(false);
   const [selectedResultId, setSelectedResultId] = useState<string | null>(null);
+  const [userManuallySelected, setUserManuallySelected] = useState(false);
   const [showArchive, setShowArchive] = useState(false);
   const [showChangelog, setShowChangelog] = useState(false);
 
@@ -180,11 +181,22 @@ export default function BacktestPage() {
     refetchOnMount: "always",
   });
 
+  const { data: activeSummaryData } = useQuery<{ matchingBacktest?: { id: string } }>({
+    queryKey: ["/api/active-strategy-summary"],
+    staleTime: 0,
+  });
+
   useEffect(() => {
-    if (!selectedResultId && backtests && backtests.length > 0) {
+    if (userManuallySelected) return;
+    if (!backtests || backtests.length === 0) return;
+    const activeId = activeSummaryData?.matchingBacktest?.id;
+    const matchInList = activeId ? backtests.find(b => b.id === activeId) : null;
+    if (matchInList) {
+      setSelectedResultId(matchInList.id);
+    } else if (!selectedResultId) {
       setSelectedResultId(backtests[0].id);
     }
-  }, [backtests, selectedResultId]);
+  }, [backtests, selectedResultId, activeSummaryData, userManuallySelected]);
 
   const activeResultId = selectedResultId;
 
@@ -214,7 +226,7 @@ export default function BacktestPage() {
       await apiRequest("DELETE", `/api/backtest/${id}`);
     },
     onSuccess: (_data, deletedId) => {
-      if (selectedResultId === deletedId) setSelectedResultId(null);
+      if (selectedResultId === deletedId) { setSelectedResultId(null); setUserManuallySelected(false); }
       queryClient.invalidateQueries({ queryKey: ["/api/backtests"] });
       queryClient.invalidateQueries({ queryKey: ["/api/backtests/archived"] });
       toast({ title: "Backtest archived", description: "Preserved in archive for future reference" });
@@ -591,6 +603,7 @@ export default function BacktestPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/backtests/leaderboard"] });
       queryClient.setQueryData(["/api/backtest", result.id], result);
       setSelectedResultId(result.id);
+      setUserManuallySelected(false);
       toast({
         title: "Backtest complete",
         description: `${result.stats.totalTrades} trades (${result.stats.rangeTrades} range, ${result.stats.trendTrades} trend) — ${result.stats.winRate}% win rate`,
@@ -2518,7 +2531,7 @@ export default function BacktestPage() {
                 <CardDescription className="text-xs">{backtests.length} saved results — click to view, compare, or delete</CardDescription>
               </div>
               {selectedResultId && (
-                <Button variant="outline" size="sm" onClick={() => setSelectedResultId(null)} data-testid="button-view-latest">
+                <Button variant="outline" size="sm" onClick={() => { setSelectedResultId(null); setUserManuallySelected(false); }} data-testid="button-view-latest">
                   View Latest
                 </Button>
               )}
@@ -2548,7 +2561,7 @@ export default function BacktestPage() {
                         <tr
                           key={bt.id}
                           className={`border-b last:border-0 cursor-pointer transition-colors ${isActive ? "bg-primary/5 border-primary/20" : "hover:bg-muted/50"}`}
-                          onClick={() => setSelectedResultId(bt.id)}
+                          onClick={() => { setSelectedResultId(bt.id); setUserManuallySelected(true); }}
                           data-testid={`row-backtest-${bt.id.slice(0, 8)}`}
                         >
                           <td className="py-2 text-muted-foreground text-xs font-mono">

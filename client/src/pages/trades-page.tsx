@@ -22,7 +22,12 @@ export default function TradesPage() {
   const [sortDir, setSortDir] = useState<"desc" | "asc">("desc");
 
   const { data: backtests } = useQuery<BacktestSummary[]>({ queryKey: ["/api/backtests"] });
-  const latest = backtests?.[0];
+  const { data: activeSummaryData } = useQuery<{ matchingBacktest?: { id: string } }>({
+    queryKey: ["/api/active-strategy-summary"],
+    staleTime: 0,
+  });
+  const activeMatchId = activeSummaryData?.matchingBacktest?.id;
+  const latest = (activeMatchId ? backtests?.find(b => b.id === activeMatchId) : null) ?? backtests?.[0];
   const { data: fullResult, isLoading } = useQuery<BacktestResult>({
     queryKey: ["/api/backtest", latest?.id],
     enabled: !!latest?.id,
@@ -59,7 +64,7 @@ export default function TradesPage() {
           <div>
             <h1 className="text-xl font-semibold" data-testid="heading-trades">Test Log</h1>
             <p className="text-sm text-muted-foreground mt-0.5">
-              {hasData ? `${trades.length} trades from latest backtest` : "No backtest run yet"}
+              {hasData ? `${trades.length} trades from active strategy backtest` : "No backtest run yet"}
             </p>
             <PageGuide
               title="Test Log — Every Backtest Trade in Detail"
