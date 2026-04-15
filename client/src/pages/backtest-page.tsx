@@ -100,6 +100,13 @@ type ActiveStrategySummary = {
     profitFactor: number;
     label: string | null;
   } | null;
+  activeStrategy: {
+    id: string;
+    name: string;
+    category: string;
+    notes?: string;
+    stats: { returnPct: number; maxDrawdownPct: number; winRate: number; totalTrades: number; profitFactor: number };
+  } | null;
 };
 
 type DataMode = "auto" | "csv";
@@ -667,54 +674,97 @@ export default function BacktestPage() {
         />
       </div>
 
-      {activeStrategy && (
-        <div className="mx-6 mt-4 p-4 rounded-lg border border-emerald-500/30 bg-emerald-500/5" data-testid="active-strategy-banner">
-          <div className="flex items-center gap-2 mb-2">
-            <Shield className="w-4 h-4 text-emerald-500" />
-            <span className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">Active Strategy</span>
-            {activeStrategy.lastChange && (
-              <Badge variant="outline" className="text-[10px] border-emerald-500/30 text-emerald-600 dark:text-emerald-400 ml-auto">
-                {activeStrategy.lastChange.source === "ai_advisor" ? "Set by AI" :
-                 activeStrategy.lastChange.source === "backtest_apply" ? "Applied from Backtest" :
-                 activeStrategy.lastChange.source === "champion_apply" ? "Applied from Champion" :
-                 activeStrategy.lastChange.source === "auto_tuner" ? "Auto-Tuned" :
-                 "Manual Update"}
-                {activeStrategy.lastChange.timestamp && ` · ${new Date(activeStrategy.lastChange.timestamp).toLocaleDateString()}`}
-              </Badge>
-            )}
+      {activeStrategy && (() => {
+        const strat = activeStrategy.activeStrategy;
+        const stats = strat?.stats;
+        const params = activeStrategy.params;
+        const lc = activeStrategy.lastChange;
+        const sourceLabel = lc ? (
+          lc.source === "ai_advisor" ? "Set by AI" :
+          lc.source === "backtest_apply" ? "Applied from Backtest" :
+          lc.source === "champion_apply" ? "Applied from Champion" :
+          lc.source === "auto_tuner" ? "Auto-Tuned" : "Manual Update"
+        ) : null;
+
+        return (
+          <div className="mx-6 mt-4">
+            <Card className="border-primary/30 bg-gradient-to-r from-primary/5 to-transparent" data-testid="active-strategy-banner">
+              <CardHeader className="pb-3">
+                <div className="flex items-center gap-2">
+                  <Activity className="w-5 h-5 text-primary" />
+                  <CardTitle className="text-base">Currently Active on Live Trading</CardTitle>
+                  {strat?.category && (
+                    <Badge className="bg-primary/10 text-primary border-primary/30 text-xs ml-auto">
+                      {strat.category}
+                    </Badge>
+                  )}
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-4 text-sm">
+                {strat && (
+                  <div>
+                    <p className="text-base font-semibold" data-testid="text-active-name">{strat.name}</p>
+                    {strat.notes && <p className="text-xs text-muted-foreground mt-0.5">{strat.notes}</p>}
+                  </div>
+                )}
+                {stats && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="bg-primary/5 border border-primary/20 rounded-md p-3 text-center">
+                      <div className="text-xs text-muted-foreground mb-0.5">Return</div>
+                      <div className="text-lg font-bold text-emerald-600 dark:text-emerald-400">{Number(stats.returnPct).toFixed(1)}%</div>
+                    </div>
+                    <div className="bg-primary/5 border border-primary/20 rounded-md p-3 text-center">
+                      <div className="text-xs text-muted-foreground mb-0.5">Max DD</div>
+                      <div className="text-lg font-bold text-amber-700 dark:text-amber-400">{Number(stats.maxDrawdownPct).toFixed(1)}%</div>
+                    </div>
+                    <div className="bg-primary/5 border border-primary/20 rounded-md p-3 text-center">
+                      <div className="text-xs text-muted-foreground mb-0.5">Win Rate</div>
+                      <div className="text-lg font-bold">{Number(stats.winRate).toFixed(1)}%</div>
+                    </div>
+                    <div className="bg-primary/5 border border-primary/20 rounded-md p-3 text-center">
+                      <div className="text-xs text-muted-foreground mb-0.5">Trades</div>
+                      <div className="text-lg font-bold">{stats.totalTrades}</div>
+                    </div>
+                  </div>
+                )}
+                <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                  {[
+                    { label: "Profit Factor", value: stats ? Number(stats.profitFactor).toFixed(1) : "--" },
+                    { label: "R/DD Ratio", value: stats && Number(stats.maxDrawdownPct) > 0 ? (Number(stats.returnPct) / Number(stats.maxDrawdownPct)).toFixed(1) : "--" },
+                    { label: "Risk/Trade", value: `${params?.riskPerTradePct ?? "--"}%` },
+                    { label: "Reward:Risk", value: `${params?.rewardRatio ?? "--"}:1` },
+                    { label: "ATR Stop", value: `${params?.atrStopMultiplier ?? "--"}x` },
+                    { label: "Session", value: params?.sessionMode ?? "--" },
+                    { label: "Entry Window", value: params?.entryWindowBars === 0 ? "Immediate" : `${params?.entryWindowBars ?? "--"} bar${(params?.entryWindowBars ?? 0) > 1 ? 's' : ''}` },
+                    { label: "Leverage", value: `${Math.min(params?.leverage || 10, 10)}x` },
+                    { label: "Expansion", value: `${params?.expansionThreshold ?? "--"}x` },
+                    { label: "Compression", value: params?.compressionThreshold ?? "--" },
+                  ].map(({ label, value }) => (
+                    <div key={label} className="bg-muted/40 rounded-md p-2">
+                      <div className="text-[10px] text-muted-foreground">{label}</div>
+                      <div className="font-semibold text-xs">{value}</div>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  These are the exact parameters your live trader and AI advisor are using right now.
+                  {lc && sourceLabel && (
+                    <span className="font-medium text-foreground"> Last changed: {sourceLabel}{lc.timestamp ? ` on ${new Date(lc.timestamp).toLocaleDateString()}` : ""}</span>
+                  )}
+                </p>
+                {lc?.rationale && (
+                  <div className="text-xs text-muted-foreground italic border-l-2 border-primary/30 pl-2">
+                    "{lc.rationale}"
+                  </div>
+                )}
+                <div className="text-[10px] text-muted-foreground">
+                  The form below is pre-filled with these active parameters. Any backtest you run will use these unless you change them.
+                </div>
+              </CardContent>
+            </Card>
           </div>
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-xs">
-            {[
-              { label: "RR", value: `${activeStrategy.params.rewardRatio}:1` },
-              { label: "ATR Stop", value: `${activeStrategy.params.atrStopMultiplier}x` },
-              { label: "Risk", value: `${activeStrategy.params.riskPerTradePct}%` },
-              { label: "Session", value: activeStrategy.params.sessionMode },
-              { label: "Expansion", value: `${activeStrategy.params.expansionThreshold}x` },
-              { label: "Max DD", value: `${activeStrategy.params.maxDrawdownPct}%` },
-            ].map(({ label, value }) => (
-              <div key={label} className="bg-emerald-500/5 border border-emerald-500/10 rounded px-2 py-1.5 text-center">
-                <div className="text-[10px] text-muted-foreground">{label}</div>
-                <div className="font-mono font-semibold">{value}</div>
-              </div>
-            ))}
-          </div>
-          {activeStrategy.matchingBacktest && (
-            <div className="mt-2 text-[11px] text-muted-foreground flex items-center gap-1">
-              <Trophy className="w-3 h-3 text-amber-500" />
-              Matches backtest {activeStrategy.matchingBacktest.label || `#${activeStrategy.matchingBacktest.id.slice(0, 8)}`}:
-              {" "}{activeStrategy.matchingBacktest.returnPct}% return, {activeStrategy.matchingBacktest.maxDrawdownPct}% DD, {activeStrategy.matchingBacktest.winRate}% WR
-            </div>
-          )}
-          {activeStrategy.lastChange?.rationale && (
-            <div className="mt-1 text-[11px] text-muted-foreground italic">
-              "{activeStrategy.lastChange.rationale}"
-            </div>
-          )}
-          <div className="mt-2 text-[10px] text-muted-foreground">
-            The form below is pre-filled with these active parameters. Any backtest you run will use these unless you change them.
-          </div>
-        </div>
-      )}
+        );
+      })()}
 
       {aiSettingsApplied && (
         <div className="mx-6 mt-4 p-4 rounded-lg border-2 border-primary bg-primary/5 flex items-center gap-4" data-testid="ai-settings-banner">
