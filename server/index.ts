@@ -4,6 +4,7 @@ import { serveStatic } from "./static";
 import { createServer } from "http";
 import https from "https";
 import { loadCachedDataFromDB, autoRefreshIfStale, fetchGVZData, fetchCOTData, fetchSGEData } from "./data-fetcher";
+import { storage } from "./storage";
 import { autoConnectAndTrade } from "./routes";
 import { startGoldviewfxScheduler } from "./goldviewfx-fetcher";
 import { setupAuth, registerAuthRoutes, isAuthenticated } from "./replit_integrations/auth";
@@ -158,6 +159,11 @@ app.get("/healthz", (_req, res) => {
       loadCachedDataFromDB()
         .then(async (counts) => {
           log(`Price DB loaded: ${counts.m1} M1, ${counts.m15} M15, ${counts.h1} H1, ${counts.h4} H4, ${counts.daily} Daily candles`, "startup");
+          try {
+            await storage.seedHistoricalTrades();
+          } catch (err: any) {
+            console.error("[seed] Failed to seed trades:", err.message);
+          }
           const refreshed = await autoRefreshIfStale();
           if (refreshed) {
             log(`Auto-refresh complete — data updated to latest`, "startup");

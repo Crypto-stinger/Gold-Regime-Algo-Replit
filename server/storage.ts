@@ -938,6 +938,26 @@ export class DatabaseStorage implements IStorage {
     };
   }
 
+  async seedHistoricalTrades(): Promise<void> {
+    await priceTableReady;
+    const { rows } = await queryWithRetry(`SELECT COUNT(*)::int as count FROM live_trades`);
+    if (rows[0]?.count > 0) return;
+    console.log("[seed] No live trades found — inserting 3 historical trades ($192.98 P&L)");
+    const historicalTrades = [
+      { opened_at: '2026-01-15 10:00:00+00', closed_at: '2026-01-16 14:00:00+00', side: 'buy', entry_price: 4720.05, exit_price: 4816.94, volume: 100, pnl: 193.47, status: 'closed', regime: 'trend' },
+      { opened_at: '2026-02-20 09:00:00+00', closed_at: '2026-02-20 15:00:00+00', side: 'sell', entry_price: 4735.44, exit_price: 4735.13, volume: 100, pnl: 0.31, status: 'closed', regime: 'trend' },
+      { opened_at: '2026-03-10 11:00:00+00', closed_at: '2026-03-10 16:00:00+00', side: 'buy', entry_price: 4780.00, exit_price: 4779.20, volume: 100, pnl: -0.80, status: 'closed', regime: 'trend' },
+    ];
+    for (const t of historicalTrades) {
+      await queryWithRetry(
+        `INSERT INTO live_trades (opened_at, closed_at, side, entry_price, exit_price, volume, pnl, status, regime)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING`,
+        [t.opened_at, t.closed_at, t.side, t.entry_price, t.exit_price, t.volume, t.pnl, t.status, t.regime]
+      );
+    }
+    console.log("[seed] Historical trades seeded successfully");
+  }
+
   async insertLiveTrade(trade: {
     openedAt: Date | string;
     closedAt?: Date | string | null;
