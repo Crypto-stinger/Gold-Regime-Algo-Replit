@@ -133,73 +133,103 @@ function PriceRangeVisual({ analysis }: { analysis: StrategyAnalysis }) {
   const { range, currentPrice, pricePosition } = analysis;
   if (range.width === 0) return null;
 
-  const padding = range.width * 0.15;
+  const padding = range.width * 0.25;
   const chartLow = range.low - padding;
   const chartHigh = range.high + padding;
   const chartRange = chartHigh - chartLow;
 
-  const pricePct = ((currentPrice - chartLow) / chartRange) * 100;
-  const rangeLowPct = ((range.low - chartLow) / chartRange) * 100;
-  const rangeHighPct = ((range.high - chartLow) / chartRange) * 100;
-  const midLowPct = ((range.midBandLower - chartLow) / chartRange) * 100;
-  const midHighPct = ((range.midBandUpper - chartLow) / chartRange) * 100;
+  const toPct = (price: number) => ((price - chartLow) / chartRange) * 100;
+  const clamp = (pct: number) => Math.max(4, Math.min(96, pct));
+
+  const pricePct = clamp(toPct(currentPrice));
+  const rangeLowPct = toPct(range.low);
+  const rangeHighPct = toPct(range.high);
+  const midLowPct = toPct(range.midBandLower);
+  const midHighPct = toPct(range.midBandUpper);
+  const entryPct = analysis.expectedEntry ? clamp(toPct(analysis.expectedEntry.price)) : null;
 
   return (
-    <div className="relative h-32 rounded-lg bg-muted/30 border overflow-hidden" data-testid="visual-price-range">
-      <div className="absolute inset-0 flex flex-col justify-between p-2 text-[10px] text-muted-foreground">
-        <span>${range.high.toFixed(2)}</span>
-        <span>${range.low.toFixed(2)}</span>
-      </div>
-
+    <div className="relative rounded-lg bg-muted/30 border overflow-hidden" style={{ height: 180 }} data-testid="visual-price-range">
       <div
-        className="absolute left-8 right-8 bg-blue-500/10 border-y border-blue-500/20"
+        className="absolute left-0 right-0 bg-blue-500/8"
         style={{ bottom: `${rangeLowPct}%`, height: `${rangeHighPct - rangeLowPct}%` }}
       />
 
       <div
-        className="absolute left-8 right-8 bg-red-500/10 border-y border-red-500/10"
+        className="absolute left-0 right-0 bg-red-500/10"
         style={{ bottom: `${midLowPct}%`, height: `${midHighPct - midLowPct}%` }}
       >
-        <span className="absolute right-1 top-0 text-[9px] text-red-400/60">DEAD ZONE</span>
+        <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[9px] text-red-400/50 font-medium tracking-wider">DEAD ZONE</span>
       </div>
 
       <div
-        className="absolute left-8 right-8 h-0.5 bg-amber-400 z-10"
+        className="absolute left-0 right-0 z-10"
         style={{ bottom: `${rangeLowPct}%` }}
       >
-        <span className="absolute -top-4 left-0 text-[10px] text-amber-400 font-medium">Support</span>
+        <div className="h-[2px] bg-amber-400/80 w-full" />
+        <div className="absolute left-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5 bg-amber-950/90 border border-amber-500/40 rounded px-1.5 py-0.5">
+          <span className="text-[10px] text-amber-400 font-semibold">Support</span>
+          <span className="text-[10px] text-amber-300 font-mono">${range.low.toFixed(2)}</span>
+        </div>
       </div>
+
       <div
-        className="absolute left-8 right-8 h-0.5 bg-amber-400 z-10"
+        className="absolute left-0 right-0 z-10"
         style={{ bottom: `${rangeHighPct}%` }}
       >
-        <span className="absolute -bottom-4 left-0 text-[10px] text-amber-400 font-medium">Resistance</span>
+        <div className="h-[2px] bg-amber-400/80 w-full" />
+        <div className="absolute left-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5 bg-amber-950/90 border border-amber-500/40 rounded px-1.5 py-0.5">
+          <span className="text-[10px] text-amber-400 font-semibold">Resistance</span>
+          <span className="text-[10px] text-amber-300 font-mono">${range.high.toFixed(2)}</span>
+        </div>
       </div>
 
-      <div
-        className="absolute left-6 right-6 h-1 bg-emerald-400 rounded-full z-20 shadow-lg shadow-emerald-400/50"
-        style={{ bottom: `${Math.max(2, Math.min(98, pricePct))}%` }}
-      >
-        <span className="absolute -top-4 right-0 text-[11px] text-emerald-400 font-bold">
-          ${currentPrice.toFixed(2)}
-        </span>
-      </div>
-
-      {analysis.expectedEntry && (
+      {analysis.expectedEntry && entryPct !== null && (
         <div
-          className="absolute left-6 right-6 h-0.5 bg-purple-400 z-10 border-dashed"
-          style={{ bottom: `${Math.max(2, Math.min(98, ((analysis.expectedEntry.price - chartLow) / chartRange) * 100))}%` }}
+          className="absolute left-0 right-0 z-15"
+          style={{ bottom: `${entryPct}%` }}
         >
-          <span className="absolute -top-4 right-0 text-[10px] text-purple-400 font-medium">
-            Entry ${analysis.expectedEntry.price.toFixed(2)}
-          </span>
+          <div className="h-[2px] w-full" style={{ backgroundImage: "repeating-linear-gradient(90deg, #a78bfa 0, #a78bfa 6px, transparent 6px, transparent 12px)" }} />
+          <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5 bg-purple-950/90 border border-purple-500/40 rounded px-1.5 py-0.5">
+            <span className="text-[10px] text-purple-400 font-semibold">Entry</span>
+            <span className="text-[10px] text-purple-300 font-mono">${analysis.expectedEntry.price.toFixed(2)}</span>
+          </div>
         </div>
       )}
+
+      <div
+        className="absolute left-0 right-0 z-20"
+        style={{ bottom: `${pricePct}%` }}
+      >
+        <div className="h-[3px] bg-emerald-400 w-full shadow-[0_0_8px_rgba(52,211,153,0.6)]" />
+        <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5 bg-emerald-950/90 border border-emerald-500/50 rounded px-1.5 py-0.5 shadow-lg shadow-emerald-500/20">
+          <div className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+          <span className="text-[10px] text-emerald-300 font-semibold">Live</span>
+          <span className="text-[11px] text-emerald-200 font-mono font-bold">${currentPrice.toFixed(2)}</span>
+        </div>
+      </div>
     </div>
   );
 }
 
-function H1CandleChart({ data, range, currentPrice }: { data: StrategyAnalysis["h1Chart"]; range: StrategyAnalysis["range"]; currentPrice: number }) {
+function H1ChartTooltip({ active, payload }: any) {
+  if (!active || !payload?.length) return null;
+  const d = payload[0]?.payload;
+  if (!d) return null;
+  return (
+    <div className="bg-[#1a1a2e] border border-[#333] rounded-lg p-2.5 text-xs shadow-xl">
+      <div className="text-emerald-400 font-bold text-sm mb-1">High: ${d.high.toFixed(2)}</div>
+      <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-muted-foreground">
+        <span>Open:</span><span className="text-right font-mono">${d.open.toFixed(2)}</span>
+        <span>Close:</span><span className="text-right font-mono">${d.close.toFixed(2)}</span>
+        <span>Low:</span><span className="text-right font-mono">${d.low.toFixed(2)}</span>
+      </div>
+      <div className="text-[10px] text-muted-foreground mt-1 border-t border-white/10 pt-1">{d.time}</div>
+    </div>
+  );
+}
+
+function H1CandleChart({ data, range, currentPrice, expectedEntry }: { data: StrategyAnalysis["h1Chart"]; range: StrategyAnalysis["range"]; currentPrice: number; expectedEntry?: StrategyAnalysis["expectedEntry"] }) {
   if (data.length === 0) {
     return <div className="text-sm text-muted-foreground text-center py-10">No chart data available</div>;
   }
@@ -208,6 +238,7 @@ function H1CandleChart({ data, range, currentPrice }: { data: StrategyAnalysis["
     const bullish = bar.close >= bar.open;
     return {
       time: new Date(bar.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      open: bar.open,
       close: bar.close,
       high: bar.high,
       low: bar.low,
@@ -217,6 +248,8 @@ function H1CandleChart({ data, range, currentPrice }: { data: StrategyAnalysis["
 
   const allPrices = data.flatMap(b => [b.high, b.low]);
   if (range.high > 0) { allPrices.push(range.high, range.low); }
+  if (expectedEntry) { allPrices.push(expectedEntry.price); }
+  allPrices.push(currentPrice);
   const yMin = Math.min(...allPrices) - 5;
   const yMax = Math.max(...allPrices) + 5;
 
@@ -226,17 +259,17 @@ function H1CandleChart({ data, range, currentPrice }: { data: StrategyAnalysis["
         <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
         <XAxis dataKey="time" tick={{ fontSize: 10, fill: "#888" }} interval="preserveStartEnd" />
         <YAxis domain={[yMin, yMax]} tick={{ fontSize: 10, fill: "#888" }} tickFormatter={(v: number) => v.toFixed(0)} />
-        <Tooltip
-          contentStyle={{ background: "#1a1a2e", border: "1px solid #333", borderRadius: 8, fontSize: 12 }}
-          formatter={(value: number, name: string) => [`$${value.toFixed(2)}`, name]}
-        />
+        <Tooltip content={<H1ChartTooltip />} />
         {range.high > 0 && (
           <>
-            <ReferenceLine y={range.high} stroke="#f59e0b" strokeDasharray="5 5" label={{ value: `R: $${range.high.toFixed(0)}`, position: "right", fill: "#f59e0b", fontSize: 10 }} />
-            <ReferenceLine y={range.low} stroke="#f59e0b" strokeDasharray="5 5" label={{ value: `S: $${range.low.toFixed(0)}`, position: "right", fill: "#f59e0b", fontSize: 10 }} />
+            <ReferenceLine y={range.high} stroke="#f59e0b" strokeDasharray="5 5" label={{ value: `R $${range.high.toFixed(0)}`, position: "right", fill: "#f59e0b", fontSize: 10 }} />
+            <ReferenceLine y={range.low} stroke="#f59e0b" strokeDasharray="5 5" label={{ value: `S $${range.low.toFixed(0)}`, position: "right", fill: "#f59e0b", fontSize: 10 }} />
           </>
         )}
-        <ReferenceLine y={currentPrice} stroke="#22c55e" strokeDasharray="2 2" />
+        {expectedEntry && (
+          <ReferenceLine y={expectedEntry.price} stroke="#a78bfa" strokeDasharray="4 4" label={{ value: `Entry $${expectedEntry.price.toFixed(0)}`, position: "left", fill: "#a78bfa", fontSize: 10 }} />
+        )}
+        <ReferenceLine y={currentPrice} stroke="#22c55e" strokeWidth={2} label={{ value: `$${currentPrice.toFixed(0)}`, position: "left", fill: "#22c55e", fontSize: 10 }} />
         <Bar dataKey="close" barSize={4}>
           {chartData.map((entry, index) => (
             <Cell key={index} fill={entry.color} />
@@ -720,7 +753,7 @@ export default function StrategyMindPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <H1CandleChart data={analysis.h1Chart} range={analysis.range} currentPrice={analysis.currentPrice} />
+            <H1CandleChart data={analysis.h1Chart} range={analysis.range} currentPrice={analysis.currentPrice} expectedEntry={analysis.expectedEntry} />
           </CardContent>
         </Card>
 
