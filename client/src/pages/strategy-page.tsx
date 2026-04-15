@@ -167,13 +167,13 @@ export default function StrategyPage() {
               <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                 {[
                   { label: "Profit Factor", value: activeStrat ? Number(activeStrat.stats.profitFactor).toFixed(1) : "--" },
+                  { label: "R/DD Ratio", value: activeStrat && Number(activeStrat.stats.maxDrawdownPct) > 0 ? (Number(activeStrat.stats.returnPct) / Number(activeStrat.stats.maxDrawdownPct)).toFixed(1) : "--" },
                   { label: "Risk/Trade", value: `${activeParams.riskPerTradePct}%` },
+                  { label: "Reward:Risk", value: `${activeParams.rewardRatio}:1` },
+                  { label: "ATR Stop", value: `${activeParams.atrStopMultiplier}x` },
                   { label: "Session", value: activeParams.sessionMode },
-                  { label: "Entry Window", value: activeParams.entryWindowBars === 0 ? "None" : `${activeParams.entryWindowBars}h` },
+                  { label: "Entry Window", value: activeParams.entryWindowBars === 0 ? "Immediate" : `${activeParams.entryWindowBars} bar${activeParams.entryWindowBars > 1 ? 's' : ''}` },
                   { label: "Leverage", value: `${Math.min(activeParams.leverage || 10, 10)}x` },
-                  { label: "Reduce/Loss", value: activeParams.reduceSizeAfterLoss ? "Yes" : "No" },
-                  { label: "ATR Scale", value: activeParams.atrRiskScaleEnabled ? "Yes" : "No" },
-                  { label: "2nd Trade", value: `${activeParams.secondTradeRiskFactor}x` },
                   { label: "Expansion", value: `${activeParams.expansionThreshold}x` },
                   { label: "Compression", value: activeParams.compressionThreshold },
                 ].map(({ label, value }) => (
@@ -247,15 +247,15 @@ export default function StrategyPage() {
               <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                 {[
                   { label: "Profit Factor", value: Number(champion.stats.profitFactor).toFixed(1) },
-                  { label: "Risk/Trade", value: `${c.riskPerTradePct}%` },
-                  { label: "Session", value: c.sessionMode },
-                  { label: "Entry Window", value: c.entryWindowBars === 0 ? "None" : `${c.entryWindowBars}h` },
-                  { label: "Leverage", value: `${Math.min(c.leverage || 10, 10)}x` },
-                  { label: "Reduce/Loss", value: c.reduceSizeAfterLoss ? "Yes" : "No" },
-                  { label: "ATR Scale", value: c.atrRiskScaleEnabled ? "Yes" : "No" },
-                  { label: "2nd Trade", value: `${c.secondTradeRiskFactor}x` },
-                  { label: "Trailing Stop", value: c.trailingStopEnabled ? `${c.trailingStopTriggerR}R` : "Off" },
                   { label: "R/DD Ratio", value: Number(champion.stats.maxDrawdownPct) > 0 ? (Number(champion.stats.returnPct) / Number(champion.stats.maxDrawdownPct)).toFixed(1) : "∞" },
+                  { label: "Risk/Trade", value: `${c.riskPerTradePct}%` },
+                  { label: "Reward:Risk", value: `${c.rewardRatio}:1` },
+                  { label: "ATR Stop", value: `${c.atrStopMultiplier}x` },
+                  { label: "Session", value: c.sessionMode },
+                  { label: "Entry Window", value: c.entryWindowBars === 0 ? "Immediate" : `${c.entryWindowBars} bar${c.entryWindowBars > 1 ? 's' : ''}` },
+                  { label: "Leverage", value: `${Math.min(c.leverage || 10, 10)}x` },
+                  { label: "Expansion", value: `${c.expansionThreshold}x` },
+                  { label: "Compression", value: c.compressionThreshold },
                 ].map(({ label, value }) => (
                   <div key={label} className="bg-muted/40 rounded-md p-2">
                     <div className="text-[10px] text-muted-foreground">{label}</div>
@@ -413,81 +413,57 @@ export default function StrategyPage() {
           </CardContent>
         </Card>
 
-        {activeParams && (
-          <Card data-testid="active-params-card">
+        {activeParams && c && (
+          <Card data-testid="params-comparison-card">
             <CardHeader className="pb-3">
               <div className="flex items-center gap-2">
                 <div className="w-7 h-7 rounded-md bg-primary/10 flex items-center justify-center">
                   <Gauge className="w-3.5 h-3.5 text-primary" />
                 </div>
-                <CardTitle className="text-base">Current Active Parameters</CardTitle>
-                <Badge variant="outline" className="text-[10px] ml-auto text-emerald-500 border-emerald-500/30">Live v9</Badge>
+                <CardTitle className="text-base">Parameter Comparison</CardTitle>
               </div>
             </CardHeader>
             <CardContent className="text-sm">
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {[
-                  { label: "Reward:Risk", value: `${activeParams.rewardRatio}:1` },
-                  { label: "ATR Stop", value: `${activeParams.atrStopMultiplier}x` },
-                  { label: "Risk/Trade", value: `${activeParams.riskPerTradePct}%` },
-                  { label: "Leverage", value: `${Math.min(activeParams.leverage || 10, 10)}x` },
-                  { label: "Expansion", value: `${activeParams.expansionThreshold}x` },
-                  { label: "Session", value: activeParams.sessionMode },
-                  { label: "Entry Window", value: `${activeParams.entryWindowBars ?? 0} bars` },
-                  { label: "ATR Risk Scale", value: `${activeParams.atrRiskScaleFactor ?? 0.65}x` },
-                  { label: "EMA200 Filter", value: activeParams.ema200FilterEnabled ? "ON" : "OFF" },
-                  { label: "Avoid Hours", value: activeParams.avoidHoursEnabled ? (activeParams.avoidHoursUTC || []).join(",") + " UTC" : "OFF" },
-                  { label: "Max DD", value: `${activeParams.maxDrawdownPct}%` },
-                  { label: "Max Trades/Day", value: activeParams.maxTradesPerDay },
-                ].map(({ label, value }) => (
-                  <div key={label} className="bg-muted/40 rounded-md p-2.5">
-                    <div className="flex items-baseline justify-between">
-                      <span className="text-xs text-muted-foreground">{label}</span>
-                      <span className="font-mono font-semibold text-xs text-foreground">{String(value)}</span>
+              {(() => {
+                const rows = [
+                  { label: "Reward:Risk", active: `${activeParams.rewardRatio}:1`, rec: `${c.rewardRatio}:1`, desc: "Take profit ratio" },
+                  { label: "ATR Stop", active: `${activeParams.atrStopMultiplier}x`, rec: `${c.atrStopMultiplier}x`, desc: "Stop loss multiplier" },
+                  { label: "Risk/Trade", active: `${activeParams.riskPerTradePct}%`, rec: `${c.riskPerTradePct}%`, desc: "Position sizing" },
+                  { label: "Leverage", active: `${Math.min(activeParams.leverage || 10, 10)}x`, rec: `${Math.min(c.leverage || 10, 10)}x`, desc: "Account leverage" },
+                  { label: "Session", active: activeParams.sessionMode, rec: c.sessionMode, desc: "Trading session" },
+                  { label: "Entry Window", active: `${activeParams.entryWindowBars ?? 0} bars`, rec: `${c.entryWindowBars ?? 0} bars`, desc: "Signal wait period" },
+                  { label: "Expansion", active: `${activeParams.expansionThreshold}x`, rec: `${c.expansionThreshold}x`, desc: "ATR expansion trigger" },
+                  { label: "Compression", active: `${activeParams.compressionThreshold}`, rec: `${c.compressionThreshold}`, desc: "BB width threshold" },
+                  { label: "ATR Risk Scale", active: `${activeParams.atrRiskScaleFactor ?? 0.65}x`, rec: `${c.atrRiskScaleFactor ?? 0.65}x`, desc: "High-vol risk reduction" },
+                  { label: "Max DD", active: `${activeParams.maxDrawdownPct}%`, rec: `${c.maxDrawdownPct ?? 25}%`, desc: "Circuit breaker" },
+                  { label: "Max Trades/Day", active: `${activeParams.maxTradesPerDay}`, rec: `${c.maxTradesPerDay}`, desc: "Daily trade limit" },
+                  { label: "Range Bars", active: `${activeParams.rangeWidthBars}`, rec: `${c.rangeWidthBars}`, desc: "H4 lookback bars" },
+                  { label: "Midpoint Band", active: `${((activeParams.midpointBandPct || 0.08) * 100).toFixed(0)}%`, rec: `${((c.midpointBandPct || 0.08) * 100).toFixed(0)}%`, desc: "No-trade zone width" },
+                  { label: "Wick Ratio", active: `${activeParams.wickRatio}`, rec: `${c.wickRatio}`, desc: "Min rejection wick" },
+                ];
+                return (
+                  <div className="space-y-0">
+                    <div className="grid grid-cols-[1fr,80px,80px] gap-2 px-2 pb-2 border-b">
+                      <div className="text-[10px] font-semibold text-muted-foreground uppercase">Parameter</div>
+                      <div className="text-[10px] font-semibold text-primary text-center uppercase">Active</div>
+                      <div className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 text-center uppercase">Recommended</div>
                     </div>
+                    {rows.map(({ label, active, rec, desc }) => {
+                      const match = active === rec;
+                      return (
+                        <div key={label} className={`grid grid-cols-[1fr,80px,80px] gap-2 px-2 py-1.5 rounded-md ${match ? '' : 'bg-amber-500/5'}`}>
+                          <div>
+                            <div className="text-xs font-medium">{label}</div>
+                            <div className="text-[10px] text-muted-foreground">{desc}</div>
+                          </div>
+                          <div className={`text-center font-mono text-xs font-semibold ${match ? 'text-foreground' : 'text-primary'}`}>{active}</div>
+                          <div className={`text-center font-mono text-xs font-semibold ${match ? 'text-foreground' : 'text-emerald-600 dark:text-emerald-400'}`}>{rec}</div>
+                        </div>
+                      );
+                    })}
                   </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
-        {c && (
-          <Card data-testid="optimized-params-card">
-            <CardHeader className="pb-3">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-md bg-primary/10 flex items-center justify-center">
-                  <Zap className="w-3.5 h-3.5 text-primary" />
-                </div>
-                <CardTitle className="text-base">V9 Champion Parameters</CardTitle>
-                <Badge variant="outline" className="text-[10px] ml-auto">Locked</Badge>
-              </div>
-            </CardHeader>
-            <CardContent className="text-sm">
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {[
-                  { label: "Reward:Risk", value: `${c.rewardRatio}:1`, desc: "Take profit ratio" },
-                  { label: "ATR Stop", value: `${c.atrStopMultiplier}x`, desc: "Stop loss multiplier" },
-                  { label: "Risk/Trade", value: `${c.riskPerTradePct}%`, desc: "Position sizing" },
-                  { label: "Leverage", value: `${Math.min(c.leverage || 10, 10)}x`, desc: "Account leverage (fixed at 1:10)" },
-                  { label: "Entry Window", value: `${c.entryWindowBars ?? 0} bars`, desc: "Immediate entry (v9)" },
-                  { label: "ATR Risk Scale", value: `${c.atrRiskScaleFactor ?? 0.65}x`, desc: "High-vol risk reduction (v9)" },
-                  { label: "Compression", value: c.compressionThreshold, desc: "BB width threshold" },
-                  { label: "Expansion", value: `${c.expansionThreshold}x`, desc: "ATR expansion trigger" },
-                  { label: "Range Bars", value: c.rangeWidthBars, desc: "H4 lookback bars" },
-                  { label: "Midpoint Band", value: `${(c.midpointBandPct * 100).toFixed(0)}%`, desc: "No-trade zone width" },
-                  { label: "Retest Buffer", value: c.retestBuffer, desc: "Breakout retest buffer" },
-                  { label: "Wick Ratio", value: c.wickRatio, desc: "Min rejection wick" },
-                ].map(({ label, value, desc }) => (
-                  <div key={label} className="bg-muted/40 rounded-md p-2.5">
-                    <div className="flex items-baseline justify-between">
-                      <span className="text-xs text-muted-foreground">{label}</span>
-                      <span className="font-mono font-semibold text-xs text-foreground">{value}</span>
-                    </div>
-                    <div className="text-[10px] text-muted-foreground mt-0.5">{desc}</div>
-                  </div>
-                ))}
-              </div>
+                );
+              })()}
             </CardContent>
           </Card>
         )}

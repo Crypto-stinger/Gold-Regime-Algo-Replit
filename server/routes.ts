@@ -717,11 +717,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   app.get("/api/backtests/leaderboard", async (req, res) => {
     try {
+      const sortBy = (req.query.sort as string) || "performance";
       const catalogue = await storage.listStrategies();
       const catalogueStrategies = catalogue
-        .filter((s: any) => s.stats && s.stats.totalTrades >= 1)
+        .filter((s: any) => s.stats && Number(s.stats.totalTrades) >= 1)
         .map((s: any) => {
-          const rdd = s.stats.maxDrawdownPct > 0 ? s.stats.returnPct / s.stats.maxDrawdownPct : 0;
+          const rdd = Number(s.stats.maxDrawdownPct) > 0 ? Number(s.stats.returnPct) / Number(s.stats.maxDrawdownPct) : 0;
           return {
             id: s.id,
             label: s.name,
@@ -731,14 +732,16 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
             category: s.category,
             notes: s.notes,
             returnDD: Math.round(rdd * 100) / 100,
-            tradeCount: s.stats.totalTrades,
+            tradeCount: Number(s.stats.totalTrades),
           };
-        })
-        .sort((a: any, b: any) => b.returnDD - a.returnDD || b.stats.returnPct - a.stats.returnPct)
-        .slice(0, 5);
+        });
+
+      const sortFn = sortBy === "risk"
+        ? (a: any, b: any) => Number(a.stats.maxDrawdownPct) - Number(b.stats.maxDrawdownPct) || b.returnDD - a.returnDD
+        : (a: any, b: any) => Number(b.stats.returnPct) - Number(a.stats.returnPct) || b.returnDD - a.returnDD;
 
       if (catalogueStrategies.length >= 3) {
-        return res.json(catalogueStrategies);
+        return res.json(catalogueStrategies.sort(sortFn).slice(0, 10));
       }
 
       const results = await storage.listBacktestResults();
@@ -748,7 +751,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           const rdd = r.stats.maxDrawdownPct > 0 ? r.stats.returnPct / r.stats.maxDrawdownPct : 0;
           return { ...r, returnDD: Math.round(rdd * 100) / 100 };
         })
-        .sort((a, b) => b.returnDD - a.returnDD || b.stats.returnPct - a.stats.returnPct);
+        .sort(sortFn);
 
       const seen = new Set<string>();
       const ranked = withRDD.filter(r => {
@@ -757,7 +760,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         seen.add(key);
         return true;
       })
-        .slice(0, 5)
+        .slice(0, 10)
         .map(({ trades, equityCurve, ...rest }) => ({
           ...rest,
           tradeCount: trades.length,
@@ -2122,9 +2125,9 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
   app.get("/api/strategies/recommended", async (_req, res) => {
     try {
       const catalogue = await storage.listStrategies();
-      const safeStrategies = catalogue.filter((s: any) => s.category === "Medium Risk" || s.category === "Low Risk");
-      if (safeStrategies.length > 0) {
-        const sorted = [...safeStrategies].sort((a: any, b: any) => {
+      const allStrategies = catalogue.filter((s: any) => s.stats && Number(s.stats.totalTrades) >= 1);
+      if (allStrategies.length > 0) {
+        const sorted = [...allStrategies].sort((a: any, b: any) => {
           const aRDD = Number(a.stats.maxDrawdownPct) > 0 ? Number(a.stats.returnPct) / Number(a.stats.maxDrawdownPct) : 0;
           const bRDD = Number(b.stats.maxDrawdownPct) > 0 ? Number(b.stats.returnPct) / Number(b.stats.maxDrawdownPct) : 0;
           return bRDD - aRDD;

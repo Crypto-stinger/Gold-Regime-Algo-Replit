@@ -212,11 +212,17 @@ export default function AdvisorPage() {
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [strategiesOpen, setStrategiesOpen] = useState(false);
   const [leaderboardOpen, setLeaderboardOpen] = useState(true);
+  const [leaderboardSort, setLeaderboardSort] = useState<"performance" | "risk">("performance");
 
   type LeaderboardEntry = BacktestSummary & { returnDD: number; label?: string; category?: string; notes?: string };
 
   const { data: leaderboard } = useQuery<LeaderboardEntry[]>({
-    queryKey: ["/api/backtests/leaderboard"],
+    queryKey: ["/api/backtests/leaderboard", leaderboardSort],
+    queryFn: async () => {
+      const res = await fetch(`/api/backtests/leaderboard?sort=${leaderboardSort}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch leaderboard");
+      return res.json();
+    },
     refetchInterval: 30000,
   });
 
@@ -809,7 +815,6 @@ export default function AdvisorPage() {
           </CardContent>
         </Card>
 
-        {/* Top 5 Leaderboard */}
         {leaderboard && leaderboard.length > 0 && (
           <Card className="border-amber-500/30 bg-gradient-to-r from-amber-500/5 to-transparent" data-testid="leaderboard-card">
             <CardContent className="py-3 px-5">
@@ -820,81 +825,102 @@ export default function AdvisorPage() {
                 data-testid="button-toggle-leaderboard"
               >
                 <Trophy className="w-4 h-4 text-amber-500" />
-                <span className="text-sm font-semibold text-amber-700 dark:text-amber-400">Top Strategies</span>
-                <span className="text-xs text-muted-foreground ml-1">— catalogue strategies ranked by R/DD ratio</span>
+                <span className="text-sm font-semibold text-amber-700 dark:text-amber-400">Strategy Leaderboard</span>
+                <span className="text-xs text-muted-foreground ml-1">— {leaderboard.length} strategies</span>
                 {leaderboardOpen ? <ChevronUp className="w-3.5 h-3.5 ml-auto text-muted-foreground" /> : <ChevronDown className="w-3.5 h-3.5 ml-auto text-muted-foreground" />}
               </button>
               {leaderboardOpen && (
-                <div className="mt-3 space-y-1.5">
+                <div className="mt-3 space-y-2">
+                  <div className="flex gap-1.5 mb-2">
+                    <Button
+                      size="sm"
+                      variant={leaderboardSort === "performance" ? "default" : "outline"}
+                      className={`h-6 text-[10px] px-3 ${leaderboardSort === "performance" ? "bg-amber-600 hover:bg-amber-700" : "border-amber-500/30 text-amber-700 dark:text-amber-400"}`}
+                      onClick={() => setLeaderboardSort("performance")}
+                      data-testid="button-sort-performance"
+                    >
+                      <TrendingUp className="w-3 h-3 mr-1" />
+                      By Performance
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant={leaderboardSort === "risk" ? "default" : "outline"}
+                      className={`h-6 text-[10px] px-3 ${leaderboardSort === "risk" ? "bg-emerald-600 hover:bg-emerald-700" : "border-emerald-500/30 text-emerald-700 dark:text-emerald-400"}`}
+                      onClick={() => setLeaderboardSort("risk")}
+                      data-testid="button-sort-risk"
+                    >
+                      <Shield className="w-3 h-3 mr-1" />
+                      By Safety
+                    </Button>
+                  </div>
+
+                  <div className="grid grid-cols-[24px,1fr,70px,50px,55px,50px,50px] gap-x-2 px-2 pb-1.5 border-b text-[9px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    <div>#</div>
+                    <div>Strategy</div>
+                    <div className="text-right">Return</div>
+                    <div className="text-right">Max DD</div>
+                    <div className="text-right">R/DD</div>
+                    <div className="text-right">WR</div>
+                    <div className="text-right">Trades</div>
+                  </div>
+
                   {leaderboard.map((entry, i) => {
-                    const lowestDD = Math.min(...leaderboard.map(e => e.stats.maxDrawdownPct));
-                    const isSafest = entry.stats.maxDrawdownPct === lowestDD;
-                    const icon = i === 0 ? <Crown className="w-4 h-4 text-amber-500" /> : i <= 2 ? <Medal className="w-3.5 h-3.5 text-amber-400/70" /> : <span className="w-3.5 h-3.5 text-center text-[10px] font-bold text-muted-foreground">#{i+1}</span>;
+                    const isTop = i === 0;
+                    const riskColor = Number(entry.stats.maxDrawdownPct) <= 5 ? "text-emerald-500" : Number(entry.stats.maxDrawdownPct) <= 10 ? "text-amber-500" : "text-red-500";
+                    const riskBg = Number(entry.stats.maxDrawdownPct) <= 5 ? "bg-emerald-500/8" : Number(entry.stats.maxDrawdownPct) <= 10 ? "bg-amber-500/8" : "bg-red-500/5";
                     return (
                       <div
                         key={entry.id}
-                        className={`flex flex-col gap-1.5 p-2.5 rounded-lg text-xs transition-colors ${
-                          isSafest ? 'bg-emerald-500/10 border-2 border-emerald-500/40 shadow-sm' : i === 0 ? 'bg-amber-500/10 border border-amber-500/20' : 'bg-muted/30 hover:bg-muted/50'
-                        }`}
+                        className={`rounded-lg text-xs transition-colors ${isTop ? 'bg-amber-500/10 border border-amber-500/30' : `${riskBg} border border-transparent hover:border-muted-foreground/20`}`}
                         data-testid={`leaderboard-entry-${i}`}
                       >
-                        {isSafest && (
-                          <div className="flex items-center gap-1.5 mb-0.5">
-                            <Shield className="w-3.5 h-3.5 text-emerald-500" />
-                            <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Recommended — Safest (Lowest DD)</span>
+                        <div className="grid grid-cols-[24px,1fr,70px,50px,55px,50px,50px] gap-x-2 items-center px-2 py-2">
+                          <div className="flex items-center justify-center">
+                            {isTop ? <Crown className="w-4 h-4 text-amber-500" /> : i <= 2 ? <Medal className="w-3.5 h-3.5 text-amber-400/70" /> : <span className="text-[10px] font-bold text-muted-foreground">#{i+1}</span>}
                           </div>
-                        )}
-                        {i === 0 && !isSafest && (
-                          <div className="flex items-center gap-1.5 mb-0.5">
-                            <Crown className="w-3.5 h-3.5 text-amber-500" />
-                            <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">Best R/DD Ratio</span>
+                          <div className="min-w-0">
+                            <div className="font-semibold text-xs truncate">{entry.label || `Strategy ${i+1}`}</div>
+                            <div className="text-[9px] text-muted-foreground">
+                              {entry.category && <span className="bg-muted/50 px-1 py-0.5 rounded mr-1">{entry.category}</span>}
+                              PF {entry.stats.profitFactor}
+                            </div>
                           </div>
-                        )}
-                        {entry.label && (
-                          <div className="flex items-center gap-1.5 ml-6 mb-0.5">
-                            <span className="font-semibold text-xs text-foreground">{entry.label}</span>
-                            {entry.category && <span className="text-[9px] text-muted-foreground bg-muted/50 px-1.5 py-0.5 rounded">{entry.category}</span>}
+                          <div className={`text-right font-mono font-bold ${Number(entry.stats.returnPct) >= 500 ? 'text-emerald-500' : Number(entry.stats.returnPct) >= 100 ? 'text-emerald-600 dark:text-emerald-400' : 'text-foreground'}`}>
+                            {Number(entry.stats.returnPct).toFixed(1)}%
                           </div>
-                        )}
-                        <div className="flex items-center gap-3">
-                          <div className="shrink-0 flex items-center justify-center w-5">{icon}</div>
-                          <div className="flex-1 min-w-0 grid grid-cols-5 gap-x-3 gap-y-0.5 font-mono">
-                            <div className={`font-semibold ${isSafest ? 'text-emerald-600 dark:text-emerald-300 text-[13px]' : i === 0 ? 'text-amber-600 dark:text-amber-300' : entry.stats.returnPct >= 100 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>{entry.stats.returnPct}% ret</div>
-                            <div className={entry.stats.maxDrawdownPct <= 25 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'}>{entry.stats.maxDrawdownPct}% DD</div>
-                            <div className="text-muted-foreground">R/DD {entry.returnDD}</div>
-                            <div>{entry.stats.totalTrades}t · {entry.stats.winRate}%WR</div>
-                            <div className="text-muted-foreground">PF {entry.stats.profitFactor}</div>
+                          <div className={`text-right font-mono font-semibold ${riskColor}`}>
+                            {Number(entry.stats.maxDrawdownPct).toFixed(1)}%
                           </div>
+                          <div className="text-right font-mono text-muted-foreground">{entry.returnDD}</div>
+                          <div className="text-right font-mono">{Number(entry.stats.winRate).toFixed(0)}%</div>
+                          <div className="text-right font-mono text-muted-foreground">{entry.stats.totalTrades}</div>
                         </div>
-                        <div className="shrink-0 flex gap-1.5">
+                        <div className="flex gap-1.5 px-2 pb-2">
                           <Button
                             size="sm"
-                            variant={isSafest ? "default" : "outline"}
-                            className={`h-6 text-[10px] px-2 ${isSafest ? 'bg-emerald-600 hover:bg-emerald-700' : ''}`}
+                            variant={isTop ? "default" : "outline"}
+                            className={`h-5 text-[9px] px-2 ${isTop ? 'bg-amber-600 hover:bg-amber-700' : ''}`}
                             onClick={() => handleImplementConfig(entry.config as any)}
                             data-testid={`button-implement-leaderboard-${i}`}
                           >
-                            <ArrowRight className="w-3 h-3 mr-0.5" />
-                            Use
+                            <ArrowRight className="w-2.5 h-2.5 mr-0.5" />
+                            Apply
                           </Button>
                           <Button
                             size="sm"
                             variant="outline"
-                            className="h-6 text-[10px] px-2"
-                            onClick={() => {
-                              reRunMutation.mutate(entry.config as any);
-                              setActiveTab("chat");
-                            }}
+                            className="h-5 text-[9px] px-2"
+                            onClick={() => { reRunMutation.mutate(entry.config as any); setActiveTab("chat"); }}
                             disabled={reRunMutation.isPending}
                             data-testid={`button-rerun-leaderboard-${i}`}
                           >
-                            <Play className="w-3 h-3 mr-0.5" />
+                            <Play className="w-2.5 h-2.5 mr-0.5" />
                             Re-test
                           </Button>
                           <Button
                             size="sm"
                             variant="outline"
-                            className="h-6 text-[10px] px-2 border-amber-500/20 text-amber-700 dark:text-amber-400"
+                            className="h-5 text-[9px] px-1.5 border-amber-500/20 text-amber-700 dark:text-amber-400"
                             onClick={async () => {
                               try {
                                 const res = await apiRequest("POST", "/api/strategies/export/ctrader-from-config", { config: entry.config, stats: entry.stats });
@@ -902,7 +928,7 @@ export default function AdvisorPage() {
                                 const url = URL.createObjectURL(blob);
                                 const a = document.createElement("a");
                                 a.href = url;
-                                a.download = `GoldRegime_${entry.stats.returnPct}pct_${entry.stats.maxDrawdownPct}DD.algo`;
+                                a.download = `GoldRegime_${entry.label || 'Strategy'}_${entry.stats.returnPct}pct.algo`;
                                 a.click();
                                 URL.revokeObjectURL(url);
                               } catch {
@@ -911,12 +937,12 @@ export default function AdvisorPage() {
                             }}
                             data-testid={`button-export-leaderboard-${i}`}
                           >
-                            <Download className="w-3 h-3" />
+                            <Download className="w-2.5 h-2.5" />
                           </Button>
                           <Button
                             size="sm"
                             variant="outline"
-                            className="h-6 text-[10px] px-2 border-emerald-500/20 text-emerald-700 dark:text-emerald-400"
+                            className="h-5 text-[9px] px-1.5 border-emerald-500/20 text-emerald-700 dark:text-emerald-400"
                             onClick={async () => {
                               try {
                                 const res = await apiRequest("POST", "/api/strategies/export/ctrader-from-config", { config: entry.config, stats: entry.stats, format: "source" });
@@ -929,7 +955,7 @@ export default function AdvisorPage() {
                             }}
                             data-testid={`button-copy-leaderboard-${i}`}
                           >
-                            <Copy className="w-3 h-3" />
+                            <Copy className="w-2.5 h-2.5" />
                           </Button>
                         </div>
                       </div>
