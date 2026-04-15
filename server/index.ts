@@ -161,8 +161,9 @@ app.get("/healthz", (_req, res) => {
           log(`Price DB loaded: ${counts.m1} M1, ${counts.m15} M15, ${counts.h1} H1, ${counts.h4} H4, ${counts.daily} Daily candles`, "startup");
           try {
             await storage.seedHistoricalTrades();
+            await storage.seedCuratedStrategies();
           } catch (err: any) {
-            console.error("[seed] Failed to seed trades:", err.message);
+            console.error("[seed] Failed to seed data:", err.message);
           }
           const refreshed = await autoRefreshIfStale();
           if (refreshed) {
