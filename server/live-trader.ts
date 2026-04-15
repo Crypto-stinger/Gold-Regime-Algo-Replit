@@ -473,7 +473,15 @@ export class LiveTrader extends EventEmitter {
 
       const tradeCounts = await storage.getTradeCountsByPeriod();
       this.tradesToday = tradeCounts.today;
+      this.dailyPnl = tradeCounts.pnlToday;
+      this.totalPnl = tradeCounts.pnlAllTime;
+      if (this.totalPnl !== 0) {
+        this.peak = Math.max(this.peak, this.accountBalance + this.totalPnl);
+      }
       this.log("info", `Trade history from DB: ${tradeCounts.today} today, ${tradeCounts.allTime} all time`);
+      if (this.totalPnl !== 0) {
+        this.log("info", `Restored P&L from DB: daily=$${this.dailyPnl.toFixed(2)}, total=$${this.totalPnl.toFixed(2)}`);
+      }
 
       await this.loadHistoricalData();
       this.log("info", `Loaded ${this.h1Bars.length} H1, ${this.h4Bars.length} H4, ${this.dailyBars.length} Daily bars`);

@@ -146,10 +146,15 @@ function PriceRangeVisual({ analysis }: { analysis: StrategyAnalysis }) {
   const rangeHighPct = toPct(range.high);
   const midLowPct = toPct(range.midBandLower);
   const midHighPct = toPct(range.midBandUpper);
-  const entryPct = analysis.expectedEntry ? clamp(toPct(analysis.expectedEntry.price)) : null;
+
+  const entryPrice = analysis.expectedEntry?.price;
+  const entryOverlapsResistance = entryPrice != null && Math.abs(entryPrice - range.high) < range.width * 0.02;
+  const entryOverlapsSupport = entryPrice != null && Math.abs(entryPrice - range.low) < range.width * 0.02;
+  const showSeparateEntry = entryPrice != null && !entryOverlapsResistance && !entryOverlapsSupport;
+  const entryPct = entryPrice != null ? clamp(toPct(entryPrice)) : null;
 
   return (
-    <div className="relative rounded-lg bg-muted/30 border overflow-hidden" style={{ height: 180 }} data-testid="visual-price-range">
+    <div className="relative rounded-lg bg-muted/30 border overflow-hidden" style={{ height: 200 }} data-testid="visual-price-range">
       <div
         className="absolute left-0 right-0 bg-blue-500/8"
         style={{ bottom: `${rangeLowPct}%`, height: `${rangeHighPct - rangeLowPct}%` }}
@@ -162,45 +167,42 @@ function PriceRangeVisual({ analysis }: { analysis: StrategyAnalysis }) {
         <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[9px] text-red-400/50 font-medium tracking-wider">DEAD ZONE</span>
       </div>
 
-      <div
-        className="absolute left-0 right-0 z-10"
-        style={{ bottom: `${rangeLowPct}%` }}
-      >
+      <div className="absolute left-0 right-0 z-10" style={{ bottom: `${rangeLowPct}%` }}>
         <div className="h-[2px] bg-amber-400/80 w-full" />
         <div className="absolute left-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5 bg-amber-950/90 border border-amber-500/40 rounded px-1.5 py-0.5">
-          <span className="text-[10px] text-amber-400 font-semibold">Support</span>
+          <span className="text-[10px] text-amber-400 font-semibold">
+            {entryOverlapsSupport ? "Support / Entry" : "Support"}
+          </span>
           <span className="text-[10px] text-amber-300 font-mono">${range.low.toFixed(2)}</span>
         </div>
       </div>
 
-      <div
-        className="absolute left-0 right-0 z-10"
-        style={{ bottom: `${rangeHighPct}%` }}
-      >
+      <div className="absolute left-0 right-0 z-10" style={{ bottom: `${rangeHighPct}%` }}>
         <div className="h-[2px] bg-amber-400/80 w-full" />
         <div className="absolute left-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5 bg-amber-950/90 border border-amber-500/40 rounded px-1.5 py-0.5">
-          <span className="text-[10px] text-amber-400 font-semibold">Resistance</span>
+          <span className="text-[10px] text-amber-400 font-semibold">
+            {entryOverlapsResistance ? "Resistance / Entry" : "Resistance"}
+          </span>
           <span className="text-[10px] text-amber-300 font-mono">${range.high.toFixed(2)}</span>
         </div>
+        {entryOverlapsResistance && (
+          <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 bg-purple-950/90 border border-purple-500/40 rounded px-1.5 py-0.5">
+            <span className="text-[10px] text-purple-400 font-semibold">Breakout Entry</span>
+          </div>
+        )}
       </div>
 
-      {analysis.expectedEntry && entryPct !== null && (
-        <div
-          className="absolute left-0 right-0 z-15"
-          style={{ bottom: `${entryPct}%` }}
-        >
-          <div className="h-[2px] w-full" style={{ backgroundImage: "repeating-linear-gradient(90deg, #a78bfa 0, #a78bfa 6px, transparent 6px, transparent 12px)" }} />
+      {showSeparateEntry && entryPct !== null && (
+        <div className="absolute left-0 right-0 z-15" style={{ bottom: `${entryPct}%` }}>
+          <div className="h-[2px] w-full bg-purple-400" />
           <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5 bg-purple-950/90 border border-purple-500/40 rounded px-1.5 py-0.5">
             <span className="text-[10px] text-purple-400 font-semibold">Entry</span>
-            <span className="text-[10px] text-purple-300 font-mono">${analysis.expectedEntry.price.toFixed(2)}</span>
+            <span className="text-[10px] text-purple-300 font-mono">${entryPrice!.toFixed(2)}</span>
           </div>
         </div>
       )}
 
-      <div
-        className="absolute left-0 right-0 z-20"
-        style={{ bottom: `${pricePct}%` }}
-      >
+      <div className="absolute left-0 right-0 z-20" style={{ bottom: `${pricePct}%` }}>
         <div className="h-[3px] bg-emerald-400 w-full shadow-[0_0_8px_rgba(52,211,153,0.6)]" />
         <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5 bg-emerald-950/90 border border-emerald-500/50 rounded px-1.5 py-0.5 shadow-lg shadow-emerald-500/20">
           <div className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
