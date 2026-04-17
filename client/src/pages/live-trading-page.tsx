@@ -174,6 +174,130 @@ const AnalystConsensusCard = memo(function AnalystConsensusCard() {
   );
 });
 
+const V10_FULL_THROTTLE_BASELINE: Record<string, any> = {
+  atrStopMultiplier: 2,
+  compressionThreshold: 0.008,
+  expansionThreshold: 1.06,
+  rangeWidthBars: 6,
+  midpointBandPct: 0.08,
+  entryWindowBars: 2,
+  wickRatio: 0.35,
+  sessionMode: "London",
+  riskPerTradePct: 10,
+  maxDailyLossPct: 8,
+  maxConsecutiveLosses: 6,
+  maxTradesPerDay: 7,
+  reducedRiskPerTradePct: 5,
+  secondTradeRiskFactor: 0.75,
+  leverage: 10,
+  maxDrawdownPct: 25,
+  rewardRatio: 4,
+  atrStopPeriod: 14,
+  trailingStopEnabled: true,
+  trailingStopTriggerR: 1.5,
+};
+
+const PARAM_LABELS: Record<string, string> = {
+  riskPerTradePct: "Risk %",
+  sessionMode: "Session",
+  atrStopMultiplier: "ATR Stop",
+  expansionThreshold: "Expansion",
+  compressionThreshold: "Compression",
+  entryWindowBars: "Entry Window",
+  rangeWidthBars: "Range Bars",
+  midpointBandPct: "Midpoint Band",
+  wickRatio: "Wick Ratio",
+  rewardRatio: "R:R",
+  maxDailyLossPct: "Max Daily Loss %",
+  maxConsecutiveLosses: "Max Consec. Losses",
+  maxTradesPerDay: "Max Trades/Day",
+  trailingStopTriggerR: "Trail Trigger (R)",
+  trailingStopEnabled: "Trailing Stop",
+  leverage: "Leverage",
+  maxDrawdownPct: "Max DD %",
+};
+
+const ActiveStrategyCard = memo(function ActiveStrategyCard({ params }: { params: Record<string, any> | undefined }) {
+  const { data: scoutSettings } = useQuery<{ mode: string; killSwitch: boolean; minConfidence: number }>({
+    queryKey: ["/api/ai-scout/settings"],
+    refetchInterval: 30_000,
+  });
+
+  if (!params) return null;
+
+  const tweaks: Array<{ key: string; current: any; baseline: any }> = [];
+  for (const [key, baseline] of Object.entries(V10_FULL_THROTTLE_BASELINE)) {
+    const current = params[key];
+    if (current !== undefined && JSON.stringify(current) !== JSON.stringify(baseline)) {
+      tweaks.push({ key, current, baseline });
+    }
+  }
+
+  const fmt = (v: any) => {
+    if (typeof v === "boolean") return v ? "ON" : "OFF";
+    if (typeof v === "number") return Number.isInteger(v) ? v.toString() : v.toFixed(3).replace(/\.?0+$/, "");
+    return String(v);
+  };
+
+  const mode = scoutSettings?.mode ?? "strict";
+  const killOn = scoutSettings?.killSwitch ?? false;
+  const modeColor = mode === "adaptive" ? "#00e588" : mode === "shadow" ? "#ffaa00" : "#8899aa";
+  const modeBg = mode === "adaptive" ? "rgba(0,229,136,0.15)" : mode === "shadow" ? "rgba(255,170,0,0.12)" : "rgba(136,153,170,0.12)";
+
+  return (
+    <div className="lt-card mb-3" data-testid="card-active-strategy" style={{ borderColor: "rgba(255,170,0,0.25)", background: "rgba(255,170,0,0.04)" }}>
+      <div className="flex items-start justify-between flex-wrap gap-3 mb-3">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-lg flex items-center justify-center" style={{ background: "rgba(255,170,0,0.15)", border: "1px solid rgba(255,170,0,0.4)" }}>
+            <Target className="w-5 h-5 text-[#ffaa00]" />
+          </div>
+          <div>
+            <div className="text-[10px] uppercase tracking-widest text-[#8899aa]">Active Strategy</div>
+            <div className="text-lg font-bold text-white" data-testid="text-strategy-name">V10 Full Throttle</div>
+            <div className="text-[10px] text-[#667788]">750% return · 88.9% WR · 10% DD (backtest baseline)</div>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          {killOn && (
+            <span className="text-[10px] font-bold font-mono px-2 py-1 rounded uppercase" style={{ color: "#ff4466", background: "rgba(255,68,102,0.15)", border: "1px solid rgba(255,68,102,0.4)" }} data-testid="badge-kill-switch">
+              KILL SWITCH ON
+            </span>
+          )}
+          <span className="text-[10px] font-bold font-mono px-2 py-1 rounded uppercase" style={{ color: modeColor, background: modeBg }} data-testid="badge-scout-mode">
+            Scout: {mode}
+          </span>
+          <span className="text-[10px] font-bold font-mono px-2 py-1 rounded uppercase" style={{ color: tweaks.length === 0 ? "#00e588" : "#ffaa00", background: tweaks.length === 0 ? "rgba(0,229,136,0.12)" : "rgba(255,170,0,0.12)" }} data-testid="badge-tweak-count">
+            {tweaks.length === 0 ? "BASELINE" : `${tweaks.length} TWEAK${tweaks.length === 1 ? "" : "S"}`}
+          </span>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
+        {Object.keys(V10_FULL_THROTTLE_BASELINE).map(key => {
+          const current = params[key];
+          const baseline = V10_FULL_THROTTLE_BASELINE[key];
+          const isTweak = current !== undefined && JSON.stringify(current) !== JSON.stringify(baseline);
+          return (
+            <div key={key} className="rounded p-2 border" style={{ borderColor: isTweak ? "rgba(255,170,0,0.4)" : "#223344", background: isTweak ? "rgba(255,170,0,0.06)" : "transparent" }} data-testid={`param-${key}`}>
+              <div className="text-[9px] uppercase tracking-wider text-[#667788]">{PARAM_LABELS[key] ?? key}</div>
+              <div className="font-mono text-sm font-bold" style={{ color: isTweak ? "#ffaa00" : "#ffffff" }}>{fmt(current ?? baseline)}</div>
+              {isTweak && (
+                <div className="text-[9px] text-[#667788] font-mono line-through" title={`Baseline: ${fmt(baseline)}`}>was {fmt(baseline)}</div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {tweaks.length === 0 && (
+        <div className="text-[10px] text-[#667788] mt-3 text-center">
+          Running pure V10 baseline — no parameter tweaks active.
+        </div>
+      )}
+    </div>
+  );
+});
+
 const PnlPeriodCard = memo(function PnlPeriodCard({ label, value, trades, testId }: {
   label: string; value: number; trades: number; testId: string;
 }) {
@@ -707,6 +831,8 @@ export default function LiveTradingPage() {
               ))}
             </div>
           )}
+
+          <ActiveStrategyCard params={params} />
 
           <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
             <div className="lt-card col-span-2 flex items-center gap-5 transition-all duration-500" data-testid="card-regime"
