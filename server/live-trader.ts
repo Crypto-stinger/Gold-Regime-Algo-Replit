@@ -670,6 +670,10 @@ export class LiveTrader extends EventEmitter {
 
       const closePosId = String(pos?.positionId || deal?.positionId || "");
       if (closePosId) {
+        const numericPosId = Number(closePosId);
+        if (Number.isFinite(numericPosId)) {
+          import("./ai-scout").then(m => m.notifyOverrideClosed(numericPosId, pnl)).catch(() => {});
+        }
         storage.closeLiveTradeByPositionId(closePosId, {
           closedAt: new Date(),
           exitPrice: closePrice,
@@ -1596,6 +1600,13 @@ export class LiveTrader extends EventEmitter {
 
   private async executeSignal(signal: TradeSignal) {
     try {
+      try {
+        const scoutSettings = await storage.getScoutSettings();
+        if (scoutSettings.killSwitch) {
+          this.log("warning", `KILL SWITCH ACTIVE — strict-strategy ${signal.side.toUpperCase()} signal blocked`);
+          return;
+        }
+      } catch {}
       const slDist = Math.abs(this.currentPrice - signal.stopLoss);
       const tpDist = Math.abs(signal.takeProfit - this.currentPrice);
       this.lastSignalSL = signal.stopLoss;

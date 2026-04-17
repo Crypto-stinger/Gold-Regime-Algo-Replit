@@ -116,6 +116,11 @@ export async function autoConnectAndTrade(): Promise<void> {
       const { startAIMonitor } = await import("./ai-monitor");
       startAIMonitor(activeLiveTrader);
       console.log("[auto-connect] AI monitor started — continuous learning active");
+
+      const { registerScoutTrader, startScout } = await import("./ai-scout");
+      registerScoutTrader(activeLiveTrader);
+      await startScout();
+      console.log("[auto-connect] AI Scout registered — adaptive override engine ready");
       connectionInProgress = false;
       return;
     } catch (err: any) {
@@ -3066,6 +3071,50 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
+  });
+
+  app.get("/api/ai-scout/settings", async (_req, res) => {
+    try { res.json(await storage.getScoutSettings()); }
+    catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
+
+  app.post("/api/ai-scout/settings", async (req, res) => {
+    try {
+      const allowed: any = {};
+      if (req.body.mode && ["strict", "shadow", "adaptive"].includes(req.body.mode)) allowed.mode = req.body.mode;
+      if (typeof req.body.killSwitch === "boolean") allowed.killSwitch = req.body.killSwitch;
+      if (typeof req.body.minConfidence === "number" && req.body.minConfidence >= 0.5 && req.body.minConfidence <= 0.99) allowed.minConfidence = req.body.minConfidence;
+      if (typeof req.body.intervalMinutes === "number" && req.body.intervalMinutes >= 2 && req.body.intervalMinutes <= 60) allowed.intervalMinutes = req.body.intervalMinutes;
+      await storage.setScoutSettings(allowed);
+      if (allowed.intervalMinutes !== undefined) {
+        const { stopScout, startScout } = await import("./ai-scout");
+        stopScout(); await startScout();
+      }
+      res.json(await storage.getScoutSettings());
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
+
+  app.get("/api/ai-scout/status", async (_req, res) => {
+    try {
+      const { getScoutStatus } = await import("./ai-scout");
+      res.json(getScoutStatus());
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
+
+  app.get("/api/ai-scout/overrides", async (req, res) => {
+    try {
+      const limit = Math.min(200, Number(req.query.limit) || 50);
+      const [overrides, stats] = await Promise.all([storage.listAiOverrides(limit), storage.getAiOverrideStats()]);
+      res.json({ overrides, stats });
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
+
+  app.post("/api/ai-scout/run-now", async (_req, res) => {
+    try {
+      const { runScoutCycle } = await import("./ai-scout");
+      const result = await runScoutCycle();
+      res.json(result);
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
   });
 
   app.post("/api/live-trading/switch-account", async (req, res) => {

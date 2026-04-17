@@ -11,7 +11,7 @@ import {
   SidebarMenuItem,
   SidebarFooter,
 } from "@/components/ui/sidebar";
-import { BarChart3, FlaskConical, List, BookOpen, TrendingUp, Brain, Radio, ExternalLink, Eye, DatabaseBackup, Settings, ScrollText, LogOut, Library } from "lucide-react";
+import { BarChart3, FlaskConical, List, BookOpen, TrendingUp, Brain, Radio, ExternalLink, Eye, DatabaseBackup, Settings, ScrollText, LogOut, Library, Bot } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 
@@ -23,6 +23,7 @@ const navItems = [
   { title: "Strategy", url: "/strategy", icon: BookOpen },
   { title: "Live Trading", url: "/live-trading", icon: Radio },
   { title: "Strategy Mind", url: "/strategy-mind", icon: Eye },
+  { title: "AI Scout", url: "/ai-scout", icon: Bot },
   { title: "Catalogue", url: "/catalogue", icon: Library },
   { title: "Activity Log", url: "/logs", icon: ScrollText },
   { title: "Settings", url: "/settings", icon: Settings },

@@ -67,6 +67,12 @@ export interface IStorage {
   updateLockedParamsProposalStatus(id: string, status: "approved" | "rejected"): Promise<void>;
   saveParamChangelog(entry: { source: string; changedKeys: string[]; oldValues: Record<string, any>; newValues: Record<string, any>; rationale: string; fullParams: Record<string, any> }): Promise<void>;
   listParamChangelog(limit?: number): Promise<any[]>;
+  getScoutSettings(): Promise<{ mode: "strict" | "shadow" | "adaptive"; killSwitch: boolean; minConfidence: number; intervalMinutes: number }>;
+  setScoutSettings(updates: Partial<{ mode: "strict" | "shadow" | "adaptive"; killSwitch: boolean; minConfidence: number; intervalMinutes: number }>): Promise<void>;
+  saveAiOverride(entry: { mode: string; proposal: any; context: any; reasoning: string; confidence: number; executed: boolean; rejectionReason?: string; positionId?: number | null }): Promise<number>;
+  updateAiOverrideOutcome(positionId: number, outcome: string, pnl: number): Promise<void>;
+  listAiOverrides(limit?: number): Promise<any[]>;
+  getAiOverrideStats(): Promise<{ totalProposals: number; executed: number; shadow: number; rejected: number; closedTrades: number; wins: number; losses: number; winRate: number; totalPnl: number; avgConfidence: number }>;
 }
 
 const isProduction = process.env.NODE_ENV === "production";
@@ -340,6 +346,31 @@ const priceTableReady = (async () => {
       premium NUMERIC NOT NULL
     )
   `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS ai_scout_settings (
+      key VARCHAR(64) PRIMARY KEY,
+      value JSONB NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS ai_overrides (
+      id SERIAL PRIMARY KEY,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      mode TEXT NOT NULL DEFAULT 'shadow',
+      proposal JSONB NOT NULL,
+      context JSONB NOT NULL,
+      reasoning TEXT NOT NULL DEFAULT '',
+      confidence NUMERIC NOT NULL DEFAULT 0,
+      executed BOOLEAN NOT NULL DEFAULT FALSE,
+      rejection_reason TEXT,
+      position_id BIGINT,
+      outcome TEXT,
+      pnl NUMERIC,
+      closed_at TIMESTAMPTZ
+    )
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_ai_overrides_created ON ai_overrides(created_at DESC)`);
 })().catch((err) => console.error("Failed to create tables:", err));
 
 export class DatabaseStorage implements IStorage {
@@ -1277,6 +1308,105 @@ export class DatabaseStorage implements IStorage {
       [date]
     );
     return rows[0]?.premium ?? null;
+  }
+
+  async getScoutSettings(): Promise<{ mode: "strict" | "shadow" | "adaptive"; killSwitch: boolean; minConfidence: number; intervalMinutes: number }> {
+    await priceTableReady;
+    const { rows } = await queryWithRetry(`SELECT key, value FROM ai_scout_settings`);
+    const map: Record<string, any> = {};
+    for (const r of rows) map[r.key] = r.value;
+    return {
+      mode: (map.mode ?? "strict") as "strict" | "shadow" | "adaptive",
+      killSwitch: Boolean(map.killSwitch ?? false),
+      minConfidence: Number(map.minConfidence ?? 0.7),
+      intervalMinutes: Number(map.intervalMinutes ?? 10),
+    };
+  }
+
+  async setScoutSettings(updates: Partial<{ mode: "strict" | "shadow" | "adaptive"; killSwitch: boolean; minConfidence: number; intervalMinutes: number }>): Promise<void> {
+    await priceTableReady;
+    for (const [k, v] of Object.entries(updates)) {
+      if (v === undefined) continue;
+      await queryWithRetry(
+        `INSERT INTO ai_scout_settings (key, value, updated_at) VALUES ($1, $2::jsonb, NOW())
+         ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=NOW()`,
+        [k, JSON.stringify(v)]
+      );
+    }
+  }
+
+  async saveAiOverride(entry: { mode: string; proposal: any; context: any; reasoning: string; confidence: number; executed: boolean; rejectionReason?: string; positionId?: number | null }): Promise<number> {
+    await priceTableReady;
+    const { rows } = await queryWithRetry(
+      `INSERT INTO ai_overrides (mode, proposal, context, reasoning, confidence, executed, rejection_reason, position_id)
+       VALUES ($1, $2::jsonb, $3::jsonb, $4, $5, $6, $7, $8) RETURNING id`,
+      [entry.mode, JSON.stringify(entry.proposal), JSON.stringify(entry.context), entry.reasoning, entry.confidence, entry.executed, entry.rejectionReason ?? null, entry.positionId ?? null]
+    );
+    return rows[0].id;
+  }
+
+  async updateAiOverrideOutcome(positionId: number, outcome: string, pnl: number): Promise<void> {
+    await priceTableReady;
+    await queryWithRetry(
+      `UPDATE ai_overrides SET outcome=$1, pnl=$2, closed_at=NOW() WHERE position_id=$3 AND outcome IS NULL`,
+      [outcome, pnl, positionId]
+    );
+  }
+
+  async listAiOverrides(limit: number = 50): Promise<any[]> {
+    await priceTableReady;
+    const { rows } = await queryWithRetry(
+      `SELECT id, created_at, mode, proposal, context, reasoning, confidence, executed, rejection_reason, position_id, outcome, pnl, closed_at
+       FROM ai_overrides ORDER BY created_at DESC LIMIT $1`,
+      [limit]
+    );
+    return rows.map(r => ({
+      id: r.id,
+      createdAt: r.created_at,
+      mode: r.mode,
+      proposal: r.proposal,
+      context: r.context,
+      reasoning: r.reasoning,
+      confidence: Number(r.confidence),
+      executed: r.executed,
+      rejectionReason: r.rejection_reason,
+      positionId: r.position_id != null ? Number(r.position_id) : null,
+      outcome: r.outcome,
+      pnl: r.pnl != null ? Number(r.pnl) : null,
+      closedAt: r.closed_at,
+    }));
+  }
+
+  async getAiOverrideStats(): Promise<{ totalProposals: number; executed: number; shadow: number; rejected: number; closedTrades: number; wins: number; losses: number; winRate: number; totalPnl: number; avgConfidence: number }> {
+    await priceTableReady;
+    const { rows } = await queryWithRetry(`
+      SELECT
+        COUNT(*)::int AS total,
+        COUNT(*) FILTER (WHERE executed = TRUE)::int AS executed,
+        COUNT(*) FILTER (WHERE mode = 'shadow')::int AS shadow,
+        COUNT(*) FILTER (WHERE rejection_reason IS NOT NULL)::int AS rejected,
+        COUNT(*) FILTER (WHERE outcome IS NOT NULL)::int AS closed,
+        COUNT(*) FILTER (WHERE pnl::float > 0)::int AS wins,
+        COUNT(*) FILTER (WHERE pnl::float < 0)::int AS losses,
+        COALESCE(SUM(pnl::float), 0) AS total_pnl,
+        COALESCE(AVG(confidence::float), 0) AS avg_conf
+      FROM ai_overrides
+    `);
+    const r = rows[0];
+    const closed = Number(r.closed) || 0;
+    const wins = Number(r.wins) || 0;
+    return {
+      totalProposals: Number(r.total),
+      executed: Number(r.executed),
+      shadow: Number(r.shadow),
+      rejected: Number(r.rejected),
+      closedTrades: closed,
+      wins,
+      losses: Number(r.losses),
+      winRate: closed > 0 ? (wins / closed) * 100 : 0,
+      totalPnl: Number(r.total_pnl),
+      avgConfidence: Number(r.avg_conf),
+    };
   }
 }
 
