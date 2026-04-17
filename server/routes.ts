@@ -438,9 +438,53 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.get("/api/analyst-ideas", async (_req, res) => {
     try {
       const result = await pool.query(
-        `SELECT id, source, title, url, content, chart_url, video_url, fetched_at FROM analyst_ideas WHERE source = 'goldviewfx' ORDER BY fetched_at DESC LIMIT 10`
+        `SELECT id, source, title, url, content, chart_url, video_url, fetched_at FROM analyst_ideas WHERE source IN ('goldviewfx','projectsyndicate','vasilytrader','unitedsignals') ORDER BY fetched_at DESC LIMIT 40`
       );
       res.json(result.rows);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/analyst-consensus", async (_req, res) => {
+    try {
+      const result = await pool.query(
+        `SELECT DISTINCT ON (source) source, title, content, url, fetched_at
+         FROM analyst_ideas WHERE source IN ('goldviewfx','projectsyndicate','vasilytrader','unitedsignals')
+         ORDER BY source, fetched_at DESC`
+      );
+      const sources = ["goldviewfx", "projectsyndicate", "vasilytrader", "unitedsignals"];
+      const labels: Record<string, string> = {
+        goldviewfx: "GoldViewFX",
+        projectsyndicate: "ProjectSyndicate",
+        vasilytrader: "VasilyTrader",
+        unitedsignals: "UnitedSignals",
+      };
+      const classify = (text: string): "bullish" | "bearish" | "neutral" => {
+        const t = (text || "").toLowerCase();
+        const bullWords = ["bullish", "long", "buy", "upside", "rally", "support holds", "higher low", "breakout up"];
+        const bearWords = ["bearish", "short", "sell", "downside", "drop", "rejection", "lower high", "breakdown"];
+        let bull = 0, bear = 0;
+        for (const w of bullWords) if (t.includes(w)) bull++;
+        for (const w of bearWords) if (t.includes(w)) bear++;
+        if (bull > bear + 1) return "bullish";
+        if (bear > bull + 1) return "bearish";
+        return "neutral";
+      };
+      const feeds = sources.map(src => {
+        const row = result.rows.find((r: any) => r.source === src);
+        if (!row) return { source: src, label: labels[src], stance: null, title: null, url: null, fetchedAt: null };
+        const stance = classify(`${row.title} ${row.content}`);
+        return { source: src, label: labels[src], stance, title: row.title, url: row.url, fetchedAt: row.fetched_at };
+      });
+      const bull = feeds.filter(f => f.stance === "bullish").length;
+      const bear = feeds.filter(f => f.stance === "bearish").length;
+      const neutral = feeds.filter(f => f.stance === "neutral").length;
+      const missing = feeds.filter(f => f.stance === null).length;
+      let consensus: "bullish" | "bearish" | "no_consensus" = "no_consensus";
+      if (bull >= 3) consensus = "bullish";
+      else if (bear >= 3) consensus = "bearish";
+      res.json({ feeds, counts: { bull, bear, neutral, missing }, consensus, threshold: 3, total: 4 });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }

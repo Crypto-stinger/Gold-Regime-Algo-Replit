@@ -110,6 +110,70 @@ const StatCard = memo(function StatCard({ label, value, icon: Icon, color = "#00
   );
 });
 
+const AnalystConsensusCard = memo(function AnalystConsensusCard() {
+  const { data } = useQuery<{
+    feeds: Array<{ source: string; label: string; stance: "bullish" | "bearish" | "neutral" | null; title: string | null; url: string | null; fetchedAt: string | null }>;
+    counts: { bull: number; bear: number; neutral: number; missing: number };
+    consensus: "bullish" | "bearish" | "no_consensus";
+    threshold: number;
+    total: number;
+  }>({
+    queryKey: ["/api/analyst-consensus"],
+    refetchInterval: 60_000,
+  });
+
+  if (!data) return null;
+
+  const { feeds, counts, consensus } = data;
+  const consensusColor = consensus === "bullish" ? "#00e588" : consensus === "bearish" ? "#ff4466" : "#8899aa";
+  const consensusBg = consensus === "bullish" ? "rgba(0,229,136,0.15)" : consensus === "bearish" ? "rgba(255,68,102,0.15)" : "rgba(136,153,170,0.12)";
+  const consensusLabel = consensus === "bullish" ? "BULLISH 3+/4" : consensus === "bearish" ? "BEARISH 3+/4" : "NO CONSENSUS";
+
+  const stanceColor = (s: string | null) =>
+    s === "bullish" ? "#00e588" : s === "bearish" ? "#ff4466" : s === "neutral" ? "#ffaa00" : "#556677";
+  const stanceBg = (s: string | null) =>
+    s === "bullish" ? "rgba(0,229,136,0.12)" : s === "bearish" ? "rgba(255,68,102,0.12)" : s === "neutral" ? "rgba(255,170,0,0.10)" : "rgba(85,102,119,0.10)";
+
+  return (
+    <div className="lt-card mt-3" data-testid="card-analyst-consensus">
+      <div className="flex items-center gap-4">
+        <div className="w-10 h-10 rounded-lg flex items-center justify-center" style={{ background: "rgba(255,215,0,0.1)", border: "1px solid rgba(255,215,0,0.25)" }}>
+          <BarChart3 className="w-5 h-5 text-[#ffd700]" />
+        </div>
+        <div className="flex-1">
+          <div className="text-[10px] uppercase tracking-widest text-[#8899aa] mb-0.5">Analyst Consensus (4-Source)</div>
+          <div className="flex items-center gap-3">
+            <span className="text-lg font-bold font-mono px-2 py-0.5 rounded" style={{ color: consensusColor, background: consensusBg }} data-testid="text-consensus-status">
+              {consensusLabel}
+            </span>
+            <span className="text-xs font-mono text-[#8899aa]" data-testid="text-consensus-counts">
+              {counts.bull}🟢 / {counts.bear}🔴 / {counts.neutral}🟡{counts.missing > 0 ? ` / ${counts.missing}—` : ""}
+            </span>
+          </div>
+        </div>
+        <div className="text-[10px] text-[#667788] text-right max-w-[140px]">
+          {consensus === "no_consensus" ? "Scout will not trade" : "Scout may trade with consensus"}
+        </div>
+      </div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-3">
+        {feeds.map(f => (
+          <div key={f.source} className="rounded border border-[#223344] p-2" data-testid={`feed-${f.source}`}>
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-[10px] font-semibold text-[#aabbcc] truncate">{f.label}</span>
+              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded uppercase" style={{ color: stanceColor(f.stance), background: stanceBg(f.stance) }}>
+                {f.stance ?? "no data"}
+              </span>
+            </div>
+            <div className="text-[10px] text-[#667788] truncate" title={f.title ?? "Awaiting first fetch"}>
+              {f.title ?? "Awaiting first fetch"}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+});
+
 const PnlPeriodCard = memo(function PnlPeriodCard({ label, value, trades, testId }: {
   label: string; value: number; trades: number; testId: string;
 }) {
@@ -719,30 +783,7 @@ export default function LiveTradingPage() {
             </div>
           )}
 
-          {cotNetPosition !== null && (
-            <div className="lt-card mt-3 flex items-center gap-4" data-testid="card-cot">
-              <div className="w-10 h-10 rounded-lg flex items-center justify-center" style={{ background: "rgba(100,149,237,0.1)", border: "1px solid rgba(100,149,237,0.25)" }}>
-                <BarChart3 className="w-5 h-5 text-[#6495ed]" />
-              </div>
-              <div className="flex-1">
-                <div className="text-[10px] uppercase tracking-widest text-[#8899aa] mb-0.5">COT (Commitment of Traders)</div>
-                <div className="flex items-center gap-3">
-                  <span className="text-lg font-bold font-mono text-white" data-testid="text-cot-net">{cotNetPosition.toLocaleString()}</span>
-                  <span className="text-xs font-mono px-2 py-0.5 rounded" data-testid="text-cot-percentile"
-                    style={{
-                      background: cotPercentile !== null && cotPercentile > 75 ? "rgba(0,229,136,0.15)" : cotPercentile !== null && cotPercentile < 25 ? "rgba(255,68,68,0.15)" : "rgba(136,153,170,0.15)",
-                      color: cotPercentile !== null && cotPercentile > 75 ? "#00e588" : cotPercentile !== null && cotPercentile < 25 ? "#ff4444" : "#8899aa",
-                    }}>
-                    P{cotPercentile}
-                  </span>
-                  <span className="text-[10px] text-[#667788] font-mono">{cotDate}</span>
-                </div>
-              </div>
-              <div className="text-[10px] text-[#667788] text-right" data-testid="text-cot-sentiment">
-                {cotSentiment || "N/A"}
-              </div>
-            </div>
-          )}
+          <AnalystConsensusCard />
 
           <div className="lt-card mt-3 flex items-center gap-4" data-testid="card-hmm">
             <div className="w-10 h-10 rounded-lg flex items-center justify-center" style={{ background: "rgba(187,119,255,0.1)", border: "1px solid rgba(187,119,255,0.25)" }}>
