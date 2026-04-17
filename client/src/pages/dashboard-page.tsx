@@ -188,6 +188,7 @@ function DashboardStrategyCard({ params }: { params: Record<string, any> | undef
 }
 
 function DashboardConsensusCard() {
+  const { toast } = useToast();
   const { data } = useQuery<{
     feeds: Array<{ source: string; label: string; stance: "bullish" | "bearish" | "neutral" | null; title: string | null }>;
     counts: { bull: number; bear: number; neutral: number; missing: number };
@@ -195,6 +196,20 @@ function DashboardConsensusCard() {
   }>({
     queryKey: ["/api/analyst-consensus"],
     refetchInterval: 60_000,
+  });
+  const refreshMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/analyst-ideas/refresh");
+      return await res.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/analyst-consensus"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/analyst-ideas"] });
+      toast({ title: "Analyst feeds refreshed", description: `Pulled ${data?.refreshed ?? 0} ideas across 4 sources.`, duration: 3000 });
+    },
+    onError: (err: any) => {
+      toast({ title: "Refresh failed", description: err?.message ?? "Unknown error", variant: "destructive" });
+    },
   });
   if (!data) return null;
   const { feeds, counts, consensus } = data;
@@ -219,6 +234,17 @@ function DashboardConsensusCard() {
             <span className="text-[10px] font-mono text-muted-foreground" data-testid="text-consensus-counts">
               {counts.bull}🟢 / {counts.bear}🔴 / {counts.neutral}🟡{counts.missing > 0 ? ` / ${counts.missing}—` : ""}
             </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 px-2 text-[10px]"
+              onClick={() => refreshMutation.mutate()}
+              disabled={refreshMutation.isPending}
+              data-testid="button-refresh-consensus"
+            >
+              <RefreshCw className={`w-3 h-3 mr-1 ${refreshMutation.isPending ? "animate-spin" : ""}`} />
+              {refreshMutation.isPending ? "Fetching..." : "Refresh"}
+            </Button>
           </div>
         </div>
         <div className="grid grid-cols-2 gap-1.5">

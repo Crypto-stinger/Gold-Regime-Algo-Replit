@@ -458,6 +458,7 @@ export default function LiveTradingPage() {
     refetchInterval: 30000,
   });
 
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [showAddTrade, setShowAddTrade] = useState(false);
   const [newTrade, setNewTrade] = useState({
     side: "buy" as "buy" | "sell",
@@ -794,9 +795,27 @@ export default function LiveTradingPage() {
                 STOP ENGINE
               </Button>
             )}
-            <Button data-testid="button-refresh" variant="outline" size="icon" onClick={() => refetchStatus()}
+            <Button data-testid="button-refresh" variant="outline" size="icon"
+              onClick={async () => {
+                setIsRefreshing(true);
+                try {
+                  await Promise.all([
+                    refetchStatus(),
+                    refetchTrades(),
+                    queryClient.invalidateQueries({ queryKey: ["/api/live-trading/account-info"] }),
+                    queryClient.invalidateQueries({ queryKey: ["/api/system/health"] }),
+                    queryClient.invalidateQueries({ queryKey: ["/api/analyst-consensus"] }),
+                  ]);
+                  toast({ title: "Refreshed", description: "Status, trades, and feeds re-fetched.", duration: 2000 });
+                } catch (err: any) {
+                  toast({ title: "Refresh failed", description: err?.message ?? "Unknown error", variant: "destructive" });
+                } finally {
+                  setIsRefreshing(false);
+                }
+              }}
+              disabled={isRefreshing}
               className="lt-btn-outline" aria-label="Refresh status">
-              <RefreshCw className="w-4 h-4" />
+              <RefreshCw className={`w-4 h-4 ${isRefreshing ? "animate-spin" : ""}`} />
             </Button>
             <Button data-testid="button-disconnect" variant="outline" onClick={() => disconnectMutation.mutate()}
               disabled={disconnectMutation.isPending} className="lt-btn-outline">
