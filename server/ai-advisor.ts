@@ -284,7 +284,7 @@ const BACKTEST_TOOL_DEFINITION = {
         maxTradesPerDay: { type: "number", description: "Max trades per day (1-10)" },
         riskPerTradePct: { type: "number", description: "% of balance risked per trade (0.1-10)" },
         leverage: { type: "number", description: "Margin leverage (FIXED at 10, determines max position via margin only — does NOT multiply risk)" },
-        maxDrawdownPct: { type: "number", description: "Circuit breaker DD threshold (5-10, MUST NOT exceed 10)" },
+        maxDrawdownPct: { type: "number", description: "Circuit breaker DD threshold (5-25, MUST NOT exceed 25)" },
         maxDailyLossPct: { type: "number", description: "Daily loss cap % (0.5-20)" },
         maxConsecutiveLosses: { type: "number", description: "Pause after N consecutive losses (1-20)" },
         postLossCooldownBars: { type: "number", description: "Bars to sit out after consec loss limit (0-20)" },
@@ -1436,7 +1436,7 @@ OPTIMIZATION APPROACH:
 4. Run the backtest and compare. If it improved, push further in that direction. If it worsened, IMMEDIATELY revert to the last good config and try a different parameter.
 5. You can run up to 12 iterations per conversation turn. Use all of them.
 6. Primary metric: Return/DD ratio. Secondary: absolute return, win rate, profit factor
-7. Target: maximize return while keeping drawdown under 10%
+7. Target: maximize return while keeping drawdown under 25%
 8. After optimization, ALWAYS auto-save the best result using save_strategy
 
 EVALUATION GRADES (apply mechanically):
@@ -2100,7 +2100,7 @@ CRITICAL LEARNING RULES:
 - Always start from the best known configuration (highest return %) and make incremental changes
 - Never repeat parameter combinations from the WORST runs
 - After multi-run optimization (2+ runs), the system auto-saves good results to the Strategy Library
-- Primary goal: MAXIMIZE RETURN % (target 100%+). Secondary goal: keep drawdown below 10% while preserving as much return as possible
+- Primary goal: MAXIMIZE RETURN % (target 100%+). Secondary goal: keep drawdown below 25% while preserving as much return as possible
 - The TOP 5 LEADERBOARD is ranked by return % — these are the scores to beat. When optimizing, NEVER sacrifice more than 20% of return to reduce drawdown. Preserve profits first, then tighten risk.
 
 BACKTEST HISTORY: You will receive key historical runs (top 5 best, worst 5, recent 10) with their configs, stats, and diagnostics. You MUST:

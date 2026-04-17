@@ -198,7 +198,7 @@ export async function runAutoTune(
   data: { h1: Candle[]; h4: Candle[]; daily: Candle[]; events?: { timestamp: string }[] },
   maxIterations: number = 10,
   targetReturnPct: number = 100,
-  maxAllowedDD: number = 10
+  maxAllowedDD: number = 25
 ): Promise<AutoTuneResult> {
   const iterations: AutoTuneIteration[] = [];
   let currentConfig = { ...baseConfig };
