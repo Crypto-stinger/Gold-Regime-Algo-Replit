@@ -315,6 +315,14 @@ export class LiveTrader extends EventEmitter {
       }
     } else {
       planOfAction = "No actionable setup. The bot is monitoring for a regime change. It needs either ATR expansion for trend entries or price at range boundaries for range entries.";
+      if (hasRangeData) {
+        const closerToSupport = distToSupport <= distToResistance;
+        if (closerToSupport) {
+          expectedEntry = { price: rangeLow + LOCKED_PARAMS.retestBuffer / 2, side: "BUY", distance: distToSupport, sl: rangeLow - slDistance, tp: rangeLow + tpDistance };
+        } else {
+          expectedEntry = { price: rangeHigh - LOCKED_PARAMS.retestBuffer / 2, side: "SELL", distance: distToResistance, sl: rangeHigh + slDistance, tp: rangeHigh - tpDistance };
+        }
+      }
     }
 
     const marketOpen = !this.isMarketClosed();
