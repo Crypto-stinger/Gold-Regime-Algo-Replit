@@ -720,7 +720,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const sortBy = (req.query.sort as string) || "performance";
       const catalogue = await storage.listStrategies();
       const catalogueStrategies = catalogue
-        .filter((s: any) => s.stats && Number(s.stats.totalTrades) >= 1)
+        .filter((s: any) => s.stats && Number(s.stats.totalTrades) >= 1 && Number(s.stats.maxDrawdownPct) <= 10)
         .map((s: any) => {
           const rdd = Number(s.stats.maxDrawdownPct) > 0 ? Number(s.stats.returnPct) / Number(s.stats.maxDrawdownPct) : 0;
           return {
@@ -1378,7 +1378,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.get("/api/strategies", async (req, res) => {
     try {
       const strategies = await storage.listStrategies();
-      res.json(strategies);
+      const compliant = strategies.filter((s: any) =>
+        s.stats && Number(s.stats.maxDrawdownPct) <= 10
+      );
+      res.json(compliant);
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -2225,7 +2228,7 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
   app.get("/api/strategies/recommended", async (_req, res) => {
     try {
       const catalogue = await storage.listStrategies();
-      const allStrategies = catalogue.filter((s: any) => s.stats && Number(s.stats.totalTrades) >= 1);
+      const allStrategies = catalogue.filter((s: any) => s.stats && Number(s.stats.totalTrades) >= 1 && Number(s.stats.maxDrawdownPct) <= 10);
       if (allStrategies.length > 0) {
         const sorted = [...allStrategies].sort((a: any, b: any) => {
           const aRDD = Number(a.stats.maxDrawdownPct) > 0 ? Number(a.stats.returnPct) / Number(a.stats.maxDrawdownPct) : 0;
@@ -2269,7 +2272,10 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
 
   async function getRecommendedStrategyForExport(): Promise<{ id: string; name: string; category: string; config: any; stats: any; createdAt: string } | null> {
     const catalogue = await storage.listStrategies();
-    const safeStrategies = catalogue.filter((s: any) => s.category === "Medium Risk" || s.category === "Low Risk");
+    const safeStrategies = catalogue.filter((s: any) =>
+      (s.category === "Medium Risk" || s.category === "Low Risk") &&
+      s.stats && Number(s.stats.maxDrawdownPct) <= 10
+    );
     if (safeStrategies.length > 0) {
       const sorted = [...safeStrategies].sort((a: any, b: any) => {
         const aRDD = Number(a.stats.maxDrawdownPct) > 0 ? Number(a.stats.returnPct) / Number(a.stats.maxDrawdownPct) : 0;
