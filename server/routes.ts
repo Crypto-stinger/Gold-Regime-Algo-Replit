@@ -1767,6 +1767,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         try {
           let globalBest = globalBestStart;
           let bestConfig = sorted[0]?.config || {};
+          let bestStats: any = sorted[0]?.stats || null;
+          let bestBacktestId: string | undefined = sorted[0]?.id;
           const allLearnings: string[] = [];
 
           for (let round = 1; round <= rounds; round++) {
@@ -1962,6 +1964,8 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
                 if (improved) {
                   globalBest = st.returnPct;
                   bestConfig = fullConfig;
+                  bestStats = st;
+                  bestBacktestId = result.id;
                   aiOptProgress!.globalBest = globalBest;
                   aiOptProgress!.improvements++;
                 }
@@ -2035,6 +2039,99 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
             }
           }
 
+          let promotion: any = null;
+          try {
+            const meaningful = globalBest > globalBestStart * 1.05 && globalBest - globalBestStart >= 5;
+            const withinLimits = bestStats
+              && Number(bestStats.maxDrawdownPct) <= 25
+              && Number(bestConfig.leverage) <= 10
+              && Number(bestConfig.startingBalance ?? 3000) >= 3000
+              && Number(bestStats.totalTrades) >= 10
+              && Number(bestStats.profitFactor) >= 1.2;
+
+            if (meaningful && withinLimits && bestStats) {
+              const ret = Number(bestStats.returnPct);
+              const category = ret >= 100 ? "HIGH" : ret >= 30 ? "MED" : "LOW";
+              const stamp = new Date().toISOString().slice(0, 10);
+              const baseName = `AI Discovery ${stamp} — ${ret.toFixed(1)}% / ${Number(bestStats.maxDrawdownPct).toFixed(1)}% DD`;
+              let name = baseName;
+              let suffix = 1;
+              while (await storage.getStrategyByName(name)) {
+                suffix++;
+                name = `${baseName} (v${suffix})`;
+              }
+
+              const stratId = `strat-ai-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+              await storage.saveStrategy({
+                id: stratId,
+                name,
+                category,
+                config: bestConfig as any,
+                stats: bestStats,
+                notes: `Auto-promoted by AI-Optimize. Beat previous best ${globalBestStart.toFixed(2)}% → ${ret.toFixed(2)}%. Awaiting user authorization to go live.`,
+                createdAt: new Date().toISOString(),
+              });
+
+              const currentParams = await getLockedParams();
+              const proposedParams: Record<string, any> = { ...currentParams };
+              const proposalKeys = ['rewardRatio', 'atrStopMultiplier', 'riskPerTradePct',
+                'compressionThreshold', 'expansionThreshold', 'rangeWidthBars', 'midpointBandPct',
+                'wickRatio', 'entryWindowBars', 'retestBuffer', 'atrRiskScaleFactor',
+                'atrRiskScaleThreshold', 'secondTradeRiskFactor', 'maxConsecutiveLosses',
+                'sessionMode', 'maxTradesPerDay'];
+              const changedKeys: string[] = [];
+              for (const k of proposalKeys) {
+                if ((bestConfig as any)[k] !== undefined && (bestConfig as any)[k] !== currentParams[k]) {
+                  proposedParams[k] = (bestConfig as any)[k];
+                  changedKeys.push(k);
+                }
+              }
+              proposedParams.leverage = 10;
+              proposedParams.maxDrawdownPct = 25;
+
+              if (changedKeys.length > 0) {
+                const proposalId = `prop-ai-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+                const currentBacktest = await storage.getBacktestResult(bestBacktestId || "");
+                await storage.saveLockedParamsProposal({
+                  id: proposalId,
+                  createdAt: new Date().toISOString(),
+                  source: "ai-optimize",
+                  currentParams,
+                  proposedParams,
+                  changedKeys,
+                  currentStats: {
+                    returnPct: Number(sorted[0]?.stats.returnPct || 0),
+                    maxDrawdownPct: Number(sorted[0]?.stats.maxDrawdownPct || 0),
+                    winRate: Number(sorted[0]?.stats.winRate || 0),
+                    totalTrades: Number(sorted[0]?.stats.totalTrades || 0),
+                    profitFactor: Number(sorted[0]?.stats.profitFactor || 0),
+                  },
+                  proposedStats: {
+                    returnPct: Number(bestStats.returnPct),
+                    maxDrawdownPct: Number(bestStats.maxDrawdownPct),
+                    winRate: Number(bestStats.winRate),
+                    totalTrades: Number(bestStats.totalTrades),
+                    profitFactor: Number(bestStats.profitFactor),
+                  },
+                  rationale: `AI-Optimize discovered "${name}" with ${ret.toFixed(2)}% return, ${Number(bestStats.maxDrawdownPct).toFixed(2)}% DD, PF ${Number(bestStats.profitFactor).toFixed(2)}, ${bestStats.totalTrades} trades. Improvement of ${(ret - globalBestStart).toFixed(2)}pp over previous best (${globalBestStart.toFixed(2)}%). Hard limits respected: leverage=10, maxDD≤25%. Approve to apply to live trading.`,
+                  status: "pending",
+                  backtestId: bestBacktestId,
+                });
+                promotion = { strategyId: stratId, name, category, proposalId, changedKeys };
+                aiOptProgress!.log.push(`★ PROMOTED: "${name}" saved to catalogue. Proposal ${proposalId} pending user authorization.`);
+                console.log(`[AI-Optimize] Auto-promoted "${name}" → strat ${stratId}, proposal ${proposalId} (changes: ${changedKeys.join(", ")})`);
+              } else {
+                promotion = { strategyId: stratId, name, category, proposalId: null, note: "No locked-param changes vs current live config" };
+                aiOptProgress!.log.push(`★ PROMOTED: "${name}" saved to catalogue. No live param changes needed.`);
+              }
+            } else if (globalBest > globalBestStart) {
+              aiOptProgress!.log.push(`Improvement found (${globalBestStart.toFixed(2)}% → ${globalBest.toFixed(2)}%) but did not meet promotion thresholds (need ≥5pp gain, ≥10 trades, PF≥1.2, DD≤25%).`);
+            }
+          } catch (promoErr: any) {
+            console.error("[AI-Optimize] Auto-promotion error:", promoErr);
+            aiOptProgress!.log.push(`Auto-promotion error: ${promoErr.message}`);
+          }
+
           aiOptProgress!.running = false;
           aiOptProgress!.done = true;
           aiOptProgress!.result = {
@@ -2044,6 +2141,7 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
             improved: globalBest > globalBestStart,
             improvements: aiOptProgress!.improvements,
             learningsSaved: allLearnings.length,
+            promotion,
           };
           console.log(`[AI-Optimize] Complete: ${rounds} rounds, ${globalBestStart}% → ${globalBest}% (${aiOptProgress!.improvements} improvements)`);
         } catch (err: any) {
