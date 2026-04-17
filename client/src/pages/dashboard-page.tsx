@@ -97,6 +97,143 @@ function StatCard({ label, value, sub, positive, icon: Icon, loading }: {
   );
 }
 
+const V10_FULL_THROTTLE_BASELINE: Record<string, any> = {
+  atrStopMultiplier: 2, compressionThreshold: 0.008, expansionThreshold: 1.06,
+  rangeWidthBars: 6, midpointBandPct: 0.08, entryWindowBars: 2, wickRatio: 0.35,
+  sessionMode: "London", riskPerTradePct: 10, maxDailyLossPct: 8,
+  maxConsecutiveLosses: 6, maxTradesPerDay: 7, leverage: 10, maxDrawdownPct: 25,
+  rewardRatio: 4, trailingStopEnabled: true, trailingStopTriggerR: 1.5,
+};
+const PARAM_LABELS: Record<string, string> = {
+  riskPerTradePct: "Risk %", sessionMode: "Session", atrStopMultiplier: "ATR Stop",
+  expansionThreshold: "Expansion", compressionThreshold: "Compression",
+  entryWindowBars: "Entry Window", rangeWidthBars: "Range Bars",
+  midpointBandPct: "Midpoint Band", wickRatio: "Wick Ratio", rewardRatio: "R:R",
+  maxDailyLossPct: "Max Daily Loss %", maxConsecutiveLosses: "Max Consec. Losses",
+  maxTradesPerDay: "Max Trades/Day", trailingStopTriggerR: "Trail Trigger (R)",
+  trailingStopEnabled: "Trailing Stop", leverage: "Leverage", maxDrawdownPct: "Max DD %",
+};
+
+function fmtParam(v: any): string {
+  if (v === undefined || v === null) return "—";
+  if (typeof v === "boolean") return v ? "ON" : "OFF";
+  if (typeof v === "number") return Number.isInteger(v) ? v.toString() : v.toFixed(3).replace(/\.?0+$/, "");
+  return String(v);
+}
+
+function DashboardStrategyCard({ params }: { params: Record<string, any> | undefined }) {
+  const { data: lockedParams } = useQuery<Record<string, any>>({
+    queryKey: ["/api/locked-params"],
+    refetchInterval: 30_000,
+  });
+  const { data: scoutSettings } = useQuery<{ mode: string; killSwitch: boolean; minConfidence: number }>({
+    queryKey: ["/api/ai-scout/settings"],
+    refetchInterval: 30_000,
+  });
+  const effective = params ?? lockedParams;
+  if (!effective) return null;
+
+  const tweakKeys = Object.keys(V10_FULL_THROTTLE_BASELINE).filter(k => {
+    const cur = effective[k];
+    return cur !== undefined && JSON.stringify(cur) !== JSON.stringify(V10_FULL_THROTTLE_BASELINE[k]);
+  });
+
+  const mode = scoutSettings?.mode ?? "strict";
+  const killOn = scoutSettings?.killSwitch ?? false;
+
+  return (
+    <Card data-testid="card-active-strategy" className="border-amber-500/30 bg-amber-500/5">
+      <CardHeader className="pb-3">
+        <div className="flex items-start justify-between flex-wrap gap-2">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-md bg-amber-500/15 border border-amber-500/40 flex items-center justify-center">
+              <Target className="w-4 h-4 text-amber-500" />
+            </div>
+            <div>
+              <CardTitle className="text-base" data-testid="text-strategy-name">V10 Full Throttle</CardTitle>
+              <CardDescription className="text-xs">Active strategy · 750% return · 88.9% WR · 10% DD (backtest baseline)</CardDescription>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            {killOn && (
+              <Badge className="text-[10px] bg-red-500/20 text-red-400 border-red-500/40" data-testid="badge-kill-switch">KILL SWITCH ON</Badge>
+            )}
+            <Badge className={`text-[10px] uppercase ${mode === "adaptive" ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30" : mode === "shadow" ? "bg-amber-500/20 text-amber-400 border-amber-500/30" : "bg-muted text-muted-foreground border-border"}`} data-testid="badge-scout-mode">
+              Scout: {mode}
+            </Badge>
+            <Badge className={`text-[10px] uppercase ${tweakKeys.length === 0 ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30" : "bg-amber-500/20 text-amber-400 border-amber-500/30"}`} data-testid="badge-tweak-count">
+              {tweakKeys.length === 0 ? "Baseline" : `${tweakKeys.length} tweak${tweakKeys.length === 1 ? "" : "s"}`}
+            </Badge>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent className="pt-0">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
+          {Object.keys(V10_FULL_THROTTLE_BASELINE).map(k => {
+            const cur = effective[k];
+            const baseline = V10_FULL_THROTTLE_BASELINE[k];
+            const isTweak = cur !== undefined && JSON.stringify(cur) !== JSON.stringify(baseline);
+            return (
+              <div key={k} data-testid={`param-${k}`} className={`rounded p-2 border ${isTweak ? "border-amber-500/40 bg-amber-500/10" : "border-border"}`}>
+                <div className="text-[9px] uppercase tracking-wider text-muted-foreground">{PARAM_LABELS[k] ?? k}</div>
+                <div className={`font-mono text-sm font-bold ${isTweak ? "text-amber-500" : ""}`}>{fmtParam(cur ?? baseline)}</div>
+                {isTweak && <div className="text-[9px] text-muted-foreground line-through font-mono">was {fmtParam(baseline)}</div>}
+              </div>
+            );
+          })}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function DashboardConsensusCard() {
+  const { data } = useQuery<{
+    feeds: Array<{ source: string; label: string; stance: "bullish" | "bearish" | "neutral" | null; title: string | null }>;
+    counts: { bull: number; bear: number; neutral: number; missing: number };
+    consensus: "bullish" | "bearish" | "no_consensus";
+  }>({
+    queryKey: ["/api/analyst-consensus"],
+    refetchInterval: 60_000,
+  });
+  if (!data) return null;
+  const { feeds, counts, consensus } = data;
+  const consensusLabel = consensus === "bullish" ? "BULLISH 3+/4" : consensus === "bearish" ? "BEARISH 3+/4" : "NO CONSENSUS";
+  const consensusClass = consensus === "bullish" ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30" : consensus === "bearish" ? "bg-red-500/20 text-red-400 border-red-500/30" : "bg-muted text-muted-foreground border-border";
+  const stanceClass = (s: string | null) =>
+    s === "bullish" ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+    : s === "bearish" ? "bg-red-500/15 text-red-400 border-red-500/30"
+    : s === "neutral" ? "bg-amber-500/15 text-amber-400 border-amber-500/30"
+    : "bg-muted text-muted-foreground border-border";
+
+  return (
+    <Card data-testid="card-analyst-consensus">
+      <CardContent className="py-3 px-4">
+        <div className="flex items-center justify-between mb-2">
+          <div className="flex items-center gap-2">
+            <Globe className="w-3.5 h-3.5 text-primary" />
+            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Analyst Consensus (4-Source)</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Badge className={`text-[10px] ${consensusClass}`} data-testid="text-consensus-status">{consensusLabel}</Badge>
+            <span className="text-[10px] font-mono text-muted-foreground" data-testid="text-consensus-counts">
+              {counts.bull}🟢 / {counts.bear}🔴 / {counts.neutral}🟡{counts.missing > 0 ? ` / ${counts.missing}—` : ""}
+            </span>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          {feeds.map(f => (
+            <div key={f.source} className="flex items-center justify-between gap-2 text-[10px]" data-testid={`feed-${f.source}`}>
+              <span className="font-medium truncate">{f.label}</span>
+              <Badge className={`text-[9px] uppercase ${stanceClass(f.stance)}`}>{f.stance ?? "no data"}</Badge>
+            </div>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 type SessionInfo = {
   name: string;
   startUtc: number;
@@ -633,7 +770,9 @@ function LiveTradingStatsPanel() {
         />
       </div>
 
-      {(gvz || cot) && (
+      <DashboardStrategyCard params={trader?.params} />
+
+      {(
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
           {gvz && (
             <Card data-testid="card-gvz-status">
@@ -655,29 +794,7 @@ function LiveTradingStatsPanel() {
               </CardContent>
             </Card>
           )}
-          {cot && (
-            <Card data-testid="card-cot-status">
-              <CardContent className="py-3 px-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Globe className="w-3.5 h-3.5 text-primary" />
-                    <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">COT Sentiment</span>
-                  </div>
-                  <div className="text-right">
-                    <div className="text-sm font-bold font-mono" data-testid="text-cot-net">
-                      {cot.netPosition.toLocaleString()}
-                    </div>
-                    <div className="text-[10px] text-muted-foreground">
-                      P{cot.percentile.toFixed(0)} —{" "}
-                      <Badge className={`text-[9px] h-4 ${cot.sentiment === "BULLISH" ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30" : cot.sentiment === "BEARISH" ? "bg-red-500/20 text-red-400 border-red-500/30" : "bg-muted text-muted-foreground border-border"}`}>
-                        {cot.sentiment}
-                      </Badge>
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          )}
+          <DashboardConsensusCard />
         </div>
       )}
 
