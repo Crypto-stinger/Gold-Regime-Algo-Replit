@@ -380,6 +380,38 @@ export default function BacktestPage() {
     },
   });
 
+  const approvePromotionMutation = useMutation({
+    mutationFn: async (proposalId: string) => {
+      const res = await apiRequest("POST", `/api/locked-params/proposals/${proposalId}/approve`);
+      return res.json();
+    },
+    onSuccess: () => {
+      toast({ title: "New Champion is live", description: "Locked parameters updated. Live trader reloaded." });
+      queryClient.invalidateQueries({ queryKey: ["/api/locked-params"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/locked-params/proposals"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/strategies"] });
+      refetchAiOptStatus();
+    },
+    onError: (e: Error) => {
+      toast({ title: "Approval failed", description: e.message, variant: "destructive" });
+    },
+  });
+
+  const rejectPromotionMutation = useMutation({
+    mutationFn: async (proposalId: string) => {
+      const res = await apiRequest("POST", `/api/locked-params/proposals/${proposalId}/reject`);
+      return res.json();
+    },
+    onSuccess: () => {
+      toast({ title: "Proposal rejected", description: "Strategy stays in catalogue but will not go live." });
+      queryClient.invalidateQueries({ queryKey: ["/api/locked-params/proposals"] });
+      refetchAiOptStatus();
+    },
+    onError: (e: Error) => {
+      toast({ title: "Reject failed", description: e.message, variant: "destructive" });
+    },
+  });
+
   const form = useForm<BacktestConfig>({
     resolver: zodResolver(backtestConfigSchema),
     defaultValues: {
@@ -2136,6 +2168,57 @@ export default function BacktestPage() {
                   <div className="text-muted-foreground">
                     {aiOptStatus.result.improvements} improvements, {aiOptStatus.result.learningsSaved} learnings saved
                   </div>
+                </div>
+              )}
+
+              {aiOptStatus?.done && aiOptStatus.result?.promotion && (
+                <div className="mt-2 p-3 rounded-md border border-emerald-500/40 bg-emerald-500/5 space-y-2" data-testid="panel-promotion">
+                  <div className="flex items-center gap-2">
+                    <Trophy className="w-4 h-4 text-emerald-500" />
+                    <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">New Champion candidate</span>
+                    <Badge variant="outline" className="text-[9px] h-4 px-1.5">{aiOptStatus.result.promotion.category}</Badge>
+                  </div>
+                  <div className="text-xs font-mono break-words" data-testid="text-promotion-name">
+                    {aiOptStatus.result.promotion.name}
+                  </div>
+                  {aiOptStatus.result.promotion.proposalId ? (
+                    <>
+                      <div className="text-[10px] text-muted-foreground">
+                        Saved to catalogue. Authorization required to apply to live trading.
+                        {aiOptStatus.result.promotion.changedKeys?.length > 0 && (
+                          <> Changes: {aiOptStatus.result.promotion.changedKeys.join(", ")}</>
+                        )}
+                      </div>
+                      <div className="flex gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-7 px-2 text-[10px] bg-emerald-600 hover:bg-emerald-700 text-white flex-1"
+                          onClick={() => approvePromotionMutation.mutate(aiOptStatus.result.promotion.proposalId)}
+                          disabled={approvePromotionMutation.isPending || rejectPromotionMutation.isPending}
+                          data-testid="button-approve-promotion"
+                        >
+                          {approvePromotionMutation.isPending ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : null}
+                          Approve & Go Live
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2 text-[10px]"
+                          onClick={() => rejectPromotionMutation.mutate(aiOptStatus.result.promotion.proposalId)}
+                          disabled={approvePromotionMutation.isPending || rejectPromotionMutation.isPending}
+                          data-testid="button-reject-promotion"
+                        >
+                          Reject
+                        </Button>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="text-[10px] text-muted-foreground">
+                      Saved to catalogue. {aiOptStatus.result.promotion.note || "No live param changes needed."}
+                    </div>
+                  )}
                 </div>
               )}
             </CardContent>
