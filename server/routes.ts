@@ -1789,7 +1789,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
 HARD CONSTRAINTS (non-negotiable):
 - Leverage is FIXED at 10x (margin only, not applied to position sizing)
-- Max drawdown must stay under 25%
+- Max drawdown must stay under 10%
 - Starting balance: $3,000
 - Lot size: 0.01 (1 micro lot on cTrader)
 - Position sizing: lotSize = riskAmount / stopDistance (NO leverage multiplier)
@@ -1834,12 +1834,12 @@ TUNABLE PARAMETER SPACE (leverage is NOT tunable — fixed at 10):
 KEY INSIGHTS:
 - More winning trades = compounding growth. A config with 10 trades at 80% WR outperforms 4 trades at 100% WR
 - To get more trades: widen compressionThreshold, lower expansionThreshold, relax wickRatio, use more sessions, increase maxTradesPerDay
-- Higher riskPerTradePct (5-10%) amplifies returns but watch drawdown — keep DD under 25%
+- Higher riskPerTradePct (5-10%) amplifies returns but watch drawdown — keep DD under 10%
 - Tight stops (ATR 1.5-2.0) + high RR (3-5) + moderate-high risk = strong compounding
 - Safety nets (reduceSizeAfterLoss, atrRiskScale) protect against drawdown spirals
 - Trailing stops can lock in outsized moves on trend trades
 
-STRATEGY: Generate 8 configurations. Make 4 aggressive variants near the current best (small mutations). Make 4 bold experiments targeting more trades or different risk profiles. Keep drawdown realistic (under 25%).
+STRATEGY: Generate 8 configurations. Make 4 aggressive variants near the current best (small mutations). Make 4 bold experiments targeting more trades or different risk profiles. Keep drawdown realistic (under 10%).
 
 Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is fixed):
 {"rewardRatio":4,"atrStopMultiplier":2.0,"riskPerTradePct":5,"compressionThreshold":0.022,"expansionThreshold":1.15,"rangeWidthBars":7,"midpointBandPct":0.1,"wickRatio":0.5,"entryWindowBars":2,"retestBuffer":12,"atrRiskScaleFactor":0.65,"atrRiskScaleThreshold":1.25,"secondTradeRiskFactor":0.75,"maxConsecutiveLosses":4,"reduceSizeAfterLoss":false,"trailingStopEnabled":false,"trailingStopTriggerR":1.5,"spreadPoints":0.3,"slippagePoints":0.1,"sessionMode":"London","maxTradesPerDay":5,"hypothesis":"why this might work"}`;
@@ -1949,12 +1949,12 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
 
                 if (!isDup) {
                   await storage.saveBacktestResult(result);
-                  if (st.maxDrawdownPct > 25) {
-                    await storage.archiveBacktestResult(result.id, 'exceeds_max_drawdown');
+                  if (st.maxDrawdownPct > 10) {
+                    await storage.archiveBacktestResult(result.id, 'exceeds_max_drawdown_10pct');
                   }
                 }
 
-                const improved = st.returnPct > globalBest && st.maxDrawdownPct <= 25;
+                const improved = st.returnPct > globalBest && st.maxDrawdownPct <= 10;
                 const logLine = `  Test ${i+1}: ${st.returnPct}% ret, ${st.maxDrawdownPct}% DD, ${st.totalTrades}t, ${st.winRate}%WR, PF=${st.profitFactor} ${improved ? "★ NEW BEST" : ""} | ${hypothesis}`;
                 aiOptProgress!.log.push(logLine);
                 console.log(`[AI-Optimize] R${round} ${logLine}`);
@@ -2043,7 +2043,7 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
           try {
             const meaningful = globalBest > globalBestStart * 1.05 && globalBest - globalBestStart >= 5;
             const withinLimits = bestStats
-              && Number(bestStats.maxDrawdownPct) <= 25
+              && Number(bestStats.maxDrawdownPct) <= 10
               && Number(bestConfig.leverage) <= 10
               && Number(bestConfig.startingBalance ?? 3000) >= 3000
               && Number(bestStats.totalTrades) >= 10
@@ -2113,7 +2113,7 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
                     totalTrades: Number(bestStats.totalTrades),
                     profitFactor: Number(bestStats.profitFactor),
                   },
-                  rationale: `AI-Optimize discovered "${name}" with ${ret.toFixed(2)}% return, ${Number(bestStats.maxDrawdownPct).toFixed(2)}% DD, PF ${Number(bestStats.profitFactor).toFixed(2)}, ${bestStats.totalTrades} trades. Improvement of ${(ret - globalBestStart).toFixed(2)}pp over previous best (${globalBestStart.toFixed(2)}%). Hard limits respected: leverage=10, maxDD≤25%. Approve to apply to live trading.`,
+                  rationale: `AI-Optimize discovered "${name}" with ${ret.toFixed(2)}% return, ${Number(bestStats.maxDrawdownPct).toFixed(2)}% DD, PF ${Number(bestStats.profitFactor).toFixed(2)}, ${bestStats.totalTrades} trades. Improvement of ${(ret - globalBestStart).toFixed(2)}pp over previous best (${globalBestStart.toFixed(2)}%). Hard limits respected: leverage=10, maxDD≤10%. Approve to apply to live trading.`,
                   status: "pending",
                   backtestId: bestBacktestId,
                 });
@@ -2125,7 +2125,7 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
                 aiOptProgress!.log.push(`★ PROMOTED: "${name}" saved to catalogue. No live param changes needed.`);
               }
             } else if (globalBest > globalBestStart) {
-              aiOptProgress!.log.push(`Improvement found (${globalBestStart.toFixed(2)}% → ${globalBest.toFixed(2)}%) but did not meet promotion thresholds (need ≥5pp gain, ≥10 trades, PF≥1.2, DD≤25%).`);
+              aiOptProgress!.log.push(`Improvement found (${globalBestStart.toFixed(2)}% → ${globalBest.toFixed(2)}%) but did not meet promotion thresholds (need ≥5pp gain, ≥10 trades, PF≥1.2, DD≤10%).`);
             }
           } catch (promoErr: any) {
             console.error("[AI-Optimize] Auto-promotion error:", promoErr);
@@ -2247,7 +2247,7 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
       if (!backtests.length) return res.status(404).json({ error: "No backtests found" });
       const qualifying = backtests.filter((b: any) => {
         const s = b.stats;
-        return s && s.returnPct >= 100 && s.maxDrawdownPct <= 25 && s.totalTrades >= 10;
+        return s && s.returnPct >= 100 && s.maxDrawdownPct <= 10 && s.totalTrades >= 10;
       });
       if (!qualifying.length) return res.status(404).json({ error: "No qualifying strategies" });
       const sorted = [...qualifying].sort((a: any, b: any) => b.stats.returnPct - a.stats.returnPct);
@@ -2282,7 +2282,7 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
     const backtests = await storage.listBacktestResults();
     const qualifying = backtests.filter((b: any) => {
       const s = b.stats;
-      return s && s.returnPct >= 100 && s.maxDrawdownPct <= 25 && s.totalTrades >= 10;
+      return s && s.returnPct >= 100 && s.maxDrawdownPct <= 10 && s.totalTrades >= 10;
     });
     if (!qualifying.length) return null;
     const sorted = [...qualifying].sort((a: any, b: any) => b.stats.returnPct - a.stats.returnPct);
@@ -2416,7 +2416,7 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
       const { config: rawConfig } = req.body;
       const maxIterations = Math.max(1, Math.min(25, parseInt(req.body.maxIterations) || 10));
       const targetReturnPct = Math.max(10, Math.min(500, parseInt(req.body.targetReturnPct) || 100));
-      const maxAllowedDD = Math.max(5, Math.min(50, parseInt(req.body.maxAllowedDD) || 25));
+      const maxAllowedDD = Math.max(5, Math.min(50, parseInt(req.body.maxAllowedDD) || 10));
       const parsed = backtestConfigSchema.safeParse(rawConfig);
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid config", details: parsed.error.flatten() });
