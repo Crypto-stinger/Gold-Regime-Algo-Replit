@@ -138,16 +138,18 @@ export async function gatherScoutContext() {
     storage.getLockedParams(),
   ]);
 
-  let goldViewFx: any = null;
+  const analystFeeds: Record<string, any> = {};
   try {
     const ideas = await pool.query(
-      `SELECT title, content, published_at, fetched_at FROM analyst_ideas WHERE source='goldviewfx' ORDER BY fetched_at DESC LIMIT 1`
+      `SELECT DISTINCT ON (source) source, title, content, fetched_at
+       FROM analyst_ideas WHERE source IN ('goldviewfx','projectsyndicate')
+       ORDER BY source, fetched_at DESC`
     );
-    if (ideas.rows[0]) {
-      goldViewFx = {
-        title: ideas.rows[0].title,
-        summary: String(ideas.rows[0].content || "").slice(0, 600),
-        publishedAt: ideas.rows[0].published_at,
+    for (const r of ideas.rows) {
+      analystFeeds[r.source] = {
+        title: r.title,
+        summary: String(r.content || "").slice(0, 700),
+        fetchedAt: r.fetched_at,
       };
     }
   } catch {}
@@ -177,7 +179,7 @@ export async function gatherScoutContext() {
       currentHourStats: hourEdge ?? null,
       topHours: edgeMap.filter(e => e.trades >= 5 && e.winRate >= 55).slice(0, 5),
     },
-    goldViewFx,
+    analystFeeds,
     performance: analysis.performance,
     openPositions: analysis.openPositions.length,
     recentOverrideOutcomes: recentOutcomes,
@@ -219,14 +221,14 @@ HARD RULES:
 - entry must be near current price ${context.currentPrice} (within 0.5% — this is for market entry, not limit)
 - For BUY: stopLoss < entry < takeProfit. For SELL: takeProfit < entry < stopLoss.
 
-CONTEXT TO USE:
-- Asian session high/low: classic gold sweep play during London open
-- DXY direction: inverse correlation. Strong DXY drop = bullish gold
-- US10Y direction: rising yields generally bearish gold
-- GoldViewFX analyst feed: discretionary edge from Mr Gold
-- Time-of-day edge: trade only during proven hours when possible
-- Vol scaling factor: ${context.volScalingFactor} (multiplier to apply to size — already factor it in)
-- Recent override outcomes: LEARN from past mistakes. If recent shorts at this level lost, avoid.
+CONTEXT WEIGHTING RUBRIC (MOST → LEAST IMPORTANT — do not invert this):
+1. **PRIMARY: \`analystFeeds\`** — GoldViewFX (Mr Gold) and ProjectSyndicate (Institutional/SMC). These are the ONLY directional bias sources you should trust. Their published levels (gaps, weighted levels, EMA crosses, SMC zones) override everything else.
+2. **EXECUTION: live price action + Asian session high/low** — for sweep/reversal setups around London open and for actual entry/SL placement.
+3. **CONFIRMATION: DXY & US10Y daily change** — DXY down = gold tailwind. Rising 10Y yields = headwind. Use these only to add or reduce conviction, never to set direction.
+4. **SOFT CONTEXT ONLY: COT positioning & GVZ percentile** — DO NOT use as directional bias. These are 3-year-percentile measures that are currently mis-calibrated to the post-2024 gold regime (price has dislocated from positioning history). If COT/GVZ disagree with the analyst feeds, FOLLOW THE ANALYST FEEDS. Mention any conflict in your reasoning so it can be reviewed.
+5. **LEARNING: \`recentOverrideOutcomes\`** — if recent trades on this side at similar levels lost, downweight the setup or skip.
+6. **SIZING: volScalingFactor ${context.volScalingFactor}** — already factor this multiplier into your sizePct.
+7. **TIMING: \`timeOfDayEdge\`** — prefer hours that historically produced wins when possible.
 
 OUTPUT FORMAT — return ONLY valid JSON, no markdown:
 {

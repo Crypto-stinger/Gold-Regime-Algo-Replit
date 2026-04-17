@@ -159,18 +159,41 @@ async function fetchIdeaDetails(url: string): Promise<AnalystIdea | null> {
   };
 }
 
-export async function fetchGoldviewfxIdeas(): Promise<number> {
-  console.log("[goldviewfx] Fetching latest Goldviewfx ideas from TradingView...");
-  const ideas: AnalystIdea[] = [];
+interface AnalystSource {
+  source: string;
+  label: string;
+  searchUrls: string[];
+  fallbackUrls?: string[];
+}
 
+const ANALYST_SOURCES: AnalystSource[] = [
+  {
+    source: "goldviewfx",
+    label: "GoldViewFX (Mr Gold)",
+    searchUrls: [
+      "https://www.tradingview.com/ideas/search/goldviewfx/?sort=recent",
+      "https://www.tradingview.com/symbols/XAUUSD/ideas/?sort=recent",
+    ],
+    fallbackUrls: [
+      "https://www.tradingview.com/chart/XAUUSD/rdMiNZHu-Gold-Spotting-Higher-Lows-Before-the-Move-Up/",
+    ],
+  },
+  {
+    source: "projectsyndicate",
+    label: "ProjectSyndicate (Institutional / SMC)",
+    searchUrls: [
+      "https://www.tradingview.com/u/ProjectSyndicate/#published-ideas",
+      "https://www.tradingview.com/ideas/search/projectsyndicate/?sort=recent",
+    ],
+  },
+];
+
+async function fetchIdeasForSource(src: AnalystSource): Promise<number> {
+  console.log(`[analyst:${src.source}] Fetching latest ideas from TradingView...`);
+  const ideas: AnalystIdea[] = [];
   let ideaUrls: string[] = [];
 
-  const searchUrls = [
-    "https://www.tradingview.com/ideas/search/goldviewfx/?sort=recent",
-    "https://www.tradingview.com/symbols/XAUUSD/ideas/?sort=recent",
-  ];
-
-  for (const searchUrl of searchUrls) {
+  for (const searchUrl of src.searchUrls) {
     if (ideaUrls.length >= 5) break;
     const html = await safeFetch(searchUrl);
     if (html) {
@@ -180,21 +203,20 @@ export async function fetchGoldviewfxIdeas(): Promise<number> {
       }
     }
   }
-  console.log(`[goldviewfx] Found ${ideaUrls.length} idea URLs from search pages`);
+  console.log(`[analyst:${src.source}] Found ${ideaUrls.length} idea URLs from search pages`);
 
   if (ideaUrls.length === 0) {
-    console.log("[goldviewfx] No URLs from search — using known/stored URLs as fallback");
+    console.log(`[analyst:${src.source}] No URLs from search — using stored/fallback URLs`);
     try {
       const stored = await pool.query(
-        `SELECT url FROM analyst_ideas WHERE source = 'goldviewfx' ORDER BY fetched_at DESC LIMIT 5`
+        `SELECT url FROM analyst_ideas WHERE source = $1 ORDER BY fetched_at DESC LIMIT 5`,
+        [src.source]
       );
       ideaUrls = stored.rows.map((r: any) => r.url);
     } catch { /* ignore */ }
 
-    if (ideaUrls.length === 0) {
-      ideaUrls = [
-        "https://www.tradingview.com/chart/XAUUSD/rdMiNZHu-Gold-Spotting-Higher-Lows-Before-the-Move-Up/",
-      ];
+    if (ideaUrls.length === 0 && src.fallbackUrls) {
+      ideaUrls = [...src.fallbackUrls];
     }
   }
 
@@ -204,7 +226,7 @@ export async function fetchGoldviewfxIdeas(): Promise<number> {
   }
 
   if (ideas.length === 0) {
-    console.log("[goldviewfx] No ideas could be fetched");
+    console.log(`[analyst:${src.source}] No ideas could be fetched`);
     return 0;
   }
 
@@ -215,40 +237,50 @@ export async function fetchGoldviewfxIdeas(): Promise<number> {
         `INSERT INTO analyst_ideas (source, title, url, content, chart_url, video_url)
          VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT (url) DO UPDATE SET content = EXCLUDED.content, chart_url = COALESCE(EXCLUDED.chart_url, analyst_ideas.chart_url), video_url = COALESCE(EXCLUDED.video_url, analyst_ideas.video_url), fetched_at = NOW()`,
-        ["goldviewfx", idea.title, idea.url, idea.content, idea.chartUrl, idea.videoUrl]
+        [src.source, idea.title, idea.url, idea.content, idea.chartUrl, idea.videoUrl]
       );
       saved++;
     } catch (err: any) {
-      console.error("[goldviewfx] Save error:", err.message);
+      console.error(`[analyst:${src.source}] Save error:`, err.message);
     }
   }
-
-  console.log(`[goldviewfx] Saved/updated ${saved} ideas`);
+  console.log(`[analyst:${src.source}] Saved/updated ${saved} ideas`);
   return saved;
 }
 
-export async function getLatestAnalystIdeas(count: number = MAX_IDEAS_IN_CONTEXT): Promise<string> {
+export async function fetchGoldviewfxIdeas(): Promise<number> {
+  let total = 0;
+  for (const src of ANALYST_SOURCES) {
+    total += await fetchIdeasForSource(src);
+  }
+  return total;
+}
+
+export async function fetchAnalystIdeas(): Promise<number> {
+  return fetchGoldviewfxIdeas();
+}
+
+export async function getLatestAnalystIdeas(countPerSource: number = 3): Promise<string> {
   try {
-    const result = await pool.query(
-      `SELECT title, url, content, fetched_at 
-       FROM analyst_ideas 
-       WHERE source = 'goldviewfx'
-       ORDER BY fetched_at DESC 
-       LIMIT $1`,
-      [count]
-    );
+    const blocks: string[] = [];
+    for (const src of ANALYST_SOURCES) {
+      const result = await pool.query(
+        `SELECT title, url, content, fetched_at FROM analyst_ideas WHERE source = $1 ORDER BY fetched_at DESC LIMIT $2`,
+        [src.source, countPerSource]
+      );
+      if (result.rows.length === 0) continue;
+      const sections = result.rows.map((row: any, i: number) => {
+        const age = Math.round((Date.now() - new Date(row.fetched_at).getTime()) / (1000 * 60 * 60));
+        const ageStr = age < 24 ? `${age}h ago` : `${Math.round(age / 24)}d ago`;
+        return `--- ${src.label} IDEA ${i + 1} (fetched ${ageStr}) ---\nTitle: ${row.title}\nURL: ${row.url}\n\n${row.content}`;
+      });
+      blocks.push(`### ${src.label.toUpperCase()} ###\n${sections.join("\n\n")}`);
+    }
+    if (blocks.length === 0) return "";
 
-    if (result.rows.length === 0) return "";
-
-    const sections = result.rows.map((row: any, i: number) => {
-      const age = Math.round((Date.now() - new Date(row.fetched_at).getTime()) / (1000 * 60 * 60));
-      const ageStr = age < 24 ? `${age}h ago` : `${Math.round(age / 24)}d ago`;
-      return `--- IDEA ${i + 1} (fetched ${ageStr}) ---\nTitle: ${row.title}\nURL: ${row.url}\n\n${row.content}`;
-    });
-
-    return `\n\nGOLDVIEWFX LATEST ANALYSIS (auto-fetched daily — use these insights for directional bias and structural reading):\n${sections.join("\n\n")}`;
+    return `\n\n=== ANALYST FEEDS — PRIMARY DIRECTIONAL BIAS ===\n*** WEIGHTING RUBRIC (most → least important): (1) GoldViewFX & ProjectSyndicate analyst feeds [PRIMARY]  >  (2) Live price action & Asian session levels  >  (3) DXY / US10Y macro deltas  >  (4) COT / GVZ percentile data [SOFT CONTEXT, currently mis-calibrated]. When the analyst feeds and COT disagree, FOLLOW THE ANALYST FEEDS. ***\n\n${blocks.join("\n\n")}`;
   } catch (err) {
-    console.error("[goldviewfx] Failed to load ideas from DB:", err);
+    console.error("[analyst] Failed to load ideas from DB:", err);
     return "";
   }
 }

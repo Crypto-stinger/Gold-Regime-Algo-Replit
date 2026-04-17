@@ -812,13 +812,10 @@ export async function getMarketSnapshot(): Promise<string> {
 
   const cotData = getLatestCOT();
   if (cotData) {
-    parts.push(`\n=== COT (COMMITMENT OF TRADERS — GOLD FUTURES) ===`);
-    parts.push(`Report Date: ${cotData.date}`);
-    parts.push(`Non-Commercial Net Position: ${cotData.netPosition.toLocaleString()} (Long: ${cotData.noncommLong.toLocaleString()}, Short: ${cotData.noncommShort.toLocaleString()})`);
-    parts.push(`Open Interest: ${cotData.openInterest.toLocaleString()}`);
-    parts.push(`Net Position Percentile (3yr): P${cotData.percentile}`);
-    parts.push(`Sentiment: ${cotData.sentiment}`);
-    parts.push(`Regime signal: ${cotData.percentile > 75 ? 'BULLISH POSITIONING — confirms upside trend' : cotData.percentile < 25 ? 'BEARISH POSITIONING — confirms downside trend or counter-trend caution' : 'NEUTRAL POSITIONING — no strong directional bias from speculators'}`);
+    parts.push(`\n=== COT (COMMITMENT OF TRADERS — GOLD FUTURES) — SOFT CONTEXT ONLY ===`);
+    parts.push(`Report Date: ${cotData.date} (weekly, lags by 3+ days)`);
+    parts.push(`Non-Commercial Net: ${cotData.netPosition.toLocaleString()} | OI: ${cotData.openInterest.toLocaleString()} | Net %ile (3yr): P${cotData.percentile}`);
+    parts.push(`*** WEIGHTING NOTE: COT is LAGGING weekly data. Its 3-year percentile is currently mis-calibrated to the post-2024 gold regime (price has dislocated from positioning history). DO NOT use COT as primary directional bias. Use it only as background confirmation when GoldViewFX/ProjectSyndicate analyst feeds also agree. If COT conflicts with the analyst feeds, default to the analyst feeds. ***`);
   }
 
   const sgeData = getLatestSGE();
