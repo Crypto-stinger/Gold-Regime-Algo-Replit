@@ -261,6 +261,8 @@ RULES:
     if (!content) return;
 
     const result = JSON.parse(content);
+    const { sanitizeAnalysisStrings } = await import("./ai-advisor");
+    sanitizeAnalysisStrings(result);
 
     if (result.learnings && Array.isArray(result.learnings)) {
       for (const learning of result.learnings) {

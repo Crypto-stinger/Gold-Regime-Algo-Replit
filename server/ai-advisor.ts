@@ -494,7 +494,15 @@ export type DailyAnalysisResponse = {
   summary: string;
 };
 
-function cleanProseString(s: string): string {
+export const NO_ASCII_ART_RULES = `CRITICAL FORMATTING RULES — VIOLATING THESE WILL BREAK THE UI:
+- All text fields must be plain English prose ONLY.
+- NEVER include ASCII art, ASCII charts, ASCII diagrams, box-drawing characters, or any decorative character patterns.
+- NEVER use long runs of repeated symbols like ####, @@@@, ****, ====, ----, ::::, %%%%, ++++ etc.
+- NEVER attempt to "draw" candles, charts, levels, or trends with characters.
+- Use real numbers in numeric fields. Describe patterns in words, not pictures.
+- Keep prose fields concise.`;
+
+export function cleanProseString(s: string): string {
   let out = s;
   out = out.replace(/[#@%*+=\-:.~`^|\\\/]{6,}/g, " ");
   out = out.replace(/(?:[\u2500-\u257F\u2580-\u259F])+/g, " ");
@@ -508,7 +516,7 @@ function cleanProseString(s: string): string {
   return out.replace(/\s{3,}/g, " ").trim();
 }
 
-function sanitizeAnalysisStrings(obj: any): void {
+export function sanitizeAnalysisStrings(obj: any): void {
   if (!obj || typeof obj !== "object") return;
   for (const key of Object.keys(obj)) {
     const v = obj[key];
@@ -561,13 +569,8 @@ The bot uses the Shanghai Gold Exchange (SGE) premium — the price difference b
 - Normal range ($-5 to $10) = NEUTRAL — no directional filter applied
 When assessing market bias, incorporate the SGE premium from the market snapshot. Persistent high premiums ($15-30+) signal exceptional demand. Discounts are rare and signal weak demand or capital outflows.
 
-CRITICAL FORMATTING RULES — VIOLATING THESE WILL BREAK THE UI:
-- All text fields must be plain English prose ONLY.
-- NEVER include ASCII art, ASCII charts, ASCII diagrams, box-drawing characters, or any decorative character patterns.
-- NEVER use long runs of repeated symbols like ####, @@@@, ****, ====, ----, ::::, %%%%, ++++ etc.
-- NEVER attempt to "draw" candles, charts, levels, or trends with characters.
-- Use real numbers and price levels in dedicated numeric fields. Describe patterns in words, not pictures.
-- Keep "summary" to 3-4 sentences. Keep all other text fields concise.
+${NO_ASCII_ART_RULES}
+- Keep "summary" to 3-4 sentences.
 
 Return ONLY valid JSON matching this exact structure:
 {
@@ -1958,7 +1961,7 @@ export async function getChatResponse(
       continue;
     }
 
-    finalReply = choice.message.content || "";
+    finalReply = cleanProseString(choice.message.content || "");
     break;
   }
 
@@ -2329,6 +2332,7 @@ export async function getAdvisorAnalysis(req: AdvisorRequest): Promise<AdvisorRe
   }
 
   const raw = JSON.parse(content);
+  sanitizeAnalysisStrings(raw);
   const parsed = advisorResponseSchema.parse(raw);
 
   if (parsed.parameterSuggestions.length > 0 && req.stats) {

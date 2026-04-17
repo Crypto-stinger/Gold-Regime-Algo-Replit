@@ -269,6 +269,8 @@ export async function runAutoTune(
       let aiSuggestion: any;
       try {
         aiSuggestion = JSON.parse(content);
+        const { sanitizeAnalysisStrings } = await import("./ai-advisor");
+        sanitizeAnalysisStrings(aiSuggestion);
       } catch {
         activeProgress.status = `Iteration ${i}: Failed to parse AI response, stopping.`;
         break;

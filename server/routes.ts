@@ -1855,6 +1855,8 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
               const jsonMatch = raw.match(/\[[\s\S]*\]/);
               if (jsonMatch) {
                 suggestions = JSON.parse(jsonMatch[0]);
+                const { sanitizeAnalysisStrings } = await import("./ai-advisor");
+                for (const s of suggestions) sanitizeAnalysisStrings(s);
               }
             } catch (e: any) {
               aiOptProgress!.log.push(`AI suggestion failed: ${e.message}`);

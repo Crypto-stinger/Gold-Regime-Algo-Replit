@@ -139,8 +139,21 @@ function dispatch(action: Action) {
 
 type Toast = Omit<ToasterToast, "id">
 
+function sanitizeToastText(value: React.ReactNode): React.ReactNode {
+  if (typeof value !== "string") return value
+  let s = value
+    .replace(/[#@%*+=\-:.~`^|\\\/]{6,}/g, " ")
+    .replace(/(.)\1{5,}/g, "$1")
+    .replace(/\s{3,}/g, " ")
+    .trim()
+  if (s.length > 400) s = s.slice(0, 400) + "…"
+  return s
+}
+
 function toast({ ...props }: Toast) {
   const id = genId()
+  if (props.title) props.title = sanitizeToastText(props.title)
+  if (props.description) props.description = sanitizeToastText(props.description)
 
   const update = (props: ToasterToast) =>
     dispatch({
