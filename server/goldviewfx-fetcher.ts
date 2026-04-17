@@ -186,6 +186,22 @@ const ANALYST_SOURCES: AnalystSource[] = [
       "https://www.tradingview.com/ideas/search/projectsyndicate/?sort=recent",
     ],
   },
+  {
+    source: "vasilytrader",
+    label: "VasilyTrader",
+    searchUrls: [
+      "https://www.tradingview.com/u/VasilyTrader/#published-ideas",
+      "https://www.tradingview.com/ideas/search/vasilytrader/?sort=recent",
+    ],
+  },
+  {
+    source: "unitedsignals",
+    label: "UnitedSignals",
+    searchUrls: [
+      "https://www.tradingview.com/u/UnitedSignals/#published-ideas",
+      "https://www.tradingview.com/ideas/search/unitedsignals/?sort=recent",
+    ],
+  },
 ];
 
 async function fetchIdeasForSource(src: AnalystSource): Promise<number> {
@@ -278,7 +294,7 @@ export async function getLatestAnalystIdeas(countPerSource: number = 3): Promise
     }
     if (blocks.length === 0) return "";
 
-    return `\n\n=== ANALYST FEEDS — PRIMARY DIRECTIONAL BIAS ===\n*** WEIGHTING RUBRIC (most → least important): (1) GoldViewFX & ProjectSyndicate analyst feeds [PRIMARY]  >  (2) Live price action & Asian session levels  >  (3) DXY / US10Y macro deltas  >  (4) COT / GVZ percentile data [SOFT CONTEXT, currently mis-calibrated]. When the analyst feeds and COT disagree, FOLLOW THE ANALYST FEEDS. ***\n\n${blocks.join("\n\n")}`;
+    return `\n\n=== ANALYST FEEDS — PRIMARY DIRECTIONAL BIAS (4-SOURCE CONSENSUS) ===\n*** CONSENSUS RULE: Classify each of the 4 feeds (GoldViewFX, ProjectSyndicate, VasilyTrader, UnitedSignals) as bullish / bearish / neutral from its most recent idea below. Trade only when at least 3 of 4 agree on direction. If the split is 2-2 or worse, do NOT trade. WEIGHTING (most → least important): (1) 4-source analyst consensus [PRIMARY]  >  (2) Live price action & Asian session levels  >  (3) DXY / US10Y macro deltas  >  (4) GVZ percentile [soft regime confirmation only]. COT data has been removed from context entirely (mis-calibrated to the post-2024 regime). ***\n\n${blocks.join("\n\n")}`;
   } catch (err) {
     console.error("[analyst] Failed to load ideas from DB:", err);
     return "";

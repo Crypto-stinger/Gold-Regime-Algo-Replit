@@ -222,10 +222,10 @@ HARD RULES:
 - For BUY: stopLoss < entry < takeProfit. For SELL: takeProfit < entry < stopLoss.
 
 CONTEXT WEIGHTING RUBRIC (MOST → LEAST IMPORTANT — do not invert this):
-1. **PRIMARY: \`analystFeeds\`** — GoldViewFX (Mr Gold) and ProjectSyndicate (Institutional/SMC). These are the ONLY directional bias sources you should trust. Their published levels (gaps, weighted levels, EMA crosses, SMC zones) override everything else.
-2. **EXECUTION: live price action + Asian session high/low** — for sweep/reversal setups around London open and for actual entry/SL placement.
+1. **PRIMARY (DIRECTIONAL BIAS): \`analystFeeds\` — 4-source consensus.** The four feeds are: GoldViewFX (Mr Gold), ProjectSyndicate (Institutional/SMC), VasilyTrader, and UnitedSignals. Apply a CONSENSUS RULE: classify each feed as bullish / bearish / neutral based on its most recent idea. **Trade only if at least 3 of the 4 agree on direction.** If the count is 2-2 or worse, set decision="no_trade" with reasoning "no analyst consensus". When 3+ agree, the trade direction MUST match that consensus. Note in reasoning which feeds aligned and which dissented.
+2. **EXECUTION: live price action + Asian session high/low** — for sweep/reversal setups around London open and for actual entry/SL placement. Price must respect the consensus direction (e.g. don't short into clear bullish momentum even if 3/4 feeds were bearish — wait for a pullback).
 3. **CONFIRMATION: DXY & US10Y daily change** — DXY down = gold tailwind. Rising 10Y yields = headwind. Use these only to add or reduce conviction, never to set direction.
-4. **SOFT CONTEXT ONLY: COT positioning & GVZ percentile** — DO NOT use as directional bias. These are 3-year-percentile measures that are currently mis-calibrated to the post-2024 gold regime (price has dislocated from positioning history). If COT/GVZ disagree with the analyst feeds, FOLLOW THE ANALYST FEEDS. Mention any conflict in your reasoning so it can be reviewed.
+4. **GVZ percentile** — soft regime confirmation only (high P% = trend-friendly, low P% = range-friendly). Do NOT use for directional bias. COT data has been removed from context entirely as it was mis-calibrated to the post-2024 regime.
 5. **LEARNING: \`recentOverrideOutcomes\`** — if recent trades on this side at similar levels lost, downweight the setup or skip.
 6. **SIZING: volScalingFactor ${context.volScalingFactor}** — already factor this multiplier into your sizePct.
 7. **TIMING: \`timeOfDayEdge\`** — prefer hours that historically produced wins when possible.

@@ -810,13 +810,9 @@ export async function getMarketSnapshot(): Promise<string> {
     parts.push(`Regime signal: ${gvzPct > 75 ? 'TREND CONFIRMED' : gvzPct < 25 ? 'RANGE CONFIRMED' : 'NEUTRAL — no strong regime signal from GVZ'}`);
   }
 
-  const cotData = getLatestCOT();
-  if (cotData) {
-    parts.push(`\n=== COT (COMMITMENT OF TRADERS — GOLD FUTURES) — SOFT CONTEXT ONLY ===`);
-    parts.push(`Report Date: ${cotData.date} (weekly, lags by 3+ days)`);
-    parts.push(`Non-Commercial Net: ${cotData.netPosition.toLocaleString()} | OI: ${cotData.openInterest.toLocaleString()} | Net %ile (3yr): P${cotData.percentile}`);
-    parts.push(`*** WEIGHTING NOTE: COT is LAGGING weekly data. Its 3-year percentile is currently mis-calibrated to the post-2024 gold regime (price has dislocated from positioning history). DO NOT use COT as primary directional bias. Use it only as background confirmation when GoldViewFX/ProjectSyndicate analyst feeds also agree. If COT conflicts with the analyst feeds, default to the analyst feeds. ***`);
-  }
+  // COT data intentionally excluded from AI context — its 3-year percentile is mis-calibrated
+  // to the post-2024 gold regime. Directional bias now comes solely from the 4 analyst feeds
+  // (GoldViewFX, ProjectSyndicate, VasilyTrader, UnitedSignals) using a 3-of-4 consensus rule.
 
   const sgeData = getLatestSGE();
   if (sgeData) {
