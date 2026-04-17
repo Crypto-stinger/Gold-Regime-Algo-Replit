@@ -494,6 +494,37 @@ export type DailyAnalysisResponse = {
   summary: string;
 };
 
+function cleanProseString(s: string): string {
+  let out = s;
+  out = out.replace(/[#@%*+=\-:.~`^|\\\/]{6,}/g, " ");
+  out = out.replace(/(?:[\u2500-\u257F\u2580-\u259F])+/g, " ");
+  out = out.replace(/(.)\1{5,}/g, "$1");
+  out = out.split(/\r?\n/).filter(line => {
+    const trimmed = line.trim();
+    if (trimmed.length === 0) return true;
+    const symbolCount = (trimmed.match(/[#@%*+=\-:.~`^|\\\/]/g) ?? []).length;
+    return symbolCount / trimmed.length < 0.5;
+  }).join("\n");
+  return out.replace(/\s{3,}/g, " ").trim();
+}
+
+function sanitizeAnalysisStrings(obj: any): void {
+  if (!obj || typeof obj !== "object") return;
+  for (const key of Object.keys(obj)) {
+    const v = obj[key];
+    if (typeof v === "string") {
+      obj[key] = cleanProseString(v);
+    } else if (Array.isArray(v)) {
+      for (let i = 0; i < v.length; i++) {
+        if (typeof v[i] === "string") v[i] = cleanProseString(v[i]);
+        else if (typeof v[i] === "object") sanitizeAnalysisStrings(v[i]);
+      }
+    } else if (typeof v === "object" && v !== null) {
+      sanitizeAnalysisStrings(v);
+    }
+  }
+}
+
 export async function getDailyAnalysis(): Promise<DailyAnalysisResponse> {
   const cached = getCachedData();
   const snapshot = await getMarketSnapshot();
@@ -529,6 +560,14 @@ The bot uses the Shanghai Gold Exchange (SGE) premium — the price difference b
 - SGE premium < -$5/oz = SGE discount = BEARISH/cautionary → blocks trend long breakouts
 - Normal range ($-5 to $10) = NEUTRAL — no directional filter applied
 When assessing market bias, incorporate the SGE premium from the market snapshot. Persistent high premiums ($15-30+) signal exceptional demand. Discounts are rare and signal weak demand or capital outflows.
+
+CRITICAL FORMATTING RULES — VIOLATING THESE WILL BREAK THE UI:
+- All text fields must be plain English prose ONLY.
+- NEVER include ASCII art, ASCII charts, ASCII diagrams, box-drawing characters, or any decorative character patterns.
+- NEVER use long runs of repeated symbols like ####, @@@@, ****, ====, ----, ::::, %%%%, ++++ etc.
+- NEVER attempt to "draw" candles, charts, levels, or trends with characters.
+- Use real numbers and price levels in dedicated numeric fields. Describe patterns in words, not pictures.
+- Keep "summary" to 3-4 sentences. Keep all other text fields concise.
 
 Return ONLY valid JSON matching this exact structure:
 {
@@ -589,6 +628,7 @@ Return ONLY valid JSON matching this exact structure:
 
   const raw = response.choices[0]?.message?.content ?? "{}";
   const parsed = JSON.parse(raw);
+  sanitizeAnalysisStrings(parsed);
 
   const h1 = cached.h1;
   const livePrice = await fetchLivePrice();
