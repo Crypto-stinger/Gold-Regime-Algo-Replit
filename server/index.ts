@@ -10,6 +10,18 @@ import { startGoldviewfxScheduler } from "./goldviewfx-fetcher";
 import { setupAuth, registerAuthRoutes, isAuthenticated } from "./replit_integrations/auth";
 import { startWatchdog } from "./system-watchdog";
 
+// Brighten console output by a notch — wraps every log line in bright-white
+// ANSI so it stands out a little more in the workspace console without going
+// full bold/glaring.
+const BRIGHT = "\x1b[97m";
+const RESET = "\x1b[0m";
+const _origLog = console.log.bind(console);
+const _origWarn = console.warn.bind(console);
+const _origError = console.error.bind(console);
+console.log = (...args: any[]) => _origLog(BRIGHT + args.map(a => typeof a === "string" ? a : JSON.stringify(a)).join(" ") + RESET);
+console.warn = (...args: any[]) => _origWarn(BRIGHT + args.map(a => typeof a === "string" ? a : JSON.stringify(a)).join(" ") + RESET);
+console.error = (...args: any[]) => _origError(BRIGHT + args.map(a => typeof a === "string" ? a : JSON.stringify(a)).join(" ") + RESET);
+
 const app = express();
 const httpServer = createServer(app);
 
