@@ -654,7 +654,7 @@ export class DatabaseStorage implements IStorage {
 
   async listStrategies(): Promise<SavedStrategy[]> {
     await priceTableReady;
-    const { rows } = await queryWithRetry(`SELECT * FROM saved_strategies ORDER BY created_at DESC`);
+    const { rows } = await queryWithRetry(`SELECT * FROM saved_strategies WHERE category != 'Archived' ORDER BY created_at DESC`);
     return rows.map((row: any) => this.rowToStrategy(row));
   }
 
