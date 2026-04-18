@@ -78,7 +78,9 @@ export default function StrategyPage() {
       params.leverage = 10;
       params.maxDrawdownPct = 25;
       params._source = "champion_apply";
-      params._rationale = `Applied Champion strategy from Strategy page (${champion?.stats.returnPct}% return, ${champion?.stats.maxDrawdownPct}% DD)`;
+      params._rationale = `Applied Champion strategy from Strategy page: ${champion?.name || "Unnamed"} (${champion?.stats.returnPct}% return, ${champion?.stats.maxDrawdownPct}% DD)`;
+      if (champion?.id) params._appliedStrategyId = champion.id;
+      if (champion?.name) params._appliedStrategyName = champion.name;
       const res = await apiRequest("PUT", "/api/locked-params", params);
       return await res.json();
     },

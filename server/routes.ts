@@ -345,10 +345,22 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         return keyParams.every(k => String(cfg[k]) === String(params[k]));
       });
       const catalogue = await storage.listStrategies();
-      const matchingStrategy = catalogue.find((s: any) => {
+      const matchesParams = (s: any) => {
         const cfg = s.config as Record<string, any>;
         return keyParams.every(k => String(cfg[k]) === String(params[k]));
-      });
+      };
+      const appliedId = (params as any)._appliedStrategyId;
+      const appliedName = (params as any)._appliedStrategyName;
+      let matchingStrategy: any = null;
+      if (appliedId) {
+        matchingStrategy = catalogue.find((s: any) => s.id === appliedId && matchesParams(s)) || null;
+      }
+      if (!matchingStrategy && appliedName) {
+        matchingStrategy = catalogue.find((s: any) => s.name === appliedName && matchesParams(s)) || null;
+      }
+      if (!matchingStrategy) {
+        matchingStrategy = catalogue.find(matchesParams) || null;
+      }
       res.json({
         params,
         lastChange: lastChange ? {
@@ -410,6 +422,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           oldValues[k] = currentParams[k];
           newValues[k] = filtered[k];
         }
+      }
+      if (typeof req.body._appliedStrategyId === "string") {
+        filtered._appliedStrategyId = req.body._appliedStrategyId;
+      }
+      if (typeof req.body._appliedStrategyName === "string") {
+        filtered._appliedStrategyName = req.body._appliedStrategyName;
       }
       const updated = await updateLockedParams(filtered);
       if (changedKeys.length > 0) {

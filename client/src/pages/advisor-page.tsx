@@ -467,6 +467,7 @@ export default function AdvisorPage() {
       params.maxDrawdownPct = 25;
       params._source = "champion_apply";
       params._rationale = `Applied from AI Leaderboard: ${label}`;
+      params._appliedStrategyName = label;
       const res = await apiRequest("PUT", "/api/locked-params", params);
       return await res.json();
     },

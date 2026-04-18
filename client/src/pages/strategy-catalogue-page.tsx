@@ -183,6 +183,8 @@ export default function StrategyCataloguePage() {
         ...c,
         _source: "champion_apply",
         _rationale: `Applied catalogue strategy: ${strategy.name} (${strategy.category})`,
+        _appliedStrategyId: strategy.id,
+        _appliedStrategyName: strategy.name,
       });
       return await res.json();
     },
