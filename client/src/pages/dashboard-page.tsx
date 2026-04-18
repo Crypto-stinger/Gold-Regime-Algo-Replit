@@ -895,8 +895,8 @@ function LiveTradingStatsPanel() {
                   ? new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
                   : "";
                 return (
-                  <div key={i} className="text-muted-foreground py-0.5 border-b border-border/30 last:border-0" data-testid={`text-log-${i}`}>
-                    {ts && <span className="text-[10px] text-muted-foreground/60 mr-2">{ts}</span>}
+                  <div key={i} className="text-foreground/85 py-0.5 border-b border-border/30 last:border-0" data-testid={`text-log-${i}`}>
+                    {ts && <span className="text-[10px] text-muted-foreground mr-2">{ts}</span>}
                     {logText}
                   </div>
                 );

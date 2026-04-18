@@ -2151,7 +2151,7 @@ export default function BacktestPage() {
               {aiOptStatus?.log && aiOptStatus.log.length > 0 && (
                 <div className="max-h-64 overflow-y-auto space-y-0.5 pt-2 border-t">
                   {aiOptStatus.log.map((line: string, i: number) => (
-                    <div key={i} className={`text-[10px] font-mono ${line.includes('★ NEW BEST') ? 'text-emerald-600 dark:text-emerald-400 font-bold' : line.startsWith('──') ? 'text-primary font-semibold mt-1' : 'text-muted-foreground'}`}>
+                    <div key={i} className={`text-[10px] font-mono ${line.includes('★ NEW BEST') ? 'text-emerald-600 dark:text-emerald-400 font-bold' : line.startsWith('──') ? 'text-primary font-semibold mt-1' : 'text-foreground/85'}`}>
                       {line}
                     </div>
                   ))}
