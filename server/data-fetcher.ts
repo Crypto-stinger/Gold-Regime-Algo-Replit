@@ -445,7 +445,7 @@ export async function fetchGVZData(): Promise<{ date: string; value: number }[]>
 
     if (fredKey) {
       const url = `https://api.stlouisfed.org/fred/series/observations?series_id=GVZCLS&observation_start=${startStr}&observation_end=${endStr}&api_key=${fredKey}&file_type=json`;
-      console.log(`[GVZ] Fetching from FRED JSON API: ${startStr} to ${endStr}`);
+      console.log(`Gold volatility (GVZ): fetching readings from ${startStr} to ${endStr} via FRED.`);
 
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 15000);
@@ -464,7 +464,7 @@ export async function fetchGVZData(): Promise<{ date: string; value: number }[]>
       }
     } else {
       const url = `https://fred.stlouisfed.org/graph/fredgraph.csv?id=GVZCLS&cosd=${startStr}&coed=${endStr}`;
-      console.log(`[GVZ] Fetching from FRED CSV: ${startStr} to ${endStr}`);
+      console.log(`Gold volatility (GVZ): falling back to CSV download from ${startStr} to ${endStr}.`);
 
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 15000);
@@ -488,7 +488,7 @@ export async function fetchGVZData(): Promise<{ date: string; value: number }[]>
       const inserted = await storage.upsertGVZData(data);
       cachedGVZ = data;
       lastGVZFetch = new Date().toISOString();
-      console.log(`[GVZ] Loaded ${data.length} data points (${inserted} upserted). Latest: ${data[data.length - 1].date} = ${data[data.length - 1].value}`);
+      console.log(`Gold volatility (GVZ): loaded ${data.length} readings (${inserted} new/updated). Most recent reading is ${data[data.length - 1].value} on ${data[data.length - 1].date}.`);
     } else {
       console.warn("[GVZ] No valid data from FRED");
     }
@@ -538,7 +538,7 @@ export async function fetchCOTData(): Promise<typeof cachedCOT> {
     startDate.setFullYear(startDate.getFullYear() - 5);
     const startStr = startDate.toISOString().split("T")[0];
     const url = `https://publicreporting.cftc.gov/resource/6dca-aqww.json?$where=commodity_name='GOLD' AND market_and_exchange_names='GOLD - COMMODITY EXCHANGE INC.' AND report_date_as_yyyy_mm_dd>'${startStr}'&$order=report_date_as_yyyy_mm_dd ASC&$limit=300`;
-    console.log(`[COT] Fetching from CFTC SODA API (Gold futures, last 5 years)...`);
+    console.log(`Commitments of Traders (COT): pulling the last 5 years of gold futures positioning from CFTC.`);
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 20000);
@@ -565,7 +565,7 @@ export async function fetchCOTData(): Promise<typeof cachedCOT> {
         commShort: 0,
       })));
       cachedCOT = data;
-      console.log(`[COT] Loaded ${data.length} weekly reports (${inserted} upserted). Latest: ${data[data.length - 1].date}, net=${data[data.length - 1].netPosition.toLocaleString()}`);
+      console.log(`Commitments of Traders (COT): loaded ${data.length} weekly reports (${inserted} new/updated). Most recent week ${data[data.length - 1].date} shows a net position of ${data[data.length - 1].netPosition.toLocaleString()} contracts.`);
     } else {
       console.warn("[COT] No valid data from CFTC");
     }
@@ -711,7 +711,7 @@ export async function fetchSGEData(): Promise<typeof cachedSGE> {
       const inserted = await storage.upsertSGEData(data);
       cachedSGE = data.map(d => ({ date: d.date, premium: d.premium, sgePriceUsd: d.sgePriceUsd, spotPriceUsd: d.spotPriceUsd, usdcnyRate: d.usdcnyRate }));
       lastSGEFetch = new Date().toISOString();
-      console.log(`[SGE] Loaded ${data.length} data points (${inserted} upserted). Latest: ${data[data.length - 1].date} premium=$${data[data.length - 1].premium.toFixed(2)}/oz`);
+      console.log(`Shanghai Gold Exchange (SGE): loaded ${data.length} daily premiums (${inserted} new/updated). Most recent reading is $${data[data.length - 1].premium.toFixed(2)}/oz on ${data[data.length - 1].date}.`);
     } else {
       console.warn("[SGE] No valid data computed");
     }
@@ -980,7 +980,7 @@ export function getDataFreshness(): { latestTimestamp: string | null; ageMinutes
 export async function autoRefreshIfStale(): Promise<boolean> {
   const freshness = getDataFreshness();
   if (!freshness.isStale) {
-    console.log(`[auto-refresh] Data is fresh (${freshness.ageMinutes} min old). No fetch needed.`);
+    console.log(`Auto-refresh: market data is still fresh (last updated ${freshness.ageMinutes} minutes ago). Nothing to fetch right now.`);
     return false;
   }
 
@@ -990,10 +990,10 @@ export async function autoRefreshIfStale(): Promise<boolean> {
     return false;
   }
 
-  console.log(`[auto-refresh] Data is stale (${freshness.ageMinutes} min old). Fetching fresh data...`);
+  console.log(`Auto-refresh: market data is ${freshness.ageMinutes} minutes old, so fetching fresh candles now.`);
   try {
     const result = await fetchAllTimeframes(apiKey);
-    console.log(`[auto-refresh] Fetched: M1=${result.m1}, M15=${result.m15}, H1=${result.h1}, H4=${result.h4}, Daily=${result.daily}`);
+    console.log(`Auto-refresh: got fresh candles — ${result.m1} 1-minute, ${result.m15} 15-minute, ${result.h1} 1-hour, ${result.h4} 4-hour, and ${result.daily} daily bars.`);
     if (result.errors.length > 0) {
       console.warn(`[auto-refresh] Partial failure (${result.errors.length} timeframe(s)):`, result.errors);
       reportWarning("data-fetch", `Auto-refresh partial failure: ${result.errors.join("; ")}`);

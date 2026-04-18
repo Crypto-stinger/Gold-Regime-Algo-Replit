@@ -41,6 +41,24 @@ export function log(message: string, source = "express") {
   console.log(`${formattedTime} [${source}] ${message}`);
 }
 
+const NOISY_GET_PATHS = new Set([
+  "/api/locked-params",
+  "/api/locked-params/changelog",
+  "/api/active-strategy-summary",
+  "/api/strategies/recommended",
+  "/api/backtests",
+  "/api/backtests/leaderboard",
+  "/api/market/status",
+  "/api/market/db-status",
+  "/api/chart-data",
+  "/api/live-trading/status",
+  "/api/live-trading/account-info",
+  "/api/ai/chat/history",
+  "/api/ai/auto-tune/status",
+  "/api/ai-optimize/progress",
+  "/api/batch-sweep/progress",
+]);
+
 app.use((req, res, next) => {
   const start = Date.now();
   const path = req.path;
@@ -54,15 +72,19 @@ app.use((req, res, next) => {
 
   res.on("finish", () => {
     const duration = Date.now() - start;
-    if (path.startsWith("/api")) {
-      let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
-      if (capturedJsonResponse) {
-        const jsonStr = JSON.stringify(capturedJsonResponse);
-        logLine += ` :: ${jsonStr.length > 500 ? jsonStr.substring(0, 500) + '...[truncated]' : jsonStr}`;
-      }
+    if (!path.startsWith("/api")) return;
 
-      log(logLine);
+    const isError = res.statusCode >= 400;
+    const isQuietGet = req.method === "GET" && NOISY_GET_PATHS.has(path) && !isError;
+    if (isQuietGet) return;
+
+    const slowTag = duration > 1000 ? " (slow)" : "";
+    let line = `${req.method} ${path} → ${res.statusCode} in ${duration}ms${slowTag}`;
+    if (isError && capturedJsonResponse) {
+      const msg = (capturedJsonResponse as any).message || JSON.stringify(capturedJsonResponse).slice(0, 200);
+      line += ` — ${msg}`;
     }
+    log(line);
   });
 
   next();
@@ -125,14 +147,14 @@ app.get("/healthz", (_req, res) => {
   const port = parseInt(process.env.PORT || "5000", 10);
 
   const shutdown = () => {
-    log("Shutting down gracefully...");
+    log("Shutdown signal received — closing things down cleanly.");
     httpServer.close(() => process.exit(0));
     setTimeout(() => process.exit(1), 3000);
   };
 
   if (process.env.NODE_ENV === "production") {
     process.on("SIGTERM", () => {
-      log("SIGTERM received in production — ignoring to stay alive", "keepalive");
+      log("Production got a shutdown signal — ignoring it on purpose so the live trader keeps running.", "keepalive");
     });
   } else {
     process.on("SIGTERM", shutdown);
@@ -140,11 +162,11 @@ app.get("/healthz", (_req, res) => {
   process.on("SIGINT", shutdown);
 
   process.on("unhandledRejection", (reason: any) => {
-    console.error("[unhandledRejection] Caught unhandled promise rejection:", reason?.message || reason);
+    console.error("Caught an unhandled promise rejection (something async failed without being awaited):", reason?.message || reason);
   });
 
   process.on("uncaughtException", (err: any) => {
-    console.error("[uncaughtException] Caught uncaught exception:", err?.message || err);
+    console.error("Caught an uncaught exception (an unexpected error escaped):", err?.message || err);
   });
 
   httpServer.listen(
@@ -154,11 +176,11 @@ app.get("/healthz", (_req, res) => {
       reusePort: true,
     },
     () => {
-      log(`serving on port ${port}`);
+      log(`Server is up and listening on port ${port}.`);
 
       loadCachedDataFromDB()
         .then(async (counts) => {
-          log(`Price DB loaded: ${counts.m1} M1, ${counts.m15} M15, ${counts.h1} H1, ${counts.h4} H4, ${counts.daily} Daily candles`, "startup");
+          log(`Loaded price history from the database — ${counts.m1} 1-minute, ${counts.m15} 15-minute, ${counts.h1} 1-hour, ${counts.h4} 4-hour, and ${counts.daily} daily candles ready to use.`, "startup");
           try {
             await storage.seedHistoricalTrades();
             await storage.seedCuratedStrategies();
@@ -167,38 +189,38 @@ app.get("/healthz", (_req, res) => {
           }
           const refreshed = await autoRefreshIfStale();
           if (refreshed) {
-            log(`Auto-refresh complete — data updated to latest`, "startup");
+            log(`Auto-refresh finished — price data is now up to date.`, "startup");
           }
           try {
             await fetchGVZData();
-            log(`GVZ data loaded`, "startup");
+            log(`Gold volatility readings (GVZ) are loaded and ready.`, "startup");
           } catch (err: any) {
-            log(`GVZ fetch failed: ${err.message}`, "startup");
+            log(`Couldn't load GVZ data — ${err.message}`, "startup");
           }
           try {
             await fetchCOTData();
-            log(`COT data loaded`, "startup");
+            log(`Commitments of Traders (COT) data is loaded and ready.`, "startup");
           } catch (err: any) {
-            log(`COT fetch failed: ${err.message}`, "startup");
+            log(`Couldn't load COT data — ${err.message}`, "startup");
           }
           try {
             await fetchSGEData();
-            log(`SGE premium data loaded`, "startup");
+            log(`Shanghai Gold Exchange (SGE) premium data is loaded and ready.`, "startup");
           } catch (err: any) {
-            log(`SGE fetch failed: ${err.message}`, "startup");
+            log(`Couldn't load SGE data — ${err.message}`, "startup");
           }
         })
         .catch((err: any) => {
-          log(`Failed to load/refresh price data: ${err.message}`, "startup");
+          log(`Hit a problem loading or refreshing price data — ${err.message}`, "startup");
         })
         .finally(async () => {
           const STARTUP_DELAY = process.env.NODE_ENV === "production" ? 60_000 : 5_000;
-          console.log(`[auto-connect] Waiting ${STARTUP_DELAY / 1000}s before first connection attempt...`);
+          console.log(`Auto-connect: waiting ${STARTUP_DELAY / 1000} seconds before the first attempt to connect to cTrader.`);
           setTimeout(async () => {
             try {
               await autoConnectAndTrade();
             } catch (err: any) {
-              log(`Auto-connect failed: ${err.message}`, "startup");
+              log(`Auto-connect to cTrader didn't succeed — ${err.message}`, "startup");
             }
           }, STARTUP_DELAY);
           startGoldviewfxScheduler();
@@ -209,10 +231,10 @@ app.get("/healthz", (_req, res) => {
             try {
               const refreshed = await autoRefreshIfStale();
               if (refreshed) {
-                log("Periodic data refresh complete — candle data updated", "auto-refresh");
+                log("Hourly refresh finished — candles are up to date.", "auto-refresh");
               }
             } catch (err: any) {
-              log(`Periodic data refresh failed: ${err.message}`, "auto-refresh");
+              log(`Hourly refresh hit a problem — ${err.message}`, "auto-refresh");
             }
           }, DATA_REFRESH_INTERVAL);
         });
@@ -225,14 +247,14 @@ app.get("/healthz", (_req, res) => {
           setInterval(() => {
             https.get(pingUrl, (res) => {
               res.resume();
-              log(`Keepalive ping OK (uptime: ${Math.floor(process.uptime())}s)`, "keepalive");
+              log(`Keepalive ping went through — server has been up for ${Math.floor(process.uptime())} seconds.`, "keepalive");
             }).on("error", (err) => {
-              log(`Keepalive ping failed: ${err.message}`, "keepalive");
+              log(`Keepalive ping couldn't reach the server — ${err.message}`, "keepalive");
             });
           }, KEEPALIVE_INTERVAL);
-          log(`External keepalive started: ${pingUrl} (every 4 min)`, "startup");
+          log(`Keepalive is active — pinging ${pingUrl} every 4 minutes to stop the server going idle.`, "startup");
         } else {
-          log("WARNING: No REPLIT_DOMAINS found, keepalive disabled", "startup");
+          log("Heads up — couldn't find a public domain, so the keepalive pings are switched off.", "startup");
         }
       }
     },

@@ -87,7 +87,7 @@ function addEvent(event: SystemEvent) {
 }
 
 function logFix(action: string, result: string) {
-  console.log(`[Watchdog] FIX ${action}: ${result}`);
+  console.log(`Watchdog: applied an automatic fix — "${action}". Result: ${result}.`);
   state.fixes.push({ timestamp: new Date(), action, result });
   if (state.fixes.length > MAX_FIXES) {
     state.fixes = state.fixes.slice(-MAX_FIXES);
@@ -192,7 +192,7 @@ async function autoFix() {
   const trader = getActiveLiveTrader();
 
   if (state.reconnectAttempts >= MAX_RECONNECT_ATTEMPTS && (Date.now() - lastReconnectReset) > RECONNECT_COOLDOWN_MS) {
-    console.log(`[Watchdog] Resetting reconnect counter after ${RECONNECT_COOLDOWN_MS / 60000}min cooldown — will retry cTrader connection`);
+    console.log(`Watchdog: cooldown finished after ${RECONNECT_COOLDOWN_MS / 60000} minutes — going to try reconnecting to cTrader.`);
     state.reconnectAttempts = 0;
     lastReconnectReset = Date.now();
   }
@@ -212,7 +212,7 @@ async function autoFix() {
     } catch (err: any) {
       logFix(label, `Failed: ${err.message}`);
       if (state.reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
-        console.log(`[Watchdog] All ${MAX_RECONNECT_ATTEMPTS} reconnect attempts exhausted. Will retry after ${RECONNECT_COOLDOWN_MS / 60000}min cooldown.`);
+        console.log(`Watchdog: all ${MAX_RECONNECT_ATTEMPTS} cTrader reconnect attempts have failed. Going quiet for ${RECONNECT_COOLDOWN_MS / 60000} minutes before trying again.`);
         lastReconnectReset = Date.now();
       }
     }
@@ -281,7 +281,7 @@ async function runWatchdogCycle() {
     const errors = checks.filter(c => c.status === "error");
 
     if (issues.length > 0) {
-      console.log(`[Watchdog] ${issues.length} issue(s): ${issues.map(e => `[${e.status.toUpperCase()}] ${e.name}: ${e.message}`).join(" | ")}`);
+      console.log(`Watchdog: spotted ${issues.length} issue(s) — ${issues.map(e => `${e.name} (${e.status}): ${e.message}`).join("; ")}`);
     }
 
     if (errors.length > 0 || pendingErrors.length > 0) {
@@ -331,7 +331,7 @@ function processStderrBuffer() {
       severity: "error",
       message: msg.substring(0, 200) + suffix,
     });
-    console.log(`[Watchdog] Captured stderr: [${source}] ${msg.substring(0, 150)}${suffix}`);
+    console.log(`Watchdog: caught an error from ${source} — ${msg.substring(0, 150)}${suffix}`);
   }
 }
 
@@ -365,7 +365,7 @@ export function startWatchdog() {
   setTimeout(() => runWatchdogCycle(), initialDelay);
 
   watchdogTimer = setInterval(runWatchdogCycle, WATCHDOG_INTERVAL);
-  console.log(`[Watchdog] Started — checking system health every ${WATCHDOG_INTERVAL / 1000}s with log self-monitoring`);
+  console.log(`Watchdog: now running — I'll check on the system every ${WATCHDOG_INTERVAL / 1000} seconds and watch the logs for trouble.`);
 }
 
 export function stopWatchdog() {

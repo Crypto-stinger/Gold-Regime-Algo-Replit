@@ -318,7 +318,7 @@ export async function runScoutCycle(): Promise<{ status: string; detail: string 
   cycleInProgress = true;
   lastCycleAt = new Date();
   lastCycleLog = [];
-  const log = (m: string) => { lastCycleLog.push(`[${new Date().toLocaleTimeString()}] ${m}`); console.log(`[AI-Scout] ${m}`); };
+  const log = (m: string) => { lastCycleLog.push(`[${new Date().toLocaleTimeString()}] ${m}`); console.log(`AI Scout: ${m}`); };
 
   try {
     const settings = await storage.getScoutSettings();
@@ -338,15 +338,15 @@ export async function runScoutCycle(): Promise<{ status: string; detail: string 
     log("Gathering market context...");
     const ctx = await gatherScoutContext();
     if (!ctx) {
-      log("Failed to gather context");
+      log("Couldn't pull together enough market context this cycle — skipping.");
       return { status: "error", detail: "No context" };
     }
 
-    log(`Calling LLM (price=$${ctx.currentPrice.toFixed(2)} regime=${ctx.regime} ATR=${ctx.indicators.atrH1.toFixed(2)} DXY=${ctx.dxy?.value ?? "n/a"})`);
+    log(`Asking the AI for a read on the market — gold is at $${ctx.currentPrice.toFixed(2)}, regime is "${ctx.regime}", ATR ${ctx.indicators.atrH1.toFixed(2)}, DXY ${ctx.dxy?.value ?? "unavailable"}.`);
     const proposal = await callScoutLLM(ctx);
 
     if (!proposal) {
-      log("LLM returned no_trade");
+      log("AI sees no clean trade setup right now — standing down.");
       await storage.saveAiOverride({
         mode: settings.mode, proposal: { decision: "no_trade" }, context: ctx,
         reasoning: "LLM declined — no high-conviction opportunity", confidence: 0,
@@ -355,11 +355,11 @@ export async function runScoutCycle(): Promise<{ status: string; detail: string 
       return { status: "no_trade", detail: "LLM declined" };
     }
 
-    log(`Proposal: ${proposal.side.toUpperCase()} @ $${proposal.entry.toFixed(2)} SL=$${proposal.stopLoss.toFixed(2)} TP=$${proposal.takeProfit.toFixed(2)} conf=${proposal.confidence.toFixed(2)} setup="${proposal.setupName}"`);
+    log(`AI proposes a ${proposal.side.toUpperCase()} at $${proposal.entry.toFixed(2)} (stop $${proposal.stopLoss.toFixed(2)}, target $${proposal.takeProfit.toFixed(2)}) — confidence ${(proposal.confidence * 100).toFixed(0)}%, setup "${proposal.setupName}".`);
 
     if (proposal.confidence < settings.minConfidence) {
       const reason = `Confidence ${proposal.confidence.toFixed(2)} below threshold ${settings.minConfidence}`;
-      log(`Rejected: ${reason}`);
+      log(`Rejecting the proposal — ${reason}.`);
       await storage.saveAiOverride({
         mode: settings.mode, proposal, context: ctx, reasoning: proposal.reasoning,
         confidence: proposal.confidence, executed: false, rejectionReason: reason, positionId: null,
@@ -369,7 +369,7 @@ export async function runScoutCycle(): Promise<{ status: string; detail: string 
 
     const guard = evaluateGuardrails(proposal, ctx);
     if (!guard.ok) {
-      log(`Guardrail blocked: ${guard.reason}`);
+      log(`Risk guardrail blocked the trade — ${guard.reason}.`);
       await storage.saveAiOverride({
         mode: settings.mode, proposal, context: ctx, reasoning: proposal.reasoning,
         confidence: proposal.confidence, executed: false, rejectionReason: guard.reason, positionId: null,
@@ -395,7 +395,7 @@ export async function runScoutCycle(): Promise<{ status: string; detail: string 
     });
 
     if (!result.success) {
-      log(`Execution failed: ${result.details}`);
+      log(`Tried to place the trade but it failed — ${result.details}.`);
       await storage.saveAiOverride({
         mode: "adaptive", proposal, context: ctx, reasoning: proposal.reasoning,
         confidence: proposal.confidence, executed: false, rejectionReason: result.details, positionId: null,
@@ -405,7 +405,7 @@ export async function runScoutCycle(): Promise<{ status: string; detail: string 
 
     const positions = (activeTrader as any).api?.currentPositions ?? [];
     const positionId = positions.length > 0 ? positions[0].positionId : null;
-    log(`Executed override trade ${positionId ? `(position ${positionId})` : "(no position id captured)"}`);
+    log(`Trade placed${positionId ? ` (cTrader position ${positionId})` : " (cTrader didn't return a position id)"}.`);
     await storage.saveAiOverride({
       mode: "adaptive", proposal, context: ctx, reasoning: proposal.reasoning,
       confidence: proposal.confidence, executed: true, rejectionReason: undefined, positionId,
@@ -424,7 +424,7 @@ export async function startScout() {
   if (scoutInterval) return;
   const settings = await storage.getScoutSettings();
   const intervalMs = Math.max(2, settings.intervalMinutes) * 60 * 1000;
-  console.log(`[AI-Scout] Starting cycle interval (${settings.intervalMinutes} min, mode=${settings.mode})`);
+  console.log(`AI Scout: starting up — will check the market every ${settings.intervalMinutes} minute(s) in "${settings.mode}" mode.`);
   scoutInterval = setInterval(() => { runScoutCycle().catch(e => console.error("[AI-Scout] cycle error:", e)); }, intervalMs);
   setTimeout(() => { runScoutCycle().catch(() => {}); }, 30 * 1000);
 }
