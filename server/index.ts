@@ -13,7 +13,7 @@ import { startWatchdog } from "./system-watchdog";
 // Brighten console output by a notch — wraps every log line in bright-white
 // ANSI so it stands out a little more in the workspace console without going
 // full bold/glaring.
-const BRIGHT = "\x1b[97m";
+const BRIGHT = "\x1b[38;2;220;230;255m";
 const RESET = "\x1b[0m";
 const _origLog = console.log.bind(console);
 const _origWarn = console.warn.bind(console);
