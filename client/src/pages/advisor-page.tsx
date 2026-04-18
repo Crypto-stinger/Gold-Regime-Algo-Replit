@@ -460,6 +460,33 @@ export default function AdvisorPage() {
     },
   });
 
+  const applyToLiveMutation = useMutation({
+    mutationFn: async ({ config, label }: { config: Record<string, any>; label: string }) => {
+      const { startDate, endDate, executionTimeframe, startingBalance, dataSource, ...params } = config;
+      params.leverage = 10;
+      params.maxDrawdownPct = 25;
+      params._source = "champion_apply";
+      params._rationale = `Applied from AI Leaderboard: ${label}`;
+      const res = await apiRequest("PUT", "/api/locked-params", params);
+      return await res.json();
+    },
+    onSuccess: (data: any, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/locked-params"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/locked-params/changelog"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/active-strategy-summary"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/live-trading/status"] });
+      const changed: string[] = data?._changedKeys ?? [];
+      if (changed.length === 0) {
+        toast({ title: "Already Active", description: `"${vars.label}" already matches your current live params — nothing to change.` });
+      } else {
+        toast({ title: "Applied to Live Trading", description: `${changed.length} param${changed.length === 1 ? "" : "s"} changed: ${changed.slice(0, 4).join(", ")}${changed.length > 4 ? "…" : ""}` });
+      }
+    },
+    onError: (err: any) => {
+      toast({ title: "Failed to apply to live", description: err.message, variant: "destructive" });
+    },
+  });
+
   const handleImplementConfig = (params: Record<string, any>, preserveDates = false) => {
     if (preserveDates && params.startDate && params.endDate) {
       localStorage.setItem("advisorSuggestedConfig", JSON.stringify(params));
@@ -900,11 +927,13 @@ export default function AdvisorPage() {
                             size="sm"
                             variant={isTop ? "default" : "outline"}
                             className={`h-5 text-[9px] px-2 ${isTop ? 'bg-amber-600 hover:bg-amber-700' : ''}`}
-                            onClick={() => handleImplementConfig(entry.config as any)}
+                            onClick={() => applyToLiveMutation.mutate({ config: entry.config as any, label: entry.label || `Strategy ${i + 1}` })}
+                            disabled={applyToLiveMutation.isPending}
                             data-testid={`button-implement-leaderboard-${i}`}
+                            title="Apply this strategy directly to live trading"
                           >
                             <ArrowRight className="w-2.5 h-2.5 mr-0.5" />
-                            Apply
+                            {applyToLiveMutation.isPending ? "..." : "Apply to Live"}
                           </Button>
                           <Button
                             size="sm"

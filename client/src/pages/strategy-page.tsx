@@ -79,16 +79,29 @@ export default function StrategyPage() {
       params.maxDrawdownPct = 25;
       params._source = "champion_apply";
       params._rationale = `Applied Champion strategy from Strategy page (${champion?.stats.returnPct}% return, ${champion?.stats.maxDrawdownPct}% DD)`;
-      await apiRequest("PUT", "/api/locked-params", params);
+      const res = await apiRequest("PUT", "/api/locked-params", params);
+      return await res.json();
     },
-    onSuccess: () => {
+    onSuccess: (data: any) => {
       queryClient.invalidateQueries({ queryKey: ["/api/locked-params"] });
       queryClient.invalidateQueries({ queryKey: ["/api/locked-params/changelog"] });
       queryClient.invalidateQueries({ queryKey: ["/api/active-strategy-summary"] });
-      toast({ title: "Strategy applied to live trading!", description: "Parameters updated. The live trader will use these settings." });
+      queryClient.invalidateQueries({ queryKey: ["/api/live-trading/status"] });
+      const changed: string[] = data?._changedKeys ?? [];
+      if (changed.length === 0) {
+        toast({
+          title: "Already Active",
+          description: "This strategy already matches your current live params — nothing to change.",
+        });
+      } else {
+        toast({
+          title: "Strategy Applied to Live",
+          description: `${changed.length} param${changed.length === 1 ? "" : "s"} changed: ${changed.slice(0, 4).join(", ")}${changed.length > 4 ? "…" : ""}`,
+        });
+      }
     },
-    onError: () => {
-      toast({ title: "Failed to apply strategy", variant: "destructive" });
+    onError: (err: any) => {
+      toast({ title: "Failed to apply strategy", description: err.message, variant: "destructive" });
     },
   });
 
