@@ -179,20 +179,30 @@ export default function StrategyCataloguePage() {
   const applyMutation = useMutation({
     mutationFn: async (strategy: SavedStrategy) => {
       const c = strategy.config as Record<string, any>;
-      await apiRequest("PUT", "/api/locked-params", {
+      const res = await apiRequest("PUT", "/api/locked-params", {
         ...c,
         _source: "champion_apply",
         _rationale: `Applied catalogue strategy: ${strategy.name} (${strategy.category})`,
       });
+      return await res.json();
     },
-    onSuccess: (_data, strategy) => {
+    onSuccess: (data: any, strategy) => {
       queryClient.invalidateQueries({ queryKey: ["/api/locked-params"] });
       queryClient.invalidateQueries({ queryKey: ["/api/locked-params/changelog"] });
       queryClient.invalidateQueries({ queryKey: ["/api/active-strategy-summary"] });
-      toast({
-        title: "Strategy Applied",
-        description: `"${strategy.name}" is now active on live trading.`,
-      });
+      queryClient.invalidateQueries({ queryKey: ["/api/live-trading/status"] });
+      const changed: string[] = data?._changedKeys ?? [];
+      if (changed.length === 0) {
+        toast({
+          title: "Already Active",
+          description: `"${strategy.name}" matches your current live params — nothing to change.`,
+        });
+      } else {
+        toast({
+          title: "Strategy Applied",
+          description: `"${strategy.name}" is now live. ${changed.length} param${changed.length === 1 ? "" : "s"} changed: ${changed.slice(0, 4).join(", ")}${changed.length > 4 ? "…" : ""}`,
+        });
+      }
       setApplyingId(null);
     },
     onError: (err: any) => {

@@ -425,7 +425,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       if (activeLiveTrader) {
         await activeLiveTrader.reloadLockedParams();
       }
-      res.json(updated);
+      res.json({ ...updated, _changedKeys: changedKeys, _changeCount: changedKeys.length });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
