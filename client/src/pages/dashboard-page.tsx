@@ -130,8 +130,17 @@ function DashboardStrategyCard({ params }: { params: Record<string, any> | undef
     queryKey: ["/api/ai-scout/settings"],
     refetchInterval: 30_000,
   });
+  const { data: activeSummary } = useQuery<{ activeStrategy: { name: string; category: string; stats: any } | null }>({
+    queryKey: ["/api/active-strategy-summary"],
+    refetchInterval: 30_000,
+  });
   const effective = params ?? lockedParams;
   if (!effective) return null;
+  const active = activeSummary?.activeStrategy;
+  const stratName = active?.name ?? "V10 Full Throttle";
+  const stratDesc = active
+    ? `Active strategy · ${Number(active.stats.returnPct).toFixed(0)}% return · ${Number(active.stats.winRate).toFixed(1)}% WR · ${Number(active.stats.maxDrawdownPct).toFixed(1)}% DD${active.category ? ` (${active.category})` : ""}`
+    : "Active strategy · 750% return · 88.9% WR · 10% DD (backtest baseline)";
 
   const tweakKeys = Object.keys(V10_FULL_THROTTLE_BASELINE).filter(k => {
     const cur = effective[k];
@@ -150,8 +159,8 @@ function DashboardStrategyCard({ params }: { params: Record<string, any> | undef
               <Target className="w-4 h-4 text-amber-500" />
             </div>
             <div>
-              <CardTitle className="text-base" data-testid="text-strategy-name">V10 Full Throttle</CardTitle>
-              <CardDescription className="text-xs">Active strategy · 750% return · 88.9% WR · 10% DD (backtest baseline)</CardDescription>
+              <CardTitle className="text-base" data-testid="text-strategy-name">{stratName}</CardTitle>
+              <CardDescription className="text-xs">{stratDesc}</CardDescription>
             </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">

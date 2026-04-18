@@ -222,8 +222,17 @@ const ActiveStrategyCard = memo(function ActiveStrategyCard({ params }: { params
     queryKey: ["/api/ai-scout/settings"],
     refetchInterval: 30_000,
   });
+  const { data: activeSummary } = useQuery<{ activeStrategy: { name: string; category: string; stats: any } | null }>({
+    queryKey: ["/api/active-strategy-summary"],
+    refetchInterval: 30_000,
+  });
 
   if (!params) return null;
+  const active = activeSummary?.activeStrategy;
+  const stratName = active?.name ?? "V10 Full Throttle";
+  const stratDesc = active
+    ? `${Number(active.stats.returnPct).toFixed(0)}% return · ${Number(active.stats.winRate).toFixed(1)}% WR · ${Number(active.stats.maxDrawdownPct).toFixed(1)}% DD${active.category ? ` (${active.category})` : ""}`
+    : "750% return · 88.9% WR · 10% DD (backtest baseline)";
 
   const tweaks: Array<{ key: string; current: any; baseline: any }> = [];
   for (const [key, baseline] of Object.entries(V10_FULL_THROTTLE_BASELINE)) {
@@ -253,8 +262,8 @@ const ActiveStrategyCard = memo(function ActiveStrategyCard({ params }: { params
           </div>
           <div>
             <div className="text-[10px] uppercase tracking-widest text-[#8899aa]">Active Strategy</div>
-            <div className="text-lg font-bold text-white" data-testid="text-strategy-name">V10 Full Throttle</div>
-            <div className="text-[10px] text-[#667788]">750% return · 88.9% WR · 10% DD (backtest baseline)</div>
+            <div className="text-lg font-bold text-white" data-testid="text-strategy-name">{stratName}</div>
+            <div className="text-[10px] text-[#667788]">{stratDesc}</div>
           </div>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
