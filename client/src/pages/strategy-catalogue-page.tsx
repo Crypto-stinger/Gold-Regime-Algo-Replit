@@ -213,12 +213,24 @@ export default function StrategyCataloguePage() {
     },
   });
 
-  const isStrategyActive = (strategy: SavedStrategy): boolean => {
+  const configMatchesActive = (strategy: SavedStrategy): boolean => {
     if (!activeParams) return false;
     const c = strategy.config as Record<string, any>;
     const keys = ["riskPerTradePct", "rewardRatio", "atrStopMultiplier", "entryWindowBars", "sessionMode",
       "reduceSizeAfterLoss", "atrRiskScaleEnabled", "secondTradeRiskFactor", "trailingStopEnabled"];
     return keys.every(k => String(activeParams[k]) === String(c[k]));
+  };
+
+  const appliedId = activeParams?._appliedStrategyId as string | undefined;
+  const appliedName = activeParams?._appliedStrategyName as string | undefined;
+  const anyExplicitMatch = (strategies || []).some(s => (appliedId && s.id === appliedId) || (appliedName && s.name === appliedName));
+
+  const isStrategyActive = (strategy: SavedStrategy): boolean => {
+    if (!activeParams) return false;
+    if (appliedId && strategy.id === appliedId) return configMatchesActive(strategy);
+    if (appliedName && strategy.name === appliedName) return configMatchesActive(strategy);
+    if (anyExplicitMatch) return false;
+    return configMatchesActive(strategy);
   };
 
   const grouped = categoryOrder.map(cat => ({
