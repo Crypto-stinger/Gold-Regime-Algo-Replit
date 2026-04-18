@@ -992,7 +992,10 @@ export class DatabaseStorage implements IStorage {
   async seedCuratedStrategies(): Promise<void> {
     await priceTableReady;
     const { rows } = await queryWithRetry(`SELECT id FROM saved_strategies WHERE id LIKE 'strat-1775982%' LIMIT 1`);
-    if (rows.length > 0) return;
+    if (rows.length > 0) {
+      await this.seedHillClimbChampion();
+      return;
+    }
     console.log("[seed] Curated strategies not found — inserting 9 strategy catalogue entries");
     const strategies = [
       { id: "strat-1775982963975-r37w7z", name: "Conservative Guardian", category: "Low Risk", config: {"lotSize":0.01,"leverage":10,"atrPeriod":14,"wickRatio":0.35,"minRangeATR":1.5,"rewardRatio":4,"sessionMode":"London","newsAfterMin":30,"retestBuffer":12,"spreadPoints":0.3,"atrStopPeriod":14,"newsBeforeMin":30,"maxDrawdownPct":25,"rangeWidthBars":6,"slippagePoints":0.1,"entryWindowBars":0,"gapCooldownBars":2,"gapThresholdAtr":0.5,"maxDailyLossPct":2,"maxTradesPerDay":7,"midpointBandPct":0.08,"riskPerTradePct":1.5,"startingBalance":3000,"commissionPerLot":0,"gapFilterEnabled":true,"maxTrendATRRatio":5,"atrStopMultiplier":2,"sessionORBEnabled":true,"atrRiskScaleFactor":0.65,"expansionThreshold":1.06,"atrRiskScaleEnabled":true,"reduceSizeAfterLoss":true,"trailingStopEnabled":false,"compressionThreshold":0.008,"maxConsecutiveLosses":4,"postLossCooldownBars":2,"trailingStopTriggerR":1,"atrRiskScaleThreshold":1.25,"secondTradeRiskFactor":0.75,"reducedRiskPerTradePct":0.5}, stats: {"winRate":61.5,"returnPct":37.48,"returnPerDD":19.1,"totalTrades":13,"profitFactor":7.72,"maxDrawdownPct":1.96}, notes: "1.5% risk per trade with all safety nets active. Lowest drawdown, steady compounding. Best for capital preservation.", created_at: "2026-04-12 08:36:03.975+00" },
@@ -1013,6 +1016,22 @@ export class DatabaseStorage implements IStorage {
       );
     }
     console.log("[seed] 9 curated strategies seeded successfully");
+    await this.seedHillClimbChampion();
+  }
+
+  async seedHillClimbChampion(): Promise<void> {
+    const { rows } = await queryWithRetry(`SELECT id FROM saved_strategies WHERE id='climb-1776261572795-xftb' LIMIT 1`);
+    if (rows.length > 0) return;
+    console.log("[seed] Hill-Climb Champion not found — inserting");
+    const config = {"endDate":"2026-04-02","lotSize":0.01,"leverage":20,"atrPeriod":14,"rsiPeriod":14,"startDate":"2026-01-01","wickRatio":0.35,"cotEnabled":false,"gvzEnabled":false,"hmmEnabled":false,"sgeEnabled":false,"minRangeATR":1.5,"rewardRatio":4,"rsiOversold":30,"sessionMode":"London","newsAfterMin":30,"peakHoursUTC":[],"retestBuffer":12,"spreadPoints":0.3,"strategyMode":"regime","atrStopPeriod":14,"avoidHoursUTC":[21,22,23,0],"newsBeforeMin":30,"rsiOverbought":70,"maxDrawdownPct":25,"rangeWidthBars":6,"rsiRewardRatio":0,"slippagePoints":0.1,"entryWindowBars":2,"gapCooldownBars":2,"gapThresholdAtr":0.5,"maxDailyLossPct":8,"maxDailyLossUSD":500,"maxTradesPerDay":7,"midpointBandPct":0.08,"mrsGarchEnabled":false,"riskPerTradePct":10,"startingBalance":3000,"commissionPerLot":0,"gapFilterEnabled":true,"maxTrendATRRatio":5,"peakHoursEnabled":false,"atrStopMultiplier":2,"avoidHoursEnabled":false,"gvzRangeThreshold":25,"gvzTrendThreshold":75,"sessionORBEnabled":true,"volumeProfileBins":24,"vpPocProximityPct":0.15,"atrRiskScaleFactor":0.65,"executionTimeframe":"1h","expansionThreshold":1.06,"mrsGarchVolScaling":false,"atrRiskScaleEnabled":false,"cotBearishThreshold":25,"cotBullishThreshold":75,"ema200FilterEnabled":false,"reduceSizeAfterLoss":false,"sgeBearishThreshold":-5,"sgeBullishThreshold":10,"trailingStopEnabled":false,"volumeProfilePeriod":50,"compressionThreshold":0.008,"maxConsecutiveLosses":6,"postLossCooldownBars":2,"regimeAdaptiveSizing":false,"trailingStopTriggerR":1,"volumeProfileEnabled":false,"atrRiskScaleThreshold":1.25,"secondTradeRiskFactor":1,"hmmConfidenceThreshold":0.85,"reducedRiskPerTradePct":0.5,"mrsGarchLowVolThreshold":25,"regimeAdaptiveSizingCap":1.25,"mrsGarchHighVolThreshold":75,"regimeAdaptiveAtrLookback":60,"volumeProfileValueAreaPct":70};
+    const stats = {"avgR":0,"wins":0,"losses":0,"netPnl":0,"winRate":88.9,"rangePnl":0,"trendPnl":0,"rangeWins":0,"returnPct":993.38,"trendWins":0,"maxDrawdown":0,"rangeLosses":0,"rangeTrades":0,"totalTrades":9,"trendLosses":0,"trendTrades":0,"finalBalance":0,"profitFactor":32.43,"rangeWinRate":0,"trendWinRate":0,"avgHoldingBars":0,"maxDrawdownPct":9.99,"consecutiveWins":0,"noTradeBarCount":0,"consecutiveLosses":0};
+    const notes = "NEW HIGH-RISK CHAMPION — beats Full Throttle. 993% return with sub-10% drawdown. Same execution profile as Full Throttle (10% risk, RR 4:1, 2h London entry, ATR 2x stop) but discovered via hill-climb optimisation: identical risk class, ~32% more return for the same drawdown. 9 trades, 88.9% win rate, PF 32.4.";
+    await queryWithRetry(
+      `INSERT INTO saved_strategies (id, name, category, config, stats, notes, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, NOW()) ON CONFLICT (id) DO NOTHING`,
+      ["climb-1776261572795-xftb", "Hill-Climb Champion", "High Risk", JSON.stringify(config), JSON.stringify(stats), notes]
+    );
+    console.log("[seed] Hill-Climb Champion seeded successfully");
   }
 
   async insertLiveTrade(trade: {
