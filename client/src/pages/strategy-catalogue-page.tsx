@@ -180,27 +180,7 @@ export default function StrategyCataloguePage() {
     mutationFn: async (strategy: SavedStrategy) => {
       const c = strategy.config as Record<string, any>;
       await apiRequest("PUT", "/api/locked-params", {
-        riskPerTradePct: c.riskPerTradePct,
-        rewardRatio: c.rewardRatio,
-        atrStopMultiplier: c.atrStopMultiplier,
-        entryWindowBars: c.entryWindowBars,
-        sessionMode: c.sessionMode,
-        maxTradesPerDay: c.maxTradesPerDay,
-        maxDailyLossPct: c.maxDailyLossPct,
-        maxConsecutiveLosses: c.maxConsecutiveLosses,
-        reduceSizeAfterLoss: c.reduceSizeAfterLoss,
-        reducedRiskPerTradePct: c.reducedRiskPerTradePct,
-        atrRiskScaleEnabled: c.atrRiskScaleEnabled,
-        atrRiskScaleFactor: c.atrRiskScaleFactor,
-        atrRiskScaleThreshold: c.atrRiskScaleThreshold,
-        secondTradeRiskFactor: c.secondTradeRiskFactor,
-        trailingStopEnabled: c.trailingStopEnabled,
-        trailingStopTriggerR: c.trailingStopTriggerR,
-        compressionThreshold: c.compressionThreshold,
-        expansionThreshold: c.expansionThreshold,
-        wickRatio: c.wickRatio,
-        minRangeATR: c.minRangeATR,
-        postLossCooldownBars: c.postLossCooldownBars,
+        ...c,
         _source: "champion_apply",
         _rationale: `Applied catalogue strategy: ${strategy.name} (${strategy.category})`,
       });

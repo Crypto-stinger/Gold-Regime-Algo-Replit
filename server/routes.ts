@@ -333,7 +333,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const changelog = await storage.listParamChangelog(1);
       const lastChange = changelog.length > 0 ? changelog[0] : null;
       const results = await storage.listBacktestResults();
-      const keyParams = ['rewardRatio', 'atrStopMultiplier', 'compressionThreshold', 'expansionThreshold', 'riskPerTradePct', 'sessionMode', 'entryWindowBars', 'reduceSizeAfterLoss', 'atrRiskScaleEnabled', 'secondTradeRiskFactor'];
+      const keyParams = [
+        'rewardRatio', 'atrStopMultiplier', 'compressionThreshold', 'expansionThreshold',
+        'riskPerTradePct', 'sessionMode', 'entryWindowBars', 'rangeWidthBars', 'midpointBandPct',
+        'wickRatio', 'reduceSizeAfterLoss', 'atrRiskScaleEnabled', 'secondTradeRiskFactor',
+        'trailingStopEnabled', 'trailingStopTriggerR', 'maxDailyLossPct', 'maxConsecutiveLosses',
+        'maxTradesPerDay',
+      ];
       const matchingBacktest = results.find(r => {
         const cfg = r.config as Record<string, any>;
         return keyParams.every(k => String(cfg[k]) === String(params[k]));
