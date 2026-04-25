@@ -20,6 +20,7 @@ import { CTraderAPI, type CTraderConfig } from "./ctrader-api";
 import { LiveTrader, registerLiveTrader } from "./live-trader";
 import { getLockedParams, updateLockedParams, invalidateLockedParamsCache } from "./locked-params";
 import { getWatchdogStatus } from "./system-watchdog";
+import { getActiveAccessToken, getActiveRefreshToken, refreshAccessToken, isTokenExpiredError } from "./ctrader-token-manager";
 
 let activeCTraderAPI: CTraderAPI | null = null;
 let activeLiveTrader: LiveTrader | null = null;
@@ -62,11 +63,10 @@ export async function autoConnectAndTrade(): Promise<void> {
 
   const clientId = process.env.CTRADER_CLIENT_ID;
   const clientSecret = process.env.CTRADER_CLIENT_SECRET;
-  const accessToken = process.env.CTRADER_ACCESS_TOKEN;
   const accountId = process.env.CTRADER_ACCOUNT_ID;
   const autoTrade = process.env.CTRADER_AUTO_TRADE;
 
-  if (!clientId || !clientSecret || !accessToken || !accountId) {
+  if (!clientId || !clientSecret || !accountId) {
     console.log("[auto-connect] cTrader credentials not fully configured — skipping auto-connect");
     return;
   }
@@ -82,29 +82,37 @@ export async function autoConnectAndTrade(): Promise<void> {
     return;
   }
 
-  connectionInProgress = true;
-  const config: CTraderConfig = {
-    clientId: clientId.trim(),
-    clientSecret: clientSecret.trim(),
-    accessToken: accessToken.trim(),
-    accountId: parsedAccountId,
-    isLive: process.env.CTRADER_IS_LIVE === "true",
-  };
+  let accessToken = await getActiveAccessToken();
+  if (!accessToken) {
+    console.log("[auto-connect] No cTrader access token found — skipping auto-connect");
+    return;
+  }
 
+  connectionInProgress = true;
   const MAX_RETRIES = 3;
+  let tokenRefreshed = false;
+
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
     lastConnectionAttempt = Date.now();
     try {
       console.log(`[auto-connect] Connecting to cTrader (attempt ${attempt}/${MAX_RETRIES})...`);
+
+      const config: CTraderConfig = {
+        clientId: clientId.trim(),
+        clientSecret: clientSecret.trim(),
+        accessToken: accessToken!,
+        accountId: parsedAccountId,
+        isLive: process.env.CTRADER_IS_LIVE === "true",
+      };
 
       activeCTraderAPI = new CTraderAPI(config);
       await activeCTraderAPI.connect();
 
       const symbolId = await activeCTraderAPI.findXAUUSDSymbol();
       await activeCTraderAPI.subscribeSpots(symbolId);
-      const trader = await activeCTraderAPI.getTraderInfo();
+      await activeCTraderAPI.getTraderInfo();
 
-      console.log(`[auto-connect] Connected to cTrader successfully. Account: ${config.accountId}, Balance: ${activeCTraderAPI.getStatus().balance ?? "N/A"}`);
+      console.log(`[auto-connect] Connected to cTrader successfully. Account: ${parsedAccountId}, Balance: ${activeCTraderAPI.getStatus().balance ?? "N/A"}`);
 
       console.log("[auto-connect] Starting live trader...");
       activeLiveTrader = new LiveTrader(activeCTraderAPI);
@@ -135,6 +143,20 @@ export async function autoConnectAndTrade(): Promise<void> {
       if (activeCTraderAPI) {
         try { activeCTraderAPI.disconnect(); } catch {}
         activeCTraderAPI = null;
+      }
+
+      if (isTokenExpiredError(err) && !tokenRefreshed) {
+        try {
+          const refreshed = await refreshAccessToken(clientId.trim(), clientSecret.trim());
+          accessToken = refreshed.accessToken;
+          tokenRefreshed = true;
+          console.log("[auto-connect] Token refreshed — retrying connection immediately...");
+          continue;
+        } catch (refreshErr: any) {
+          console.error(`[auto-connect] Token refresh failed: ${refreshErr.message}`);
+          console.error("[auto-connect] Please add CTRADER_REFRESH_TOKEN to your secrets and restart.");
+          break;
+        }
       }
 
       if (isRateLimited(err)) {
@@ -2639,12 +2661,18 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
   // ─── Live Trading Engine ─────────────────────────────────────────
 
   app.get("/api/live-trading/credentials-status", async (req, res) => {
+    const [activeAccessToken, activeRefreshToken] = await Promise.all([
+      getActiveAccessToken(),
+      getActiveRefreshToken(),
+    ]);
     res.json({
       hasClientId: !!process.env.CTRADER_CLIENT_ID,
       hasClientSecret: !!process.env.CTRADER_CLIENT_SECRET,
-      hasAccessToken: !!process.env.CTRADER_ACCESS_TOKEN,
+      hasAccessToken: !!activeAccessToken,
+      hasRefreshToken: !!activeRefreshToken,
       hasAccountId: !!process.env.CTRADER_ACCOUNT_ID,
-      allConfigured: !!(process.env.CTRADER_CLIENT_ID && process.env.CTRADER_CLIENT_SECRET && process.env.CTRADER_ACCESS_TOKEN && process.env.CTRADER_ACCOUNT_ID),
+      allConfigured: !!(process.env.CTRADER_CLIENT_ID && process.env.CTRADER_CLIENT_SECRET && activeAccessToken && process.env.CTRADER_ACCOUNT_ID),
+      autoRefreshEnabled: !!activeRefreshToken,
     });
   });
 
@@ -2696,12 +2724,16 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
 
       const clientId = req.body.clientId || process.env.CTRADER_CLIENT_ID;
       const clientSecret = req.body.clientSecret || process.env.CTRADER_CLIENT_SECRET;
-      const accessToken = req.body.accessToken || process.env.CTRADER_ACCESS_TOKEN;
       const accountId = req.body.accountId || process.env.CTRADER_ACCOUNT_ID;
       const isLive = req.body.isLive;
 
-      if (!clientId || !clientSecret || !accessToken || !accountId) {
-        return res.status(400).json({ error: "Missing required fields: clientId, clientSecret, accessToken, accountId. Set them as environment secrets or provide in request." });
+      if (!clientId || !clientSecret || !accountId) {
+        return res.status(400).json({ error: "Missing required fields: clientId, clientSecret, accountId. Set them as environment secrets or provide in request." });
+      }
+
+      let accessToken: string = req.body.accessToken || (await getActiveAccessToken()) || "";
+      if (!accessToken) {
+        return res.status(400).json({ error: "No cTrader access token found. Set CTRADER_ACCESS_TOKEN in secrets." });
       }
 
       connectionInProgress = true;
@@ -2717,27 +2749,43 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
         return res.status(400).json({ error: "Invalid accountId — must be a positive number" });
       }
 
-      const config: CTraderConfig = {
-        clientId: String(clientId).trim(),
-        clientSecret: String(clientSecret).trim(),
-        accessToken: String(accessToken).trim(),
-        accountId: parsedAccountId,
-        isLive: isLive === true,
+      const tryConnect = async (token: string) => {
+        const config: CTraderConfig = {
+          clientId: String(clientId).trim(),
+          clientSecret: String(clientSecret).trim(),
+          accessToken: token.trim(),
+          accountId: parsedAccountId,
+          isLive: isLive === true,
+        };
+        activeCTraderAPI = new CTraderAPI(config);
+        await activeCTraderAPI.connect();
+        const symbolId = await activeCTraderAPI.findXAUUSDSymbol();
+        await activeCTraderAPI.subscribeSpots(symbolId);
+        await activeCTraderAPI.getTraderInfo();
+        return symbolId;
       };
 
-      activeCTraderAPI = new CTraderAPI(config);
-      await activeCTraderAPI.connect();
-
-      const symbolId = await activeCTraderAPI.findXAUUSDSymbol();
-      await activeCTraderAPI.subscribeSpots(symbolId);
-      const trader = await activeCTraderAPI.getTraderInfo();
+      let symbolId: number;
+      try {
+        symbolId = await tryConnect(accessToken);
+      } catch (firstErr: any) {
+        if (isTokenExpiredError(firstErr)) {
+          console.log("[manual-connect] Token expired — attempting automatic refresh...");
+          if (activeCTraderAPI) { try { activeCTraderAPI.disconnect(); } catch {} activeCTraderAPI = null; }
+          const refreshed = await refreshAccessToken(String(clientId).trim(), String(clientSecret).trim());
+          accessToken = refreshed.accessToken;
+          symbolId = await tryConnect(accessToken);
+        } else {
+          throw firstErr;
+        }
+      }
 
       connectionInProgress = false;
       res.json({
         success: true,
         symbolId,
-        accountId: config.accountId,
-        isLive: config.isLive,
+        accountId: parsedAccountId,
+        isLive: isLive === true,
         balance: activeCTraderAPI?.getStatus().balance ?? null,
         currency: "USD",
       });

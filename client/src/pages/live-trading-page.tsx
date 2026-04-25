@@ -401,8 +401,10 @@ export default function LiveTradingPage() {
     hasClientId: boolean;
     hasClientSecret: boolean;
     hasAccessToken: boolean;
+    hasRefreshToken: boolean;
     hasAccountId: boolean;
     allConfigured: boolean;
+    autoRefreshEnabled: boolean;
   }>({
     queryKey: ["/api/live-trading/credentials-status"],
     staleTime: 60000,
@@ -709,7 +711,14 @@ export default function LiveTradingPage() {
               <div className="space-y-4">
                 <div className="flex items-center gap-3 p-3 rounded-lg" style={{ background: "rgba(0,255,136,0.05)", border: "1px solid rgba(0,255,136,0.15)" }}>
                   <CheckCircle className="w-4 h-4 text-[#00ff88] shrink-0" />
-                  <span className="text-sm text-[#aabbcc]">API credentials configured from server secrets. Ready to connect.</span>
+                  <div className="flex flex-col gap-1">
+                    <span className="text-sm text-[#aabbcc]">API credentials configured from server secrets. Ready to connect.</span>
+                    {credStatus?.autoRefreshEnabled ? (
+                      <span className="text-xs text-[#00ff88]">Auto-refresh enabled — token will renew automatically when it expires.</span>
+                    ) : (
+                      <span className="text-xs text-[#ffaa44]">No refresh token found — add CTRADER_REFRESH_TOKEN to secrets to enable auto-renewal.</span>
+                    )}
+                  </div>
                 </div>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
