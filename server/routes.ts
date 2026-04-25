@@ -20,7 +20,7 @@ import { CTraderAPI, type CTraderConfig } from "./ctrader-api";
 import { LiveTrader, registerLiveTrader } from "./live-trader";
 import { getLockedParams, updateLockedParams, invalidateLockedParamsCache } from "./locked-params";
 import { getWatchdogStatus } from "./system-watchdog";
-import { getActiveAccessToken, getActiveRefreshToken, refreshAccessToken, isTokenExpiredError } from "./ctrader-token-manager";
+import { getActiveAccessToken, getActiveRefreshToken, refreshAccessToken, saveTokens, isTokenExpiredError } from "./ctrader-token-manager";
 
 let activeCTraderAPI: CTraderAPI | null = null;
 let activeLiveTrader: LiveTrader | null = null;
@@ -2557,14 +2557,21 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
 
   // ─── cTrader OAuth2 Authorization Flow ──────────────────────────
 
+  function getOAuthRedirectUri(req: any): string {
+    const productionDomain = process.env.CTRADER_OAUTH_REDIRECT_HOST || process.env.PRODUCTION_DOMAIN;
+    if (productionDomain) return `https://${productionDomain}/oauth/callback`;
+    const host = req.get("host") || "localhost:5000";
+    const scheme = host.includes("localhost") ? "http" : "https";
+    return `${scheme}://${host}/oauth/callback`;
+  }
+
   app.get("/api/ctrader/auth-url", async (req, res) => {
     const clientId = process.env.CTRADER_CLIENT_ID;
     if (!clientId) {
       return res.status(400).json({ error: "CTRADER_CLIENT_ID not configured" });
     }
-    const host = process.env.REPLIT_DEV_DOMAIN || req.get("host") || "localhost:5000";
-    const redirectUri = `https://${host}/oauth/callback`;
-    const authUrl = `https://openapi.ctrader.com/apps/auth?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=trading`;
+    const redirectUri = getOAuthRedirectUri(req);
+    const authUrl = `https://connect.spotware.com/apps/auth?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=trading&response_type=code`;
     res.json({ authUrl, redirectUri });
   });
 
@@ -2580,45 +2587,51 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
       return res.status(400).send("Missing CTRADER_CLIENT_ID or CTRADER_CLIENT_SECRET.");
     }
 
-    const host = process.env.REPLIT_DEV_DOMAIN || req.get("host") || "localhost:5000";
-    const redirectUri = `https://${host}/oauth/callback`;
+    const redirectUri = getOAuthRedirectUri(req);
 
     try {
-      const tokenUrl = `https://openapi.ctrader.com/apps/token?grant_type=authorization_code&code=${encodeURIComponent(code)}&redirect_uri=${encodeURIComponent(redirectUri)}&client_id=${encodeURIComponent(clientId)}&client_secret=${encodeURIComponent(clientSecret)}`;
-      const tokenRes = await fetch(tokenUrl, {
-        method: "GET",
-        headers: { "Accept": "application/json", "Content-Type": "application/json" },
+      const body = new URLSearchParams({
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: redirectUri,
+        client_id: clientId,
+        client_secret: clientSecret,
+      });
+      const tokenRes = await fetch("https://connect.spotware.com/apps/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: body.toString(),
       });
       const tokenData = await tokenRes.json() as any;
 
-      if (tokenData.errorCode) {
-        return res.status(400).send(`cTrader token error: ${tokenData.errorCode} - ${tokenData.description || "Unknown error"}`);
+      if (tokenData.errorCode || !tokenData.accessToken) {
+        return res.status(400).send(`cTrader token error: ${tokenData.errorCode || "no access token"} — ${tokenData.description || JSON.stringify(tokenData)}`);
       }
 
-      if (!tokenData.accessToken) {
-        return res.status(400).send(`Unexpected token response: ${JSON.stringify(tokenData)}`);
-      }
+      const newAccessToken: string = tokenData.accessToken;
+      const newRefreshToken: string = tokenData.refreshToken || "";
 
-      process.env.CTRADER_ACCESS_TOKEN = tokenData.accessToken;
-      if (tokenData.refreshToken) {
-        process.env.CTRADER_REFRESH_TOKEN = tokenData.refreshToken;
-      }
+      await saveTokens(newAccessToken, newRefreshToken);
 
-      console.log(`[cTrader OAuth] Token obtained. Expires in ${tokenData.expiresIn}s (~${Math.round((tokenData.expiresIn || 0) / 86400)} days)`);
+      const expiryDays = Math.round((tokenData.expiresIn || 0) / 86400);
+      console.log(`[cTrader OAuth] New token saved to DB. Expires in ~${expiryDays} days. Triggering auto-reconnect...`);
 
-      res.send(`
+      setTimeout(() => autoConnectAndTrade().catch(() => {}), 2000);
+
+      res.send(`<!DOCTYPE html>
         <html>
-        <head><title>cTrader Authorization Complete</title></head>
-        <body style="font-family:system-ui;background:#1a1a2e;color:#e0e0e0;display:flex;align-items:center;justify-content:center;height:100vh;margin:0">
-          <div style="text-align:center;max-width:500px;padding:40px">
-            <h1 style="color:#10b981">✓ Authorization Successful</h1>
-            <p>Access token obtained and stored. Expires in ~${Math.round((tokenData.expiresIn || 0) / 86400)} days.</p>
-            <p style="color:#888">You can close this tab and return to Gold Regime Lab.</p>
-            <p style="margin-top:20px;font-size:12px;color:#666">Next: Go to the Live Trading page or Admin to discover and connect your accounts.</p>
+        <head><title>cTrader Authorized</title></head>
+        <body style="font-family:system-ui;background:#0d0d14;color:#e0e0e0;display:flex;align-items:center;justify-content:center;height:100vh;margin:0">
+          <div style="text-align:center;max-width:480px;padding:40px">
+            <div style="font-size:48px;margin-bottom:16px">✓</div>
+            <h1 style="color:#00ff88;font-size:22px;margin-bottom:12px">Authorization Successful</h1>
+            <p style="color:#aabbcc;margin-bottom:8px">New tokens saved. The app is reconnecting to cTrader now.</p>
+            <p style="color:#667788;font-size:13px">Expires in ~${expiryDays} days — will auto-renew when needed.</p>
+            <p style="margin-top:28px;font-size:13px;color:#00e5ff;cursor:pointer" onclick="window.close()">You can close this tab ✕</p>
           </div>
+          <script>setTimeout(()=>window.close(),4000);</script>
         </body>
-        </html>
-      `);
+        </html>`);
     } catch (err: any) {
       console.error("[cTrader OAuth] Token exchange failed:", err.message);
       res.status(500).send(`Token exchange failed: ${err.message}`);
@@ -2628,31 +2641,12 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
   app.post("/api/ctrader/refresh-token", async (req, res) => {
     const clientId = process.env.CTRADER_CLIENT_ID;
     const clientSecret = process.env.CTRADER_CLIENT_SECRET;
-    const refreshToken = process.env.CTRADER_REFRESH_TOKEN;
-
-    if (!clientId || !clientSecret || !refreshToken) {
-      return res.status(400).json({ error: "Missing credentials or refresh token. Please re-authorize." });
+    if (!clientId || !clientSecret) {
+      return res.status(400).json({ error: "Missing CTRADER_CLIENT_ID or CTRADER_CLIENT_SECRET." });
     }
-
     try {
-      const tokenUrl = `https://openapi.ctrader.com/apps/token?grant_type=refresh_token&refresh_token=${encodeURIComponent(refreshToken)}&client_id=${encodeURIComponent(clientId)}&client_secret=${encodeURIComponent(clientSecret)}`;
-      const tokenRes = await fetch(tokenUrl, {
-        method: "GET",
-        headers: { "Accept": "application/json", "Content-Type": "application/json" },
-      });
-      const tokenData = await tokenRes.json() as any;
-
-      if (tokenData.errorCode || !tokenData.accessToken) {
-        return res.status(400).json({ error: tokenData.errorCode || "Token refresh failed", description: tokenData.description });
-      }
-
-      process.env.CTRADER_ACCESS_TOKEN = tokenData.accessToken;
-      if (tokenData.refreshToken) {
-        process.env.CTRADER_REFRESH_TOKEN = tokenData.refreshToken;
-      }
-
-      console.log(`[cTrader OAuth] Token refreshed. Expires in ${tokenData.expiresIn}s`);
-      res.json({ success: true, expiresIn: tokenData.expiresIn });
+      const refreshed = await refreshAccessToken(clientId.trim(), clientSecret.trim());
+      res.json({ success: true, message: "Token refreshed and saved to DB." });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }

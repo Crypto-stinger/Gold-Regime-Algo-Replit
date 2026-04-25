@@ -709,16 +709,33 @@ export default function LiveTradingPage() {
             </div>
             {serverCredsReady ? (
               <div className="space-y-4">
-                <div className="flex items-center gap-3 p-3 rounded-lg" style={{ background: "rgba(0,255,136,0.05)", border: "1px solid rgba(0,255,136,0.15)" }}>
-                  <CheckCircle className="w-4 h-4 text-[#00ff88] shrink-0" />
-                  <div className="flex flex-col gap-1">
+                <div className="flex items-start gap-3 p-3 rounded-lg" style={{ background: "rgba(0,255,136,0.05)", border: "1px solid rgba(0,255,136,0.15)" }}>
+                  <CheckCircle className="w-4 h-4 text-[#00ff88] shrink-0 mt-0.5" />
+                  <div className="flex flex-col gap-1 flex-1">
                     <span className="text-sm text-[#aabbcc]">API credentials configured from server secrets. Ready to connect.</span>
                     {credStatus?.autoRefreshEnabled ? (
                       <span className="text-xs text-[#00ff88]">Auto-refresh enabled — token will renew automatically when it expires.</span>
                     ) : (
-                      <span className="text-xs text-[#ffaa44]">No refresh token found — add CTRADER_REFRESH_TOKEN to secrets to enable auto-renewal.</span>
+                      <span className="text-xs text-[#ffaa44]">Auto-refresh not armed. Use Re-authorize if the connection fails.</span>
                     )}
                   </div>
+                  <Button
+                    data-testid="button-reauthorize"
+                    variant="outline"
+                    size="sm"
+                    className="shrink-0 text-xs border-[#00e5ff44] text-[#00e5ff] hover:bg-[#00e5ff11]"
+                    onClick={async () => {
+                      try {
+                        const res = await fetch("/api/ctrader/auth-url");
+                        const data = await res.json();
+                        if (data.authUrl) window.open(data.authUrl, "_blank", "width=600,height=700");
+                      } catch (e) {
+                        alert("Could not get authorization URL. Check server credentials.");
+                      }
+                    }}
+                  >
+                    Re-authorize
+                  </Button>
                 </div>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
