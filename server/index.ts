@@ -119,7 +119,7 @@ app.get("/healthz", (_req, res) => {
   await setupAuth(app);
   registerAuthRoutes(app);
 
-  const authExemptPaths = ["/api/login", "/api/logout", "/api/callback", "/api/auth/user", "/healthz", "/api/internal/batch-backtest", "/api/internal/seed-strategies"];
+  const authExemptPaths = ["/api/login", "/api/logout", "/api/callback", "/api/auth/user", "/healthz", "/api/internal/batch-backtest", "/api/internal/seed-strategies", "/api/ctrader/auth-url"];
   app.use((req, res, next) => {
     if (!req.path.startsWith("/api") || authExemptPaths.includes(req.path)) {
       return next();
