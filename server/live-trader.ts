@@ -594,11 +594,21 @@ export class LiveTrader extends EventEmitter {
   }
 
   private lastLiveTradeId: number | null = null;
+  private recordedFillPositionIds = new Set<string>();
 
   private onExecution(event: any) {
-    if (event.executionType === "ORDER_FILLED" || event.executionType === 1) {
-      this.log("order", `Order filled: ${JSON.stringify(event).substring(0, 200)}`);
-      this.tradesToday++;
+    const dealHasFill = !!(event.deal && event.deal.executionPrice && event.deal.executionPrice > 0);
+    const positionOpened = event.position?.positionStatus === 1;
+    const positionClosed = event.position?.positionStatus === 2;
+    const isFilledByType =
+      event.executionType === "ORDER_FILLED" ||
+      event.executionType === 2 ||
+      event.executionType === 1;
+
+    const isFill = (isFilledByType || dealHasFill) && positionOpened && !positionClosed;
+
+    if (isFill) {
+      this.log("order", `Fill detected (executionType=${event.executionType}, positionStatus=${event.position?.positionStatus}, dealPrice=${event.deal?.executionPrice ?? "n/a"}): ${JSON.stringify(event).substring(0, 240)}`);
       if (this.lastTradeDecisionId) {
         storage.updateTradeDecisionOutcome(this.lastTradeDecisionId, "filled")
           .catch(err => console.error("[Decision] fill mark error:", err.message));
@@ -606,29 +616,60 @@ export class LiveTrader extends EventEmitter {
 
       const pos = event.position;
       const deal = event.deal;
-      const tradeSide = pos?.tradeData?.tradeSide;
+      const tradeSide = pos?.tradeData?.tradeSide ?? deal?.tradeSide;
       const fillPrice = deal?.executionPrice || pos?.price || this.currentPrice;
       const volume = pos?.tradeData?.volume || deal?.filledVolume || deal?.volume || 100;
       const posId = String(pos?.positionId || deal?.positionId || "");
+      const dealId = deal?.dealId ? String(deal.dealId) : null;
 
-      storage.insertLiveTrade({
-        openedAt: new Date(),
-        side: tradeSide === 1 ? "buy" : "sell",
-        entryPrice: fillPrice,
-        volume,
-        stopLoss: this.lastSignalSL || null,
-        takeProfit: this.lastSignalTP || null,
-        status: "open",
-        regime: this.regime,
-        source: "bot",
-        ctraderPositionId: posId,
-      }).then(id => {
-        this.lastLiveTradeId = id;
-        this.log("info", `Live trade #${id} recorded: ${tradeSide === 1 ? "BUY" : "SELL"} @ $${fillPrice.toFixed(2)}`);
-      }).catch(err => console.error("[LiveTrade] insert error:", err.message));
+      if (!posId) {
+        this.log("warning", `Fill received without positionId — cannot persist live_trade. event=${JSON.stringify(event).substring(0, 240)}`);
+      } else if (this.recordedFillPositionIds.has(posId)) {
+        this.log("info", `Fill for position ${posId} already recorded — skipping duplicate live_trade insert`);
+      } else {
+        this.recordedFillPositionIds.add(posId);
+        this.tradesToday++;
+        this.pendingOrderInFlight = false;
+        storage.getOpenLiveTradeByPositionId(posId)
+          .then(existing => {
+            if (existing) {
+              this.lastLiveTradeId = existing.id;
+              this.log("info", `Live trade #${existing.id} already exists for position ${posId} — not duplicating`);
+              return null;
+            }
+            return storage.insertLiveTrade({
+              openedAt: new Date(),
+              side: tradeSide === 1 ? "buy" : "sell",
+              entryPrice: fillPrice,
+              volume,
+              stopLoss: this.lastSignalSL || null,
+              takeProfit: this.lastSignalTP || null,
+              status: "open",
+              regime: this.regime,
+              source: "bot",
+              ctraderPositionId: posId,
+              ctraderDealId: dealId,
+            });
+          })
+          .then(id => {
+            if (id) {
+              this.lastLiveTradeId = id;
+              this.log("info", `Live trade #${id} recorded: ${tradeSide === 1 ? "BUY" : "SELL"} @ $${fillPrice.toFixed(2)} pos=${posId}`);
+            }
+          })
+          .catch(err => {
+            console.error("[LiveTrade] insert error:", err.message);
+            reportError("live-trader", `Failed to persist filled trade for position ${posId}: ${err.message}`);
+          });
+      }
     }
-    if (event.executionType === "ORDER_CANCELLED" || event.executionType === 4) {
-      this.log("warning", `Order cancelled: ${event.errorCode || "unknown"}`);
+    if (event.executionType === "ORDER_CANCELLED" || event.executionType === "ORDER_REJECTED" || event.executionType === 4 || event.executionType === 6) {
+      this.log("warning", `Order cancelled/rejected (type=${event.executionType}): ${event.errorCode || "unknown"} ${event.description || ""}`);
+      this.pendingOrderInFlight = false;
+      if (this.lastTradeDecisionId) {
+        storage.updateTradeDecisionOutcome(this.lastTradeDecisionId, "rejected")
+          .catch(err => console.error("[Decision] reject mark error:", err.message));
+      }
     }
     if (event.position?.positionStatus === 2 || event.executionType === 5 || event.executionType === "POSITION_CLOSED") {
       const pos = event.position;
@@ -949,6 +990,10 @@ export class LiveTrader extends EventEmitter {
   private lastTradeDecisionId: number | null = null;
   private lastSignalSL: number | null = null;
   private lastSignalTP: number | null = null;
+  private pendingOrderInFlight = false;
+  private lastOrderAttemptAt = 0;
+  private orderAttemptId = 0;
+  private static readonly ORDER_COOLDOWN_MS = 60_000;
 
   private recordObservation() {
     const spot = this.api.currentSpot;
@@ -1093,6 +1138,20 @@ export class LiveTrader extends EventEmitter {
     if (this.api.currentPositions.length > 0) {
       this.log("info", "No trade: position already open");
       this.recordDecision("skip", "position_open");
+      return;
+    }
+
+    if (this.pendingOrderInFlight) {
+      this.log("info", "No trade: an order is already in-flight (awaiting broker confirmation)");
+      this.recordDecision("skip", "pending_order_in_flight");
+      return;
+    }
+
+    const sinceLastAttempt = Date.now() - this.lastOrderAttemptAt;
+    if (this.lastOrderAttemptAt > 0 && sinceLastAttempt < LiveTrader.ORDER_COOLDOWN_MS) {
+      const waitSec = Math.ceil((LiveTrader.ORDER_COOLDOWN_MS - sinceLastAttempt) / 1000);
+      this.log("info", `No trade: order cooldown active (${waitSec}s remaining)`);
+      this.recordDecision("skip", "order_cooldown");
       return;
     }
 
@@ -1599,6 +1658,13 @@ export class LiveTrader extends EventEmitter {
   }
 
   private async executeSignal(signal: TradeSignal) {
+    if (this.pendingOrderInFlight) {
+      this.log("warning", `executeSignal called while an order is already in-flight — refusing duplicate submit`);
+      return;
+    }
+    this.pendingOrderInFlight = true;
+    this.lastOrderAttemptAt = Date.now();
+    const myAttemptId = ++this.orderAttemptId;
     try {
       try {
         const scoutSettings = await storage.getScoutSettings();
@@ -1620,11 +1686,49 @@ export class LiveTrader extends EventEmitter {
       const openPositions = this.api.currentPositions;
       if (openPositions.length > 0) {
         const pos = openPositions[0];
+        const posId = String(pos.positionId);
         this.log("order", `Position confirmed: ID=${pos.positionId} side=${pos.tradeSide === 1 ? "BUY" : "SELL"} entry=$${pos.entryPrice.toFixed(2)} vol=${pos.volume} SL=${pos.stopLoss?.toFixed(2) || "none"} TP=${pos.takeProfit?.toFixed(2) || "none"}`);
-        this.tradesToday++;
+
+        if (!this.recordedFillPositionIds.has(posId)) {
+          this.recordedFillPositionIds.add(posId);
+          this.tradesToday++;
+          try {
+            const existing = await storage.getOpenLiveTradeByPositionId(posId);
+            if (existing) {
+              this.lastLiveTradeId = existing.id;
+              this.log("info", `Live trade #${existing.id} already exists for position ${posId} — reconcile skipped insert`);
+            } else {
+              const id = await storage.insertLiveTrade({
+                openedAt: new Date(),
+                side: pos.tradeSide === 1 ? "buy" : "sell",
+                entryPrice: pos.entryPrice,
+                volume: pos.volume,
+                stopLoss: pos.stopLoss ?? this.lastSignalSL ?? null,
+                takeProfit: pos.takeProfit ?? this.lastSignalTP ?? null,
+                status: "open",
+                regime: this.regime,
+                source: "bot",
+                ctraderPositionId: posId,
+              });
+              this.lastLiveTradeId = id;
+              this.log("info", `Live trade #${id} recorded via reconcile fallback: ${pos.tradeSide === 1 ? "BUY" : "SELL"} @ $${pos.entryPrice.toFixed(2)} pos=${posId}`);
+              if (this.lastTradeDecisionId) {
+                storage.updateTradeDecisionOutcome(this.lastTradeDecisionId, "filled")
+                  .catch(err => console.error("[Decision] fill mark error:", err.message));
+              }
+            }
+          } catch (err: any) {
+            console.error("[LiveTrade] reconcile-insert error:", err.message);
+            reportError("live-trader", `Failed to persist confirmed trade for position ${posId}: ${err.message}`);
+          }
+        }
       } else {
         this.log("warning", `Order sent but no open position found after reconcile — order may have been rejected`);
         reportError("live-trader", "Order sent but no position confirmed — possible silent rejection");
+        if (this.lastTradeDecisionId) {
+          storage.updateTradeDecisionOutcome(this.lastTradeDecisionId, "no_fill")
+            .catch(err => console.error("[Decision] no-fill mark error:", err.message));
+        }
       }
 
       const balance = this.accountBalance + this.totalPnl;
@@ -1633,6 +1737,16 @@ export class LiveTrader extends EventEmitter {
     } catch (err: any) {
       this.log("error", `Order failed: ${err.message}`);
       reportError("live-trader", `Order execution failed: ${err.message}`);
+      if (this.lastTradeDecisionId) {
+        storage.updateTradeDecisionOutcome(this.lastTradeDecisionId, "rejected")
+          .catch(e => console.error("[Decision] reject mark error:", e.message));
+      }
+    } finally {
+      setTimeout(() => {
+        if (this.orderAttemptId === myAttemptId) {
+          this.pendingOrderInFlight = false;
+        }
+      }, 5000);
     }
   }
 }

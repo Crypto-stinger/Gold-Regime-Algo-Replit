@@ -1098,6 +1098,15 @@ export class DatabaseStorage implements IStorage {
     return rows.length > 0 ? rows[0].id : null;
   }
 
+  async getOpenLiveTradeByPositionId(positionId: string): Promise<any | null> {
+    await priceTableReady;
+    const { rows } = await queryWithRetry(
+      `SELECT * FROM live_trades WHERE ctrader_position_id = $1 AND status = 'open' ORDER BY id DESC LIMIT 1`,
+      [positionId]
+    );
+    return rows.length > 0 ? rows[0] : null;
+  }
+
   async listLiveTrades(limit = 100): Promise<any[]> {
     await priceTableReady;
     const { rows } = await queryWithRetry(

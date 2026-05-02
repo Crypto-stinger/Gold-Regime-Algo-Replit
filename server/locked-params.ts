@@ -152,6 +152,15 @@ const V10_FULL_THROTTLE: Record<string, any> = {
   secondTradeRiskFactor: 0.75,
 };
 
+const V11_LIVE_TUNE: Record<string, any> = {
+  midpointBandPct: 0.05,
+  entryWindowBars: 8,
+  retestBuffer: 18,
+  wickRatio: 0.30,
+  maxTradesPerDay: 5,
+  maxConsecutiveLosses: 3,
+};
+
 export async function getLockedParams(): Promise<Record<string, any>> {
   if (cachedParams) return { ...cachedParams };
   const dbParams = await storage.getLockedParams();
@@ -241,6 +250,20 @@ export async function getLockedParams(): Promise<Record<string, any>> {
         });
       } catch (e) {}
     }
+    if (!dbParams._v11Applied) {
+      for (const [key, val] of Object.entries(V11_LIVE_TUNE)) {
+        merged[key] = val;
+      }
+      merged._v11Applied = true;
+      needsSave = true;
+      try {
+        await storage.logStrategyChange({
+          action: "params_changed",
+          description: "V11 Live Tune: midpointBandPct 0.08→0.05 (10% range blocked vs 16%), entryWindowBars 2→8 (07-15 UTC vs 07-09), retestBuffer 12→18, wickRatio 0.35→0.30 (more lenient rejection), maxTradesPerDay 7→5, maxConsecutiveLosses 6→3 (faster halt). Live diagnostic showed ~50% of price action blocked by midpoint dead zone and entries restricted to first 2h of London.",
+          configSnapshot: V11_LIVE_TUNE,
+        });
+      } catch (e) {}
+    }
     merged.leverage = 10;
     merged.maxDrawdownPct = 25;
     if (!merged.startingBalance || merged.startingBalance < 3000) merged.startingBalance = 3000;
@@ -249,7 +272,7 @@ export async function getLockedParams(): Promise<Record<string, any>> {
       await storage.setLockedParams(cachedParams);
     }
   } else {
-    cachedParams = { ...DEFAULT_LOCKED_PARAMS, _v2Applied: true, _v3Applied: true, _v4Applied: true, _v5Applied: true, _v6Applied: true, _v7Applied: true, _v8Applied: true, _v9Applied: true, _v10Applied: true };
+    cachedParams = { ...DEFAULT_LOCKED_PARAMS, _v2Applied: true, _v3Applied: true, _v4Applied: true, _v5Applied: true, _v6Applied: true, _v7Applied: true, _v8Applied: true, _v9Applied: true, _v10Applied: true, _v11Applied: true, ...V11_LIVE_TUNE };
     cachedParams.leverage = 10;
     cachedParams.maxDrawdownPct = 25;
     cachedParams.startingBalance = 3000;

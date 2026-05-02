@@ -20,7 +20,7 @@ import { CTraderAPI, type CTraderConfig } from "./ctrader-api";
 import { LiveTrader, registerLiveTrader } from "./live-trader";
 import { getLockedParams, updateLockedParams, invalidateLockedParamsCache } from "./locked-params";
 import { getWatchdogStatus } from "./system-watchdog";
-import { getActiveAccessToken, getActiveRefreshToken, refreshAccessToken, saveTokens, isTokenExpiredError } from "./ctrader-token-manager";
+import { getActiveAccessToken, getActiveRefreshToken, refreshAccessToken, saveTokens, isTokenExpiredError, ensureFreshAccessToken, startProactiveTokenRefresh } from "./ctrader-token-manager";
 
 let activeCTraderAPI: CTraderAPI | null = null;
 let activeLiveTrader: LiveTrader | null = null;
@@ -82,11 +82,16 @@ export async function autoConnectAndTrade(): Promise<void> {
     return;
   }
 
-  let accessToken = await getActiveAccessToken();
+  let accessToken = await ensureFreshAccessToken(clientId.trim(), clientSecret.trim());
+  if (!accessToken) {
+    accessToken = await getActiveAccessToken();
+  }
   if (!accessToken) {
     console.log("[auto-connect] No cTrader access token found — skipping auto-connect");
     return;
   }
+
+  startProactiveTokenRefresh(clientId.trim(), clientSecret.trim());
 
   connectionInProgress = true;
   const MAX_RETRIES = 3;
