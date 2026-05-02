@@ -634,20 +634,66 @@ Return ONLY valid JSON matching this exact structure:
   sanitizeAnalysisStrings(parsed);
 
   const h1 = cached.h1;
+  const h4 = cached.h4;
   const livePrice = await fetchLivePrice();
   const price = livePrice?.price ?? (h1.length > 0 ? h1[h1.length - 1].close : 0);
 
+  // Deterministically compute keyLevels from H4 range — never trust the LLM with these numbers.
+  // Mirrors the H4 range logic from getMarketSnapshot() so the dashboard always shows real values.
+  let computedKeyLevels = { resistance: 0, support: 0, midpoint: 0 };
+  if (h4.length > 0) {
+    const rangeWidthBars = 8;
+    const lookbackH4 = Math.min(rangeWidthBars, h4.length);
+    let rangeHigh = -Infinity, rangeLow = Infinity;
+    for (let i = h4.length - lookbackH4; i < h4.length; i++) {
+      const hi = h4[i]?.high;
+      const lo = h4[i]?.low;
+      if (typeof hi === "number" && isFinite(hi)) rangeHigh = Math.max(rangeHigh, hi);
+      if (typeof lo === "number" && isFinite(lo)) rangeLow = Math.min(rangeLow, lo);
+    }
+    // Fallback: if the lookback window had no valid bars, scan all H4 bars for the most recent valid one.
+    if (!isFinite(rangeHigh) || !isFinite(rangeLow)) {
+      for (let i = h4.length - 1; i >= 0; i--) {
+        const hi = h4[i]?.high;
+        const lo = h4[i]?.low;
+        if (typeof hi === "number" && isFinite(hi) && typeof lo === "number" && isFinite(lo)) {
+          rangeHigh = hi; rangeLow = lo;
+          break;
+        }
+      }
+    }
+    // Last-resort fallback: use live price ± 1% so we never display 0.
+    if ((!isFinite(rangeHigh) || !isFinite(rangeLow)) && price > 0) {
+      rangeHigh = price * 1.01;
+      rangeLow = price * 0.99;
+    }
+    // If price has broken the range, extend the relevant side so resistance/support reflect reality.
+    if (price > 0 && isFinite(rangeHigh) && isFinite(rangeLow)) {
+      if (price > rangeHigh) rangeHigh = price;
+      else if (price < rangeLow) rangeLow = price;
+    }
+    if (isFinite(rangeHigh) && isFinite(rangeLow)) {
+      computedKeyLevels = {
+        resistance: Number(rangeHigh.toFixed(2)),
+        support: Number(rangeLow.toFixed(2)),
+        midpoint: Number(((rangeHigh + rangeLow) / 2).toFixed(2)),
+      };
+    }
+  }
+
   return {
     timestamp: new Date().toISOString(),
-    marketOverview: parsed.marketOverview ?? {
-      currentPrice: price,
-      dailyChange: "0%",
-      regime: "UNKNOWN",
-      regimeReason: "Unable to determine",
-      volatility: "UNKNOWN",
-      trend: "NEUTRAL",
-      keyLevels: { resistance: 0, support: 0, midpoint: 0 },
-    },
+    marketOverview: {
+      ...(parsed.marketOverview ?? {
+        currentPrice: price,
+        dailyChange: "0%",
+        regime: "UNKNOWN",
+        regimeReason: "Unable to determine",
+        volatility: "UNKNOWN",
+        trend: "NEUTRAL",
+      }),
+      keyLevels: computedKeyLevels,
+    } as DailyAnalysisResponse["marketOverview"],
     analystInsights: parsed.analystInsights ?? {
       source: "GoldViewFX (Mr Gold)",
       summary: "No analyst data available.",
@@ -1350,6 +1396,7 @@ function buildChatSystemPrompt(): string {
   return `You are an expert quantitative trading advisor and optimizer for XAUUSD (Gold). You have FULL CONTROL over a 3-state regime classifier backtester.
 
 YOU CAN AND SHOULD:
+- Analyze any IMAGES, SCREENSHOTS, CHARTS, or FILES the user attaches. You have full vision capabilities — NEVER reply that you "cannot view images" or "cannot analyze files". When an image is attached, always describe what you see in detail and answer the user's question about it. Screenshots of the app's own UI (dashboard, charts, analysis, settings) are common — read the numbers, identify what's shown, and explain anomalies.
 - Run backtests by calling the run_backtest tool with any parameter combination
 - Analyze results, identify weaknesses, tweak parameters, and run again
 - Iterate multiple times in a single conversation turn to find optimal settings
@@ -1643,6 +1690,7 @@ export async function getChatResponse(
   if (attachments && attachments.length > 0) {
     const contentParts: Array<any> = [];
     let textParts = message;
+    const imageCount = attachments.filter(a => a.type === "image").length;
     for (const att of attachments) {
       if (att.type === "image") {
         const mimeMatch = att.content.match(/^data:(image\/\w+);base64,/);
@@ -1655,6 +1703,9 @@ export async function getChatResponse(
       } else {
         textParts += `\n\n[Attached file: ${att.name}]\n${att.content}`;
       }
+    }
+    if (imageCount > 0) {
+      textParts = `[The user has attached ${imageCount} image${imageCount > 1 ? 's' : ''}. You CAN see ${imageCount > 1 ? 'them' : 'it'} — describe what you see and answer the question. Do NOT claim you cannot view images.]\n\n${textParts}`;
     }
     contentParts.unshift({ type: "text", text: textParts });
     messages.push({ role: "user", content: contentParts });
