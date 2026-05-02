@@ -49,6 +49,7 @@ integrations = ["javascript_openai_ai_integrations:2.0.0", "javascript_log_in_wi
 [userenv.shared]
 CTRADER_ACCOUNT_ID = "46716462"
 CTRADER_AUTO_TRADE = "true"
+CTRADER_REFRESH_TOKEN = ""
 
 [userenv.production]
 CTRADER_OAUTH_REDIRECT_HOST = "gold-regime-algo.com"
