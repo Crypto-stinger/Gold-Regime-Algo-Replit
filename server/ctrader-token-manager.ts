@@ -4,7 +4,7 @@ const SETTINGS_TABLE = "ai_scout_settings";
 const ACCESS_TOKEN_KEY = "ctrader_access_token";
 const REFRESH_TOKEN_KEY = "ctrader_refresh_token";
 const ACCESS_TOKEN_EXPIRES_AT_KEY = "ctrader_access_token_expires_at";
-const CTRADER_TOKEN_URL = "https://connect.spotware.com/apps/token";
+const CTRADER_TOKEN_URL = "https://openapi.ctrader.com/apps/token";
 
 const DEFAULT_TOKEN_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 const PROACTIVE_REFRESH_LEAD_MS = 3 * 24 * 60 * 60 * 1000;
@@ -89,17 +89,16 @@ export async function refreshAccessToken(clientId: string, clientSecret: string)
 
     console.log("[token-manager] Refreshing cTrader access token via OAuth...");
 
-    const body = new URLSearchParams({
+    const params = new URLSearchParams({
       grant_type: "refresh_token",
       refresh_token: currentRefreshToken,
       client_id: clientId,
       client_secret: clientSecret,
     });
 
-    const resp = await fetch(CTRADER_TOKEN_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: body.toString(),
+    const resp = await fetch(`${CTRADER_TOKEN_URL}?${params.toString()}`, {
+      method: "GET",
+      headers: { "Accept": "application/json" },
     });
 
     if (!resp.ok) {

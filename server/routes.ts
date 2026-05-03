@@ -2576,7 +2576,7 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
       return res.status(400).json({ error: "CTRADER_CLIENT_ID not configured" });
     }
     const redirectUri = getOAuthRedirectUri(req);
-    const authUrl = `https://connect.spotware.com/apps/auth?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=trading&response_type=code`;
+    const authUrl = `https://id.ctrader.com/my/settings/openapi/grantingaccess/?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=trading&product=web`;
     res.json({ authUrl, redirectUri });
   });
 
@@ -2595,17 +2595,16 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
     const redirectUri = getOAuthRedirectUri(req);
 
     try {
-      const body = new URLSearchParams({
+      const params = new URLSearchParams({
         grant_type: "authorization_code",
         code,
         redirect_uri: redirectUri,
         client_id: clientId,
         client_secret: clientSecret,
       });
-      const tokenRes = await fetch("https://connect.spotware.com/apps/token", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: body.toString(),
+      const tokenRes = await fetch(`https://openapi.ctrader.com/apps/token?${params.toString()}`, {
+        method: "GET",
+        headers: { "Accept": "application/json" },
       });
       const tokenData = await tokenRes.json() as any;
 
