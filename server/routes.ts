@@ -2615,10 +2615,11 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
 
       const newAccessToken: string = tokenData.accessToken;
       const newRefreshToken: string = tokenData.refreshToken || "";
+      const expiresInSec: number | undefined = tokenData.expiresIn;
 
-      await saveTokens(newAccessToken, newRefreshToken);
+      await saveTokens(newAccessToken, newRefreshToken, expiresInSec);
 
-      const expiryDays = Math.round((tokenData.expiresIn || 0) / 86400);
+      const expiryDays = Math.round((expiresInSec || 0) / 86400);
       console.log(`[cTrader OAuth] New token saved to DB. Expires in ~${expiryDays} days. Triggering auto-reconnect...`);
 
       setTimeout(() => autoConnectAndTrade().catch(() => {}), 2000);
