@@ -49,10 +49,10 @@ integrations = ["javascript_openai_ai_integrations:2.0.0", "javascript_log_in_wi
 [userenv.shared]
 CTRADER_ACCOUNT_ID = "46716462"
 CTRADER_AUTO_TRADE = "true"
-CTRADER_REFRESH_TOKEN = ""
+CTRADER_REFRESH_TOKEN = "gold-regime-algo.com"
+CTRADER_OAUTH_REDIRECT_HOST = "gold-regime-algo.com"
 
 [userenv.production]
-CTRADER_OAUTH_REDIRECT_HOST = "gold-regime-algo.com"
 
 [postMerge]
 path = "scripts/post-merge.sh"
