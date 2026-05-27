@@ -1,106 +1,156 @@
-# Gold Regime Lab v9 — XAUUSD Backtest & Monitor
+# Gold Regime Lab — XAUUSD Backtest & Live Trading Bot
 
 ## Overview
-This project provides a comprehensive backtesting and monitoring application for XAUUSD (Spot Gold) trading strategies. It integrates a proprietary Gold Regime Classifier and an RSI mean-reversion strategy, offering advanced backtesting capabilities, AI-driven optimization, and real-time market insights. The platform aims to give gold traders a data-driven edge by facilitating strategy development, risk management, and adaptation to market changes through AI-powered tools and continuous learning. Key features include two strategy engines, AI optimization (Auto-Tuner, Hill-Climb), live market analysis, persistent data storage in PostgreSQL, and direct integration with cTrader for strategy export and cloud live trading.
+Backtest + live-trading platform for XAUUSD (spot gold). Proprietary regime classifier + RSI mean-reversion strategy, AI-driven optimization (Auto-Tuner, Hill-Climb, Deep Optimize), live cTrader cloud execution, continuous-learning AI advisor, persistent PostgreSQL storage.
 
 ## User Preferences
-I want the agent to use simple language and provide detailed explanations. I prefer an iterative development approach, where the agent asks for confirmation before making major changes. I would like the agent to prioritize the Return/DD ratio in optimizations and ensure that any suggested configurations adhere to a maximum drawdown percentage. I prefer a consistent communication style and for the agent to consider all risk management parameters and diagnostic counters when analyzing strategies.
+Simple language with detailed explanations. Iterative development — confirm before major changes. Optimize for Return/DD ratio. Respect max drawdown cap. Consider all risk parameters and diagnostic counters when analyzing strategies.
 
-## Product Vision & Guiding Principles
-**Long-term goal**: Commercial product for Android/iOS (free, no adverts) and full desktop version (Windows/Mac).
-- **Revenue model**: 10% commission on profits only — no subscription fees, no adverts. The idea is to stand out from competitors who mostly don't work and bombard users with ads/subscription pressure. Legal advice needed before implementing the commission model (financial licensing requirements in UK/EU/US).
-- **Mobile app (consumer)**: Simplified experience — dashboard, P&L, regime status, on/off toggle, AI chat. No raw parameter sliders or complex config. User picks a risk level and lets the bot trade.
-- **Desktop/Web (power user)**: Full backtesting, parameter control, strategy development, activity logs — what exists today.
-- **Current priority**: Steady, consistent profits with safe drawdown. Everything else waits until the strategy has a proven live track record (3-6 months minimum).
-- **Simplicity rule**: Don't overcomplicate any section. Each page should serve one clear purpose. When adding features, consider whether a mobile user would need or understand it.
-- **Documentation**: A PDF user guide is needed as the platform grows more complex. Keep it updated as features are added.
+## Product Vision
+- **Long-term**: Commercial mobile (Android/iOS, free, no ads) + desktop (Win/Mac).
+- **Revenue**: 10% commission on profits only — no subs, no ads. Legal advice needed before launch (UK/EU/US financial licensing).
+- **Mobile (consumer)**: Simplified — dashboard, P&L, regime, on/off toggle, AI chat. No raw sliders. Pick a risk level, bot trades.
+- **Desktop/Web (power user)**: Full backtesting, parameter control, activity logs.
+- **Current priority**: Steady, consistent profit with safe drawdown. Everything else waits for a 3-6 month live track record.
+- **Simplicity rule**: Each page = one clear purpose. Ask "would a mobile user need this?" before adding.
+- **Docs**: PDF user guide needed as platform grows.
 
 ## System Architecture
-The application employs a decoupled frontend-backend architecture.
 
-**Frontend**:
--   **Technology**: React, TypeScript, Vite, TailwindCSS, shadcn/ui for components, `wouter` for routing, `react-hook-form` with `zod` for forms.
--   **UI/UX**: Features a permanent dark mode with a gold color theme, responsive sidebar navigation, and `data-testid` attributes for testing.
--   **Charting**: Recharts is used for equity curves, monthly P&L, and regime breakdowns. `lightweight-charts@4.2.2` powers an interactive XAUUSD Strategy Chart on the dashboard showing candlesticks, volume, key levels (support/resistance/midpoint/mid-band), SMA 50/200 overlays, and Daily EMA50 — with H1/H4 timeframe switching, bar count controls, and toggle-able overlays.
+**Frontend**: React + TypeScript + Vite + TailwindCSS + shadcn/ui, `wouter` routing, `react-hook-form` + `zod`. Permanent dark mode (gold theme), `data-testid` on interactive elements. Recharts for equity/regime/P&L charts. `lightweight-charts@4.2.2` for the dashboard XAUUSD chart (candles, volume, key levels, SMA 50/200, Daily EMA50, H1/H4 toggle).
 
-**Backend**:
--   **Technology**: Express.js, TypeScript, PostgreSQL for data persistence.
--   **Core Logic**: Includes dedicated modules for regime backtesting (`backtest.ts`), RSI backtesting (`rsi-backtest.ts`), core financial calculations and regime classification (`regime-engine.ts`), data filtering (`filters.ts`), and external data acquisition (`data-fetcher.ts`).
--   **AI Features**:
-    -   **AI Advisor (`ai-advisor.ts`)**: Uses OpenAI (GPT-4o) for conversational analysis, parameter suggestions, risk warnings, and tool-calling to execute backtests. It maintains a persistent optimization journal for continuous learning. Features autonomous multi-iteration optimization: when user prompts contain keywords like "optimize", "keep going", "find the best", etc., the system forces a minimum of 5 backtest runs via `tool_choice` forcing and auto-reprompt injection. The `MAX_TOOL_ITERATIONS=12` cap ensures the AI can run up to 12 tool-calling rounds per request. The `run_backtest` tool exposes `startDate` and `endDate` parameters; if the AI doesn't set them, `executeBacktest()` auto-defaults to the last 6 months. Date range is validated (startDate ≤ endDate). The system prompt instructs the AI to always respect user-specified date ranges and shows effective date range in backtest result summaries.
-    -   **AI Auto-Tuner**: Automates parameter optimization to maximize Return/DD ratio.
-    -   **Hill-Climb Optimizer**: Refines strategies by mutating parameters and saving improvements.
--   **Risk Management**: Comprehensive risk controls are integrated into the backtest engine and enforced during live trading. **HARD LIMITS (cannot be changed anywhere)**: Leverage is FIXED at 1:10 (max 10x) and Max Drawdown is FIXED at 25%. These are enforced in the Zod schema, backtest form (locked/non-editable), server-side route clamping, AI advisor tool definitions, auto-tuner, and locked params. Starting balance defaults to $3,000 (cTrader demo allows $1,000 or $3,000). **CRITICAL: Leverage is margin-only** — it determines the maximum position size the broker allows (margin = positionValue / leverage), but does NOT multiply risk per trade. Position sizing formula: `lotSize = riskAmount / stopDistance` (risk-based, no leverage multiplier). The margin cap then limits the max position: `maxLots = (balance × leverage) / price`. This matches the live trader's actual behavior.
--   **Data Management**: Historical candle data is loaded from PostgreSQL into memory on startup, with `ensureDataReady()` fetching only new data from external APIs.
--   **cTrader Integration**: `ctrader-export.ts` generates cTrader C# code. The `ctrader-api.ts` module handles WebSocket communication with the cTrader Open API (binary Protobuf) for live trading. Dashboard shows connected account info (ID, balance, leverage, bid/ask) with account switching capability. **CRITICAL**: Protobuf field numbers in `ProtoOANewOrderReq` must match the official cTrader proto spec exactly (relativeStopLoss=field 19, relativeTakeProfit=field 20, in 1/100000 of price unit). Relative SL/TP values are `Math.round(distance × 100000)` NOT `distance × 100`.
--   **Cloud Live Trading Engine (`live-trader.ts`)**: Executes strategies with hardcoded, bulletproof parameters directly in the cloud, enforcing server-side risk management. Exposes `manualTrade()` for AI-driven order placement (used by the `execute_trade` AI tool).
--   **Dynamic Locked Parameters & Settings Page**: Critical strategy parameters are stored in the PostgreSQL `locked_params` table. A dedicated Settings page (`/settings`) provides full access to all trading parameters organized in collapsible groups, with real-time editing and a change log. The AI advisor has full authority to both propose changes (requiring user approval) and directly apply changes via the `apply_locked_params` tool when it has evidence-backed rationale. All changes (user and AI) are logged in the `param_changelog` table with source, changed keys, old/new values, and rationale.
--   **Active Strategy Visibility**: The active strategy (locked params) is clearly shown across all pages: (1) **Strategy page** sources its recommended strategy from `/api/strategies/recommended` (catalogue-first, backtest fallback) — shows strategy name, category badge, notes, all key params (risk, RR, ATR stop, session, entry window, reduce/loss, ATR scale, 2nd trade factor, trailing stop, R/DD ratio) with per-field diff highlights vs active params; (2) **Strategy Mind page** shows the same recommended strategy with category badge and notes, full param comparison with apply button; (3) **Backtest page** shows an "Active Strategy" banner indicating what params are pre-filled, who set them, and when; (4) **AI Advisor** context explicitly labels the active strategy source. All export endpoints (`recommended.algo`, `recommended-source`, `recommended-locked.algo`, `recommended-locked-source`) also source from the catalogue via `getRecommendedStrategyForExport()`. The `/api/active-strategy-summary` endpoint returns params + last changelog entry + matching backtest info. Change sources tracked: `ai_advisor`, `backtest_apply`, `champion_apply`, `auto_tuner`, `user`.
--   **Trading Costs**: The backtest engine accurately models real-world trading costs (spread, slippage, commission) to match cTrader execution.
--   **AI Price Structure Analysis**: The AI advisor's system prompt incorporates structural price reading methodologies (e.g., Goldviewfx) to provide informed directional bias and strategy recommendations. An automated fetcher updates the AI with daily analyst ideas.
--   **AI Continuous Learning System (`ai-monitor.ts`)**: Runs autonomously during market hours. Records hourly market observations to `market_observations` table. Logs every trade decision (entry or skip with reason) to `trade_decisions` table. Performs hourly AI reviews that generate learnings stored in `ai_learnings` table. Learnings are fed back into the AI advisor's prompts, creating incremental intelligence. Categories: regime_behavior, entry_timing, risk_management, market_structure, spread_patterns, news_impact, session_patterns, price_action, gvz_volatility, cot_positioning.
--   **15 Trading Safeguards**: Market open check (weekends), rollover gap (21-22 UTC), session filter (shared with backtest), entry window, news blackout (±30 min), spread anomaly (3x normal), max trades/day, consecutive loss limit, max drawdown (25%), daily loss limit (2%), no duplicate positions, regime filter, gap filter, narrow range filter (minRangeATR), extreme ATR filter (maxTrendATRRatio). All visible on dashboard conditions panel.
--   **New DB Tables**: `market_observations` (hourly snapshots), `trade_decisions` (every entry/skip with context), `ai_learnings` (accumulated AI insights with confidence scores and reinforcement counts), `live_trades` (source of truth for real trade records — bot auto-records on fill/close, manual entry for historical trades; columns: id, opened_at, closed_at, side, entry_price, exit_price, volume, stop_loss, take_profit, pnl, status, regime, source, ctrader_position_id, notes).
--   **Live Trade Lifecycle**: On fill, bot inserts to `live_trades` with `ctrader_position_id`. On close, bot matches by `ctrader_position_id` (deterministic) with fallback to in-memory `lastLiveTradeId`. Storage method `closeLiveTradeByPositionId()` handles position-based matching. Manual trades can be entered via "+ Add Trade" form on the Live Trading page (POST `/api/live-trades`).
--   **Live Execution Pipeline (May 2026 hardening)**: Diagnosed root cause of 22 entry signals → 0 saved bot trades over 90 days. Five fixes applied: (1) `ctrader-token-manager.ts` now persists token expiry timestamp and exposes `ensureFreshAccessToken()` — auto-refreshes when within 3 days of expiry. `startProactiveTokenRefresh()` runs every 6 hours after auto-connect, with `inFlightRefresh` deduping concurrent refresh attempts. (2) `onExecution()` in `live-trader.ts` now detects fills by either `executionType ∈ {1,2,'ORDER_FILLED'}` OR `deal.executionPrice > 0` AND `position.positionStatus === 1` — previously only matched `executionType === 1` which is `ORDER_ACCEPTED` not `ORDER_FILLED` (which is 2). Cancel/reject events (`executionType ∈ {4,6}`) now mark the decision as `rejected` and clear the in-flight flag. (3) Duplicate-order prevention via `pendingOrderInFlight` flag, `orderAttemptId` counter (so a stale 5s timeout cannot clobber a newer attempt's flag), and 60-second `ORDER_COOLDOWN_MS` cooldown. In-process `recordedFillPositionIds` Set plus DB-level `getOpenLiveTradeByPositionId()` ensure at-most-once insertion per position. `evaluateEntry` short-circuits on both flags. (4) **V11 param tune** in `locked-params.ts`: `midpointBandPct` 0.08→0.05 (10% range blocked vs 16%), `entryWindowBars` 2→8 (07-15 UTC vs 07-09), `retestBuffer` 12→18, `wickRatio` 0.35→0.30, `maxTradesPerDay` 7→5, `maxConsecutiveLosses` 6→3. (5) `executeSignal` now treats reconcile-confirmed positions as the authoritative source — inserts the trade with broker-confirmed entry/SL/TP/volume even if no `EXECUTION_EVENT` arrives, marks decisions `no_fill` when reconcile shows no position. Outcome statuses extended: `filled`, `rejected`, `no_fill`, `win`, `loss`.
--   **Activity Log Page (`/logs`)**: Unified logging page with 4 tabs — Trade Decisions, Market Observations, AI Learnings, and Parameter Changes. Searchable and filterable. Shows entry/skip decisions with expandable details, market snapshots, AI insights with confidence scores, and full parameter change audit trail with source badges.
--   **Trade Loss Analysis (Strategy Mind)**: When losses occur, the Strategy Mind page shows a detailed breakdown for each loss: what the AI expected when entering, what went wrong (price action analysis), and what was learned. Entry decisions now record full reasoning including regime, price levels, range boundaries, ATR, and expected price movement.
--   **Leverage Display**: Dashboard and Live Trading pages show leverage with proper fallback — uses broker-reported leverage when connected, falls back to configured leverage from locked params with "(config)" label when unavailable.
--   **AI Chat File Upload**: The AI advisor chat supports file attachments (images, CSV, text, JSON, etc.) via a paperclip button or paste. Images are sent to GPT-4o vision, text/CSV content is appended to the message context. Max 5 files per message, 4MB per image, 500KB per text file. Paste support for images directly into the chat input. **FIXED (May 2026)**: The model was reflexively replying "I cannot view images" even though the Replit AI proxy supports vision and gpt-4o is multimodal. Two-part fix: (1) `buildChatSystemPrompt()` now explicitly tells the AI it has vision and must never refuse images; (2) when an image is attached, the user message is prefixed with a bracketed instruction confirming the image is present and visible. Verified by direct API test that gpt-4o reads pixel-level data (e.g. correctly read "$0.00" from a dashboard screenshot).
--   **LockedSlider (Backtest Page)**: All 36 backtest parameter sliders use the `LockedSlider` component — default read-only (progress bar display), tap/click to edit, auto-lock after 4s of inactivity. Prevents accidental parameter changes while scrolling on mobile.
--   **Strategy/Backtest Config Sanitization**: All strategies and backtest results loaded from the database have their configs sanitized on read: leverage=10, maxDrawdownPct=25, startingBalance >= $3,000. Old corrupted records are automatically corrected at load time.
--   **Dashboard Layout**: Dashboard leads with live trading statistics (daily/total P&L, regime, positions, trade counts, consecutive losses, bot status, GVZ/COT indicators, open positions table, recent bot activity logs). Market hours, account info, price chart, strategy chart, Asian markets, and TradingView analyst insights follow. No backtest content on dashboard.
--   **Strategy Catalogue (`/catalogue`)**: 9 pre-built strategies organized into 3 risk classes — Low Risk (Conservative Guardian, Steady Compounder, London Sniper), Medium Risk (Balanced Aggressor, Growth Engine, Momentum Rider), and High Risk (Full Throttle, Trailing Titan, Risk-Adjusted King). Each strategy shows backtest stats (return, max DD, R/DD ratio, win rate, profit factor, trade count) with expandable parameter details. One-click "Apply to Live" button updates locked params and reloads the live trader. Active strategy is highlighted with a badge. Stored in `saved_strategies` table with category field.
--   **Backtest Results on Backtest Page**: All backtest statistics (KPI cards, equity curve, regime charts, monthly P&L, diagnostics, recent trades, backtest history table) are displayed on the Backtest page below the configuration form. Results auto-scroll into view after a backtest completes. History table shows date range, supports viewing/implementing/saving/deleting backtests. **Active Strategy Matching**: On load, the page auto-selects the backtest whose config matches the current locked params (via `/api/active-strategy-summary`), NOT just the most recently created backtest. User manual selections are preserved until reset. Duplicate backtests return the existing DB record instead of an unsaved ephemeral result. Test Log page and AI Advisor also use matching logic to display the correct active strategy backtest data.
--   **Daily Market Analysis (`/api/ai/daily-analysis`)**: Comprehensive AI-powered analysis aggregating market snapshot, GoldViewFX (Mr Gold) analyst insights, Asian markets, news events, locked params, and AI learnings. Returns structured JSON with market overview, analyst bias, automated trading plan (entry/SL/TP/warnings), and manual trading plan (bias/entry idea/key levels/risk management). Accessible via "Analyze Market" button on dashboard, displayed in a full-screen overlay panel (`market-analysis-panel.tsx`) with Automated Plan and Manual Plan tabs. The Mr Gold section displays expandable analyst ideas with chart images (og:image) and embedded YouTube videos from GoldViewFX TradingView posts. A Risk Disclaimer is shown at the bottom of all analysis content. **FIXED (May 2026)**: `marketOverview.keyLevels` (resistance/support/midpoint) was hallucinated by the LLM and frequently returned `support: 0`. Now deterministically computed server-side in `getDailyAnalysis()` from the H4 8-bar range with breakout extension and NaN/empty fallbacks — the LLM's `keyLevels` field is always overridden before the response is returned.
--   **Technical Indicators Engine (`regime-engine.ts`)**: Core indicator calculations including `calcSMA` (Simple Moving Average), `calcMACD` (Moving Average Convergence Divergence — 12/26/9), `calcADX` (Average Directional Index with +DI/-DI — period 14), `calcOBV` (On-Balance Volume), `calcVWAP` (Volume-Weighted Average Price), and `calcVolumeSMA` (Volume Moving Average). These are computed from cached H1 candle data and surfaced via both `/api/technical-indicators` (structured JSON for frontend) and `getMarketSnapshot()` (text for AI advisor context). Frontend displays indicators in a 4-column card within the Market Analysis panel: Moving Averages (SMA 50/200 with Golden/Death Cross), MACD histogram with momentum, DMI/ADX trend strength, and Volume (current vs SMA20, OBV trend, VWAP). Also shows ATR and RSI at the bottom. Volume data is fetched from TwelveData API and stored in the `price_data.volume` column.
--   **API Endpoints**: `/api/ai-monitor/status`, `/api/ai-monitor/decisions`, `/api/ai-monitor/observations`, `/api/ai-monitor/learnings`, `/api/locked-params/changelog`, `/api/technical-indicators`.
+**Backend**: Express.js + TypeScript + PostgreSQL.
+- `backtest.ts`, `rsi-backtest.ts` — backtest engines.
+- `regime-engine.ts` — regime classification + technical indicators (SMA, MACD 12/26/9, ADX 14, OBV, VWAP, Volume SMA).
+- `filters.ts` — entry/skip filters.
+- `data-fetcher.ts` — external data acquisition.
+- `live-trader.ts` — cloud live trading. Server-side risk enforcement. Exposes `manualTrade()` for AI execution.
+- `ctrader-api.ts` — cTrader WebSocket Open API (binary Protobuf).
+- `ctrader-token-manager.ts` — OAuth token lifecycle + proactive refresh.
+- `ctrader-export.ts` — cTrader C# code generation.
+- `ai-advisor.ts` — GPT-4o conversational analysis, parameter suggestions, tool-calling (run_backtest, apply_locked_params, execute_trade). Multi-iteration autonomous optimization (forced via `tool_choice` when prompt contains "optimize/keep going/find the best"). `MAX_TOOL_ITERATIONS=12`. Default backtest range: last 6 months. Persistent journal.
+- `ai-monitor.ts` — Hourly autonomous market observations + trade-decision logging + learning generation. Writes to `market_observations`, `trade_decisions`, `ai_learnings`. Learnings feed back into AI advisor prompts.
+- `system-watchdog.ts` — Event-driven health monitor (2-min checks: cTrader, live trader, data freshness, memory, error rate). Stderr interceptor groups/categorizes errors and feeds the watchdog bus. Auto-fixes: reconnect cTrader (5 attempts), seed price from cache, refresh stale data (3 attempts). Status at `/api/system/health`.
+
+### Risk Management — HARD LIMITS
+**Leverage = 10x fixed. Max DD = 25% fixed.** Enforced everywhere (Zod schema, backtest form, server clamping, AI tool defs, auto-tuner, locked params). Starting balance defaults to $3,000 (cTrader demo allows $1,000 or $3,000).
+
+**CRITICAL — leverage is margin-only**: Position sizing = `lotSize = riskAmount / stopDistance` (risk-based, no leverage multiplier). Margin cap = `maxLots = (balance × leverage) / price`. Matches live trader exactly. Do NOT multiply risk by leverage anywhere.
+
+### 15 Trading Safeguards (all visible on dashboard conditions panel)
+Market-open check, rollover gap (21-22 UTC), session filter, entry window, news blackout (±30min), spread anomaly (3× normal), max trades/day, consecutive-loss limit, max DD (25%), daily loss limit (2%), no duplicate positions, regime filter, gap filter, narrow-range filter (minRangeATR), extreme-ATR filter (maxTrendATRRatio).
+
+### Dynamic Locked Parameters
+`locked_params` table = single source of truth for live strategy. `/settings` page = full editor with collapsible groups + live changelog. AI advisor can both **propose** (user-approved) and **directly apply** via `apply_locked_params` tool when evidence-backed. Every change logged to `param_changelog` with source (`ai_advisor`, `backtest_apply`, `champion_apply`, `auto_tuner`, `user`), old/new values, rationale.
+
+### Active Strategy Visibility
+The active strategy is shown consistently across:
+- **Strategy page** — sources from `/api/strategies/recommended` (catalogue-first, backtest fallback). Per-field diff vs active.
+- **Strategy Mind page** — same recommended strategy with category badge + apply button.
+- **Backtest page** — "Active Strategy" banner shows what params are pre-filled, by whom, when. Auto-selects the backtest whose config matches current locked params via `/api/active-strategy-summary` (not just newest). User selections preserved until reset. Duplicate backtests return existing DB record.
+- **AI Advisor** — explicitly labels active strategy source.
+- All cTrader export endpoints source from catalogue via `getRecommendedStrategyForExport()`.
+
+### Trading Costs
+Backtest models spread, slippage, commission to match cTrader execution.
+
+### Live Trade Lifecycle
+On fill, bot inserts to `live_trades` with `ctrader_position_id`. On close, matches by `ctrader_position_id` (deterministic) + in-memory `lastLiveTradeId` fallback. Manual trade entry via "+ Add Trade" on Live Trading page (POST `/api/live-trades`).
+
+### Pages
+- **Dashboard** — Live stats first (P&L, regime, positions, trade counts, consecutive losses, bot status, GVZ/COT, open positions, recent bot activity). Then: market hours, account, price chart, strategy chart, Asian markets, GoldViewFX analyst insights. **No backtest content.**
+- **Backtest** — Config form + KPI cards + equity curve + regime charts + monthly P&L + diagnostics + recent trades + history table. Auto-scroll to results. 36 sliders use `LockedSlider` (read-only by default, tap to edit, auto-lock after 4s — prevents accidental scroll edits on mobile).
+- **Catalogue (`/catalogue`)** — 9 pre-built strategies in 3 risk classes (Low/Med/High). Each shows backtest stats + expandable params + one-click "Apply to Live". Stored in `saved_strategies.category`.
+- **Live Trading** — Account info, positions, trade history, manual trade entry.
+- **Strategy Mind** — Recommended strategy + per-loss breakdown (entry rationale, what went wrong, what was learned).
+- **Activity Log (`/logs`)** — 4 tabs: Trade Decisions, Market Observations, AI Learnings, Parameter Changes. Searchable.
+- **Settings (`/settings`)** — Full locked-params editor + changelog.
+
+### AI Daily Market Analysis (`/api/ai/daily-analysis`)
+Aggregates market snapshot + GoldViewFX (Mr Gold) + Asian markets + news + locked params + AI learnings. Returns market overview + analyst bias + automated trading plan (entry/SL/TP/warnings) + manual trading plan (bias/idea/levels/risk). "Analyze Market" button → full-screen overlay `market-analysis-panel.tsx` with tabs. Mr Gold section embeds analyst chart images (og:image) + YouTube videos from TradingView posts. Risk disclaimer always shown.
+
+### AI Chat File Upload
+Paperclip + paste support. Images → GPT-4o vision. Text/CSV/JSON → appended to context. Limits: 5 files/msg, 4MB/image, 500KB/text.
+
+### Technical Indicators
+Computed from H1 cache. Surfaced via `/api/technical-indicators` (frontend JSON) + `getMarketSnapshot()` (AI text context). Frontend 4-column card: Moving Averages (SMA50/200 with Golden/Death Cross), MACD histogram, DMI/ADX trend strength, Volume (current vs SMA20, OBV, VWAP). Plus ATR + RSI. Volume sourced from TwelveData → `price_data.volume`.
+
+### Database Tables
+- `users`, `sessions` — Replit Auth (mandatory, do not drop).
+- `price_data` — OHLCV candles (M1/M15/H1/H4/D1).
+- `locked_params`, `param_changelog` — live strategy config + audit.
+- `backtest_results` (with `archived`, `archive_reason`, `label`), `saved_strategies` (with `category`), `strategy_changelog`.
+- `live_trades` — source of truth for real trades (auto-recorded on fill/close + manual entry). Cols: id, opened_at, closed_at, side, entry_price, exit_price, volume, stop_loss, take_profit, pnl, status, regime, source, ctrader_position_id, notes.
+- `market_observations`, `trade_decisions`, `ai_learnings` — continuous learning.
+- `gvz_data`, `cot_data`, `sge_data`, `analyst_ideas` — external context.
+- `ai_scout_settings` — bot config including cTrader OAuth tokens (key/value).
+
+### Key API Endpoints
+`/api/ai-monitor/{status,decisions,observations,learnings}`, `/api/locked-params/changelog`, `/api/technical-indicators`, `/api/active-strategy-summary`, `/api/system/health`, `/api/strategies/recommended`, `/api/backtests/archived`, `/api/backtest/:id/{archive,restore,label}`, `/api/strategy-changelog`, `/api/ai/daily-analysis`, `/api/ai-optimize`, `/api/live-trades`.
 
 ## External Dependencies
--   **Twelve Data**: For real-time and historical XAUUSD prices and Asian market indices.
--   **Finnhub**: Optionally for enriching the economic event calendar with earnings data.
--   **FRED (Federal Reserve Economic Data)**: GVZ (Gold Volatility Index, series GVZCLS) via JSON API. Requires `FRED_API_KEY` (free). Falls back to CSV endpoint if no key set.
--   **CFTC SODA API**: COT (Commitment of Traders) data for Gold COMEX futures. Weekly positioning data (non-commercial long/short, open interest). No API key required. Endpoint: `https://publicreporting.cftc.gov/resource/6dca-aqww.json`.
--   **PostgreSQL**: Primary database for all persistent data (market data, backtest results, strategies, locked parameters, analyst ideas, GVZ data, COT data).
--   **OpenAI API**: Used by the AI Advisor for natural language processing, strategy analysis, and tool-calling (specifically `gpt-4o`).
--   **cTrader Open API**: For cloud live trading, utilizing WebSocket communication with a binary Protobuf protocol.
+- **Twelve Data** — XAUUSD prices + Asian indices.
+- **Finnhub** (optional) — earnings for economic calendar.
+- **FRED** — GVZ (series GVZCLS). Needs `FRED_API_KEY`. CSV fallback.
+- **CFTC SODA API** — COT for Gold COMEX (no key needed). Endpoint: `https://publicreporting.cftc.gov/resource/6dca-aqww.json`.
+- **OpenAI API** — `gpt-4o` (via Replit AI proxy).
+- **cTrader Open API** — WebSocket binary Protobuf, demo `wss://demo.ctraderapi.com:5035`.
+- **PostgreSQL** — primary store (Neon).
 
 ## Authentication
--   **Replit Auth**: OpenID Connect authentication via Replit. All `/api/*` endpoints (except `/api/login`, `/api/logout`, `/api/callback`, `/api/auth/user`) require authentication. Unauthenticated requests return 401. Frontend shows a login page when not authenticated, with sidebar user info and logout button when logged in.
--   **Auth Files**: `server/replit_integrations/auth/` (replitAuth.ts, storage.ts, routes.ts), `shared/models/auth.ts` (users/sessions tables), `client/src/hooks/use-auth.ts`, `client/src/pages/auth-page.tsx`.
--   **DB Tables**: `users` (id, email, first_name, last_name, profile_image_url) and `sessions` (sid, sess, expire) — mandatory for auth, do not drop.
+- **Replit Auth** (OpenID Connect). All `/api/*` require auth except `/api/{login,logout,callback,auth/user}`. 401 if unauthenticated.
+- Files: `server/replit_integrations/auth/`, `shared/models/auth.ts`, `client/src/hooks/use-auth.ts`, `client/src/pages/auth-page.tsx`.
+- Auth strategy is **registered dynamically per `req.hostname`** — so `REPLIT_DOMAINS` env var on the deployment MUST include every hostname users will hit (custom domain + default `.replit.app`). Missing hostnames produce `invalid_interaction` errors from Replit's OIDC.
 
-## System Health Watchdog
--   **`server/system-watchdog.ts`**: Event-driven system monitor with an error bus and **log self-monitoring**. Runs health checks every 2 minutes: cTrader connection, live trader state/price, market data freshness, memory usage, error rate. All subsystems (data-fetcher, ctrader-api, live-trader) report errors centrally via `reportError(source, message)` and `reportWarning(source, message)`. Auto-fixes: reconnects cTrader if disconnected (up to 5 attempts), seeds price from cached spot if stuck at $0, triggers data refresh if stale (up to 3 attempts). **Stderr interceptor** captures all console.error output, filters known harmless messages (UNSUPPORTED_MESSAGE, ExperimentalWarning, etc.), groups and categorizes errors by source (ctrader, network, database, runtime), and feeds them into the watchdog event bus. Also catches uncaughtException and unhandledRejection. The AI Monitor receives watchdog health status and recent system errors in its hourly review prompt, and includes `systemHealthNotes` in its analysis output. Status at `/api/system/health`.
--   **Historical P&L Persistence**: `totalPnl` in live-trader.ts initializes from `cTraderBalance - startingBalance`, so closed trade profits survive restarts.
+## Critical Implementation Landmines (do not break these)
+- **cTrader Market Orders**: MUST use `relativeStopLoss` (field 19) + `relativeTakeProfit` (field 20), values = `Math.round(distance × 100000)` (1/100000 price unit). Absolute SL/TP fields are LIMIT/STOP only. For XAUUSD distance-in-pips = `|price_diff| × 100` (pipPosition=2).
+- **Protobuf Fallback Decoder**: cTrader uses deprecated proto "group" wire type (4) in some messages. Manual byte-level partial decoder extracts errorCode/description when standard decode fails.
+- **cTrader OAuth endpoints**: Use `id.ctrader.com/my/settings/openapi/grantingaccess/` (auth) and `openapi.ctrader.com/apps/token` (GET, query params). The old `connect.spotware.com` URLs are dead.
+- **Fill detection**: `onExecution()` must detect fills by `executionType ∈ {1,2,'ORDER_FILLED'}` OR (`deal.executionPrice > 0` AND `position.positionStatus === 1`). `executionType === 1` is `ORDER_ACCEPTED`, not `FILLED` (which is 2). Cancel/reject = `{4,6}`.
+- **Duplicate-order prevention**: `pendingOrderInFlight` flag + `orderAttemptId` counter (so a stale 5s timeout cannot clobber a newer attempt) + 60s `ORDER_COOLDOWN_MS`. In-process `recordedFillPositionIds` Set + DB-level `getOpenLiveTradeByPositionId()` for at-most-once insertion. `evaluateEntry` short-circuits on both flags.
+- **Reconcile-as-authority**: `executeSignal` treats reconcile-confirmed positions as authoritative. Inserts trade with broker-confirmed entry/SL/TP/volume even if no `EXECUTION_EVENT` arrives. Decisions marked `no_fill` when reconcile shows no position. Outcome statuses: `filled`, `rejected`, `no_fill`, `win`, `loss`.
+- **Config sanitization on read**: All strategies/backtests loaded from DB are sanitized: `leverage=10`, `maxDrawdownPct=25`, `startingBalance >= $3000`. Old corrupted records auto-corrected at load time.
+- **Historical P&L survives restarts**: `totalPnl` initializes from `cTraderBalance - startingBalance`.
+- **Test trade**: `testTrade()` sends min-volume BUY bypassing filters. "Market closed" on weekends = pipeline success. Auto-closes if filled.
 
-## Critical Implementation Notes
--   **cTrader Market Orders**: Market orders MUST use `relativeStopLoss` and `relativeTakeProfit` (in pips, field 9 and 10 of ProtoOANewOrderReq) — absolute `stopLoss`/`takeProfit` fields are only valid for LIMIT/STOP/STOP_LIMIT orders. For XAUUSD (pipPosition=2), distance in pips = |price_diff| × 100.
--   **Protobuf Fallback Decoder**: cTrader uses deprecated proto "group" wire type (4) in some messages. A manual byte-level partial decoder extracts errorCode and description when the standard protobuf decode fails.
--   **Test Trade Pipeline**: `testTrade()` in live-trader.ts sends a minimum-volume BUY order bypassing all filters. "Market closed" rejection on weekends is treated as pipeline success. Auto-closes if accidentally filled.
+## Active Strategy — V9 Champion (current production baseline)
+Result: **~13,308% return, 26 trades, 61.5% WR, 18.55% DD** in backtest. Key params:
+- `entryWindowBars=0` (no window restriction)
+- `atrRiskScaleFactor=0.65`
+- `atrStopPeriod=14`, `expansionThreshold=1.15`, `compressionThreshold=0.022`
+- ATR stop 2.75×, RR 4:1, session = London + New York
+- News blackout ±30 min
+- Trailing stop, EMA200 filter, regime-adaptive sizing, MRS-GARCH scaling — all **OFF by default** (can be re-enabled in Settings)
+- Exits use exact stop/target prices (no spread double-counting)
+- Auto-applies via `_v9Applied` flag in `locked-params.ts`
 
-## V2 Strategy Improvements (Opus Analysis)
-All immediate-tier improvements implemented and active:
-1. **Percentile-based BB width**: `classifyRegime()` uses rolling 20th percentile of last 100 H4 BB width values alongside the fixed compression threshold (0.022). If BB width is below either criterion, the market is considered compressed → range regime.
-2. **ADX(14) trend filter**: Trend regime now requires ADX > 25 in addition to ATR expansion. If ADX is unavailable (NaN), the filter passes through for backward compatibility.
-3. **D1 EMA200 trend filter**: Available (`ema200FilterEnabled=false` by default since V8 champion). Can be enabled via Settings.
-4. **Regime-adaptive position sizing**: Available (`regimeAdaptiveSizing=false` by default since V8 champion). Can be enabled via Settings.
-5. **Breakeven stop at 1R**: Available (`trailingStopEnabled=false` by default since V8 champion). `trailingStopTriggerR=1`.
-6. **ATR for stops**: `atrStopPeriod=14` (same as regime ATR, unified since V8 champion).
-7. **News blackout**: `newsAfterMin=30` (reverted from 90 in V8 champion). `newsBeforeMin=30`.
-8. **GVZ (Gold Volatility Index)** (Tier 2): GVZ data fetched from FRED API and displayed on dashboard. **Regime blocking disabled** (`gvzEnabled=false`) — was blocking 94% of range signals during high-volatility 2026 market. Data still fed to AI advisor/monitor for context.
-9. **COT (Commitment of Traders)** (Tier 2): Weekly positioning data from CFTC SODA API. **Regime blocking disabled** (`cotEnabled=false`) — was blocking 15% of trend signals. Data still displayed on dashboard and fed to AI advisor for directional context.
-10. **V2 migration**: New defaults are auto-applied via `_v2Applied` flag in `locked-params.ts`. Once applied, user can customize via Settings page.
-11. **ATR expansion threshold** (V3→V8): `expansionThreshold=1.15` (champion value). Controls trend regime classification sensitivity.
-12. **Session timing refinement** (V3):
-    - **Avoid Hours** (`avoidHoursEnabled=false` since V8 champion, `avoidHoursUTC=[21,22,23,0]`): Can be re-enabled via Settings.
-    - **Peak Hours** (`peakHoursEnabled=false`, `peakHoursUTC=[]`): Optional whitelist filter.
-    - Both filters have diagnostics counters (`blockedByAvoidHours`, `blockedByPeakHours`) visible on dashboard.
-13. **Volume Profile (VP) integration** (V4): VP data computed and available for AI context. **Regime blocking disabled** (`volumeProfileEnabled=false`) — was blocking 93 potential range entries. POC/VAH/VAL levels still computed in EnrichedCandle for AI advisor analysis.
-14. **SGE Premium Filter** (V5): Synthetic Shanghai Gold Exchange premium. Data collected and fed to AI advisor, but **regime blocking disabled** (`sgeEnabled=false`) — analysis showed SGE data was blocking 72% of valid trend signals. Data still available in EnrichedCandle for AI advisor context.
-15. **Hidden Markov Model (HMM)** (Tier 3, V6): Pure TypeScript 3-state Gaussian HMM (`server/hmm-engine.ts`). States: `low_vol`, `medium_vol`, `high_vol`. **Regime blocking disabled** (`hmmEnabled=false`, threshold raised to 0.85) — HMM data still computed and available for AI advisor/monitor context but does not hard-block trades.
-16. **MRS-GARCH (Markov Regime-Switching GARCH)** (Tier 4, V7): Pure TypeScript GARCH(1,1) engine (`server/mrs-garch.ts`). **Position sizing disabled by default** (`mrsGarchEnabled=false`, `mrsGarchVolScaling=false` since V8 champion) — data still computed for AI advisor context. Can be re-enabled via Settings.
-17. **V8 Champion Restoration**: Initial champion parameter restoration. Superseded by V9.
-18. **V9 Champion Fix**: Root-caused 3 bugs that collapsed performance vs champion: (1) `entryWindowBars=0` (was incorrectly 3 — champion ran with no entry window restriction), (2) `atrRiskScaleFactor=0.65` (was 0.5), (3) exit spread double-counting removed (exits use exact stop/target prices). Also removed post-champion ADX trend filter and BB percentile range filter from `regime-engine.ts`. Result: **13,308% return, 26 trades, 61.5% WR, 18.55% DD** — matching the original champion within margin of new data. V9 migration auto-applies via `_v9Applied` flag.
-19. **Backtest Archive System**: Backtests are NEVER deleted — they are soft-archived with reason tracking.
-20. **AI Deep Optimize**: Multi-round AI-driven optimization loop (`/api/ai-optimize`). Each round: AI analyzes top/worst results + previous learnings → generates 8 parameter configurations with hypotheses → runs backtests → saves results + learnings about what improved/degraded. Learnings persist to `ai_learnings` table (categories: `optimization`, `backtest_insight`) and feed back into subsequent rounds. UI on Backtest page shows real-time progress, live log with highlighted improvements, and summary. Configurable 1-10 rounds. Archive accessible via collapsible panel on Backtest page with restore capability. Strategy Changelog (`strategy_changelog` table) records every backtest save and parameter change with config/stats snapshots and comparison to previous best. DB columns added: `backtest_results.archived`, `backtest_results.archive_reason`, `backtest_results.label`. New API: `/api/backtests/archived`, `/api/backtest/:id/archive`, `/api/backtest/:id/restore`, `/api/backtest/:id/label`, `/api/strategy-changelog`. **FIXED (Apr 2026)**: Leverage removed from AI-tunable parameter space (was 5-30, now hard-locked at 10). Risk range widened to 1-10% (was 0.5-3%). AI prompt rewritten to enforce hard constraints (leverage=10, DD<25%, $3K balance). New safety nets: reduceSizeAfterLoss and trailingStop now AI-tunable. Any result exceeding 25% DD is auto-archived immediately. 168 old invalid backtests (leverage>10 or DD>25%) archived with reason `invalid_leverage_or_drawdown`.
+## V11 Live Tune (intended but currently reverted — needs re-apply)
+Proposed deltas vs V9 in `locked-params.ts`: `midpointBandPct` 0.08→0.05, **`entryWindowBars` 0→8** (07-15 UTC window), `retestBuffer` 12→18, `wickRatio` 0.35→0.30, `maxTradesPerDay` 7→5, `maxConsecutiveLosses` 6→3. **Status**: locked_params currently shows `entryWindowBars=0` again — the V11 tune got reverted somewhere (possibly via AI `apply_locked_params` or champion apply). Needs investigation + re-apply.
+
+## Version History (summarized)
+**V2 (Opus tier 1)**: BB-width percentile, ADX(14) trend filter, D1 EMA200 filter, regime-adaptive sizing, breakeven at 1R, ATR stop unification, news blackout. Most filters now OFF by default since V8 champion (kept available in Settings).
+**V3-V5**: Session refinement (avoid-hours, peak-hours filters), Volume Profile, SGE Premium — all disabled at regime level because they over-blocked signals (SGE blocked 72% of valid trends, VP blocked 93 range entries). Data still fed to AI advisor for context.
+**V6-V7 (Tier 3-4)**: HMM (`server/hmm-engine.ts`, 3-state Gaussian) and MRS-GARCH (`server/mrs-garch.ts`, GARCH(1,1)) implemented in pure TypeScript. Both disabled at regime/sizing level — data computed for AI context only.
+**V8**: Initial champion restoration. Superseded by V9.
+**V9** (current): Root-caused 3 bugs that collapsed perf vs original champion — `entryWindowBars=0` (was 3), `atrRiskScaleFactor=0.65` (was 0.5), exit spread double-counting removed. Removed post-champion ADX trend filter + BB percentile range filter from `regime-engine.ts`.
+
+**Tier-2 data feeds (GVZ, COT)**: Regime blocking disabled. GVZ was blocking 94% of range signals in 2026's high-vol market. COT was blocking 15% of trend signals. Both still displayed on dashboard + fed to AI advisor for directional context.
+
+**Backtest archive**: Soft-archive only — never delete. Reason tracking. Archive panel on Backtest page with restore. 168 old invalid backtests (leverage>10 or DD>25%) archived with reason `invalid_leverage_or_drawdown`.
+
+**AI Deep Optimize** (`/api/ai-optimize`): Multi-round loop. Each round: AI analyzes top/worst + prior learnings → generates 8 configs with hypotheses → runs backtests → saves results + learnings. Persists to `ai_learnings` (categories `optimization`, `backtest_insight`). 1-10 configurable rounds. Real-time UI on Backtest page.
+
+## Resolved Issues (kept for future analysis)
+- **May 2026 — Live execution pipeline (22 signals → 0 saved trades over 90 days)**: Five-part fix. (1) Token manager now persists expiry + auto-refreshes within 3-day window; `startProactiveTokenRefresh()` every 6h; `inFlightRefresh` dedupes concurrent refreshes. (2) `onExecution()` fill detection broadened (see landmine above). (3) Duplicate-order prevention (see landmine above). (4) V11 param tune (currently reverted — see above). (5) Reconcile-as-authority for `executeSignal` (see landmine above).
+- **May 2026 — cTrader OAuth endpoints**: Replaced dead `connect.spotware.com` URLs with current `id.ctrader.com` + `openapi.ctrader.com`. Added `CTRADER_OAUTH_REDIRECT_HOST=gold-regime-algo.com` secret.
+- **May 2026 — AI Chat vision refused images**: Model was reflexively saying "I cannot view images" even though Replit AI proxy supports vision + gpt-4o is multimodal. Fix: `buildChatSystemPrompt()` explicitly tells AI it has vision + image-attached messages get a bracketed prefix confirming the image is visible. Verified by direct API test.
+- **May 2026 — Daily Analysis keyLevels hallucinated `support: 0`**: Now computed server-side in `getDailyAnalysis()` from H4 8-bar range with breakout extension + NaN/empty fallbacks. LLM's `keyLevels` is always overridden.
+- **Apr 2026 — AI Deep Optimize leverage drift**: Leverage removed from AI-tunable parameter space (was 5-30, now hard-locked at 10). Risk widened to 1-10%. AI prompt rewritten to enforce hard constraints. Any result >25% DD auto-archived immediately.
+
+## Known Open Issues (May 27, 2026)
+1. **`gold-regime-algo.com` DNS not resolving** anywhere — domain stuck in registrar `clientHold` after ICANN verification expiry. User re-verified the ICANN email; awaiting registrar to lift suspension. Replit support needed. Workaround: `gold-regime-monitor.replit.app` (must be added to deployment's custom-domain list so `REPLIT_DOMAINS` includes it for Replit Auth).
+2. **`entryWindowBars=0` in live locked_params** — V11 tune was reverted somehow. Production logs confirm `Entry Window: 0 bars`. Need to investigate change history and re-apply if intended.
+3. **Production deployment restarting every 1-2 hours** — `system: received signal terminated` in logs followed by clean restart. Not a crash. Likely Replit infra scaling/sleep cycle. Trade state lost on each restart but reconcile recovers open positions.
+4. **DB connection timeouts during trade execution** — At least one trade attempt aborted by 3 simultaneous Neon query timeouts right after sizing was computed. Reconcile-as-authority fix should recover this, but worth confirming end-to-end.
+5. **AI Scout vetoes nearly every check** — AI Monitor itself suggests relaxing the `no_trade` regime filter during 13-15 UTC peak hours when ATR_H1 is $13-15 + spreads <$0.15. Not yet implemented.
+6. **Dev workspace cTrader errors** — `ACCESS_DENIED` / `CH_ACCESS_TOKEN_INVALID` on every dev workflow start. Expected and harmless — dev DB has no OAuth tokens (OAuth was only completed against production DB). Production bot is healthy. Don't try to "fix" by re-running OAuth in dev unless intentionally testing in dev.
