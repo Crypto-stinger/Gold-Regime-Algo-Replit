@@ -330,7 +330,9 @@ export class LiveTrader extends EventEmitter {
     const notNewsBlackout = !this.isNearNewsEvent();
     const spreadOk = !this.isSpreadTooWide();
     const spot = this.api.currentSpot;
-    const currentSpread = spot && spot.bid > 0 && spot.ask > 0 ? spot.ask - spot.bid : 0;
+    const haveSpot = !!(spot && spot.bid > 0 && spot.ask > 0);
+    const currentSpread = haveSpot ? spot!.ask - spot!.bid : 0;
+    const currentSpreadPct = haveSpot ? ((spot!.ask - spot!.bid) / spot!.ask) * 100 : 0;
 
     const conditions: ConditionCheck[] = [
       { name: "Market Open", met: marketOpen, detail: marketOpen ? "XAUUSD market is open" : "Market is closed (weekend/holiday)" },
@@ -339,7 +341,7 @@ export class LiveTrader extends EventEmitter {
       { name: "Entry Window", met: inEntryWindow, detail: inEntryWindow ? `Within entry window (London open bars)` : `Outside entry window (hour ${utcHour}, need 07-${7 + LOCKED_PARAMS.entryWindowBars})` },
       { name: "Avoid Hours", met: notInAvoidHour, detail: notInAvoidHour ? `Not in avoid window (hour ${utcHour})` : `In avoid hours (hour ${utcHour} UTC — low liquidity/rollover)` },
       { name: "News Blackout", met: notNewsBlackout, detail: notNewsBlackout ? "No high-impact news nearby" : `Within news blackout (±${LOCKED_PARAMS.newsBeforeMin}/${LOCKED_PARAMS.newsAfterMin} min)` },
-      { name: "Spread Check", met: spreadOk, detail: spreadOk ? `Spread: $${currentSpread.toFixed(2)} (max $${(LOCKED_PARAMS.spreadPoints * 3).toFixed(2)})` : `Spread too wide: $${currentSpread.toFixed(2)} (max $${(LOCKED_PARAMS.spreadPoints * 3).toFixed(2)})` },
+      { name: "Spread Check", met: spreadOk, detail: !haveSpot ? "No live spot — spread check skipped (trading on candle data)" : spreadOk ? `Spread: $${currentSpread.toFixed(2)} (${currentSpreadPct.toFixed(3)}%, max 0.10%)` : `Spread too wide: $${currentSpread.toFixed(2)} (${currentSpreadPct.toFixed(3)}%, max 0.10%)` },
       { name: "Trades Today", met: belowMaxTrades, detail: `${this.tradesToday}/${LOCKED_PARAMS.maxTradesPerDay} trades used` },
       { name: "Consecutive Losses", met: belowMaxLosses, detail: `${this.consecutiveLosses}/${LOCKED_PARAMS.maxConsecutiveLosses} consecutive losses` },
       { name: "Drawdown", met: belowMaxDrawdown, detail: `${drawdown.toFixed(1)}% / ${LOCKED_PARAMS.maxDrawdownPct}% max` },
@@ -980,10 +982,23 @@ export class LiveTrader extends EventEmitter {
 
   private isSpreadTooWide(): boolean {
     const spot = this.api.currentSpot;
-    if (!spot || spot.bid <= 0 || spot.ask <= 0) return true;
-    const spreadPoints = spot.ask - spot.bid;
-    const maxSpread = LOCKED_PARAMS.spreadPoints * 3;
-    return spreadPoints > maxSpread;
+    // No spot bid/ask available: do NOT block. Trade on candle data instead.
+    // (Previously returned true here, which froze the bot whenever the spot
+    //  stream dropped — a permanent "spread too wide" deadlock.)
+    if (!spot || spot.bid <= 0 || spot.ask <= 0) {
+      this.log("warning", "No live bid/ask spot data — spread check skipped, proceeding on candle data");
+      return false;
+    }
+    // Use a fractional spread (calibration-independent). If cTrader digit
+    // calibration is off, bid and ask scale together, so the fraction stays
+    // sane while the raw dollar spread would look absurd and falsely block.
+    const spreadFrac = (spot.ask - spot.bid) / spot.ask;
+    const maxSpreadFrac = 0.001; // 0.1% ceiling (~$2.60 at $2600 gold)
+    if (spreadFrac > maxSpreadFrac) {
+      this.log("warning", `Spread too wide: ${(spreadFrac * 100).toFixed(3)}% > ${(maxSpreadFrac * 100).toFixed(2)}% (bid=${spot.bid.toFixed(2)} ask=${spot.ask.toFixed(2)})`);
+      return true;
+    }
+    return false;
   }
 
   private lastObservationHour = -1;
@@ -1156,7 +1171,7 @@ export class LiveTrader extends EventEmitter {
     }
 
     if (this.isSpreadTooWide()) {
-      this.log("warning", `No trade: spread too wide (>${(LOCKED_PARAMS.spreadPoints * 3).toFixed(2)} points) — abnormal market conditions`);
+      this.log("warning", `No trade: spread too wide (>0.10% of price) — abnormal market conditions`);
       this.recordDecision("skip", "spread_too_wide");
       return;
     }
@@ -1221,7 +1236,10 @@ export class LiveTrader extends EventEmitter {
   }
 
   private generateSignal(): TradeSignal | null {
-    if (this.h1Bars.length < 3 || this.h4Bars.length < LOCKED_PARAMS.rangeWidthBars + 4) return null;
+    if (this.h1Bars.length < 3 || this.h4Bars.length < LOCKED_PARAMS.rangeWidthBars + 4) {
+      this.log("info", `No signal: not enough bars yet (H1=${this.h1Bars.length}/3, H4=${this.h4Bars.length}/${LOCKED_PARAMS.rangeWidthBars + 4})`);
+      return null;
+    }
 
     const price = this.currentPrice;
     const rangeOffset = 2;
@@ -1427,7 +1445,10 @@ export class LiveTrader extends EventEmitter {
       }
     }
 
-    if (!side) return null;
+    if (!side) {
+      this.log("info", `No signal: no entry trigger met (regime=${this.regime}, price=$${price.toFixed(2)}, H4 range=[$${rangeLow.toFixed(2)}–$${rangeHigh.toFixed(2)}], ATR=$${currentATR.toFixed(2)})`);
+      return null;
+    }
 
     const stopLoss = side === "buy" ? price - slDistance : price + slDistance;
     const takeProfit = side === "buy" ? price + tpDistance : price - tpDistance;
@@ -1439,6 +1460,7 @@ export class LiveTrader extends EventEmitter {
       stopLoss,
       takeProfit,
       label: `GRL_${this.regime}_${Date.now()}`,
+      entryPrice: price,
     };
   }
 
@@ -1477,6 +1499,7 @@ export class LiveTrader extends EventEmitter {
       stopLoss: Math.round((price - slDistance) * 100) / 100,
       takeProfit: Math.round((price + tpDistance) * 100) / 100,
       label: `GRL_TEST_${Date.now()}`,
+      entryPrice: Math.round(price * 100) / 100,
     };
 
     log(`Price: $${price.toFixed(2)} | ATR: $${currentATR.toFixed(2)}`);
@@ -1622,6 +1645,7 @@ export class LiveTrader extends EventEmitter {
       stopLoss: Math.round(stopLoss * 100) / 100,
       takeProfit: Math.round(takeProfit * 100) / 100,
       label: `GRL_AI_${Date.now()}`,
+      entryPrice: Math.round(price * 100) / 100,
     };
 
     this.log("order", `[AI MANUAL] ${opts.side.toUpperCase()} ${lots} lots @ $${price.toFixed(2)} | SL=$${signal.stopLoss.toFixed(2)} TP=$${signal.takeProfit.toFixed(2)} | Risk: $${riskAmount.toFixed(2)} (${riskPct}%)`);

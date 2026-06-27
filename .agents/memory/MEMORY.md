@@ -1,0 +1,1 @@
+- [Spot-stream/spread deadlock](spot-stream-deadlock.md) — "bot never trades" prime suspect: missing spot data must not block trades; candle-only execution needs a real entryPrice, not a synthetic fallback.

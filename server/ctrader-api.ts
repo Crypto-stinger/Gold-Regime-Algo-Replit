@@ -95,6 +95,9 @@ export interface TradeSignal {
   stopLoss: number;
   takeProfit: number;
   label: string;
+  /** Reference price the SL/TP were computed from. Used to derive relative
+   *  SL/TP distances when the live spot stream is momentarily unavailable. */
+  entryPrice?: number;
 }
 
 type MessageCallback = (payloadType: number, payload: Buffer, clientMsgId?: string) => void;
@@ -482,6 +485,9 @@ export class CTraderAPI extends EventEmitter {
   private accountAuthed = false;
   private reconnectTimer: NodeJS.Timeout | null = null;
   private heartbeatTimer: NodeJS.Timeout | null = null;
+  private spotWatchdogTimer: NodeJS.Timeout | null = null;
+  private lastSpotAt = 0;
+  private _resubscribeInFlight = false;
   private _connecting = false;
   private _reconnectAttempts = 0;
   private _intentionalDisconnect = false;
@@ -748,6 +754,8 @@ export class CTraderAPI extends EventEmitter {
     this._intentionalDisconnect = true;
     this._connecting = false;
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+    if (this.spotWatchdogTimer) clearInterval(this.spotWatchdogTimer);
+    this.spotWatchdogTimer = null;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
     if (this.ws) {
@@ -769,6 +777,44 @@ export class CTraderAPI extends EventEmitter {
         this.sendRaw(ProtoOAPayloadType.HEARTBEAT_EVENT, {});
       }
     }, 10000);
+    this.startSpotWatchdog();
+  }
+
+  // Market-closed window (no spot ticks expected — don't re-subscribe and spam).
+  private isMarketClosedNow(): boolean {
+    const now = new Date();
+    const d = now.getUTCDay();
+    const h = now.getUTCHours();
+    if (d === 6) return true;            // Saturday (all day)
+    if (d === 0 && h < 22) return true;  // Sunday before 22:00 UTC
+    if (d === 5 && h >= 22) return true; // Friday after 22:00 UTC
+    return false;
+  }
+
+  // Jitter protection: if the spot stream goes silent for >5s while the market
+  // is open, proactively re-subscribe. A dropped stream used to mean zero spot
+  // forever, which the live trader read as "spread too wide forever" = dead bot.
+  private startSpotWatchdog() {
+    if (this.spotWatchdogTimer) clearInterval(this.spotWatchdogTimer);
+    this.spotWatchdogTimer = setInterval(async () => {
+      if (this._intentionalDisconnect || this._resubscribeInFlight) return;
+      if (!this.connected || this.ws?.readyState !== WebSocket.OPEN) return;
+      if (!this._spotsSubscribed || this.xauSymbolId <= 0) return;
+      if (this.isMarketClosedNow()) return;
+      const silentMs = Date.now() - this.lastSpotAt;
+      if (silentMs <= 5000) return;
+      this._resubscribeInFlight = true;
+      console.log(`[cTrader] Spot stream silent for ${(silentMs / 1000).toFixed(1)}s — re-subscribing`);
+      try {
+        this._spotsSubscribed = false;
+        await this.subscribeSpots(this.xauSymbolId);
+      } catch (e: any) {
+        console.log(`[cTrader] Spot re-subscribe failed: ${e?.message ?? e}`);
+      } finally {
+        this.lastSpotAt = Date.now(); // reset window so we retry in ~5s, not instantly
+        this._resubscribeInFlight = false;
+      }
+    }, 2500);
   }
 
   private scheduleReconnect() {
@@ -929,6 +975,7 @@ export class CTraderAPI extends EventEmitter {
       this.spotLogCount++;
     }
     this.lastSpot = spot;
+    this.lastSpotAt = Date.now();
     this.emit("spot", spot);
   }
 
@@ -1086,6 +1133,7 @@ export class CTraderAPI extends EventEmitter {
       symbolId: [symbolId],
     });
     this._spotsSubscribed = true;
+    this.lastSpotAt = Date.now();
     console.log(`[cTrader] Subscribed to spots for symbol ${symbolId}`);
   }
 
@@ -1113,9 +1161,18 @@ export class CTraderAPI extends EventEmitter {
       label: signal.label,
     };
 
+    // Prefer the live spot quote. If the spot stream is momentarily down, fall
+    // back to the reference price the signal's SL/TP were computed from — NOT a
+    // synthetic placeholder, which would distort the relative SL/TP distances.
+    const refPrice = signal.entryPrice && signal.entryPrice > 0 ? signal.entryPrice : 0;
     const currentPrice = signal.side === "buy"
-      ? (this.lastSpot?.ask || signal.stopLoss + 100)
-      : (this.lastSpot?.bid || signal.takeProfit + 100);
+      ? (this.lastSpot?.ask || refPrice)
+      : (this.lastSpot?.bid || refPrice);
+    if (!currentPrice || currentPrice <= 0) {
+      const msg = "No reference price available (spot stream down and signal has no entryPrice) — refusing to place order to avoid malformed SL/TP";
+      console.error(`[cTrader] ${msg}`);
+      throw new Error(msg);
+    }
 
     if (signal.stopLoss > 0) {
       const slDistance = Math.abs(currentPrice - signal.stopLoss);
