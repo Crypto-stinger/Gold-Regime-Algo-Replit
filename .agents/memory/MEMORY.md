@@ -1,1 +1,2 @@
 - [Spot-stream/spread deadlock](spot-stream-deadlock.md) — "bot never trades" prime suspect: missing spot data must not block trades; candle-only execution needs a real entryPrice, not a synthetic fallback.
+- [Restart-safe scheduling](restart-safe-scheduling.md) — prod restarts every 1-2h; time-of-day jobs need idempotent reconcile + DB-level dedup, not exact-minute triggers; keep grading/follow-up independent of generation.

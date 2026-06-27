@@ -317,6 +317,34 @@ const priceTableReady = (async () => {
     )
   `);
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS situation_reports (
+      id SERIAL PRIMARY KEY,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      report_type TEXT NOT NULL,
+      session TEXT,
+      slot_date DATE,
+      price NUMERIC,
+      bias TEXT,
+      regime TEXT,
+      confidence NUMERIC,
+      predicted_range_low NUMERIC,
+      predicted_range_high NUMERIC,
+      key_levels JSONB,
+      report JSONB NOT NULL,
+      graded BOOLEAN NOT NULL DEFAULT FALSE,
+      graded_against_id INTEGER,
+      actual_high NUMERIC,
+      actual_low NUMERIC,
+      actual_close NUMERIC,
+      accuracy_score NUMERIC,
+      grade_notes TEXT
+    )
+  `);
+  await pool.query(`ALTER TABLE situation_reports ADD COLUMN IF NOT EXISTS slot_date DATE`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_situation_reports_created_at ON situation_reports (created_at DESC)`);
+  // One scheduled report per type per UTC day. on_demand reports leave slot_date NULL (excluded by the partial index).
+  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS uniq_situation_reports_slot ON situation_reports (report_type, slot_date) WHERE slot_date IS NOT NULL`);
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS gvz_data (
       id SERIAL PRIMARY KEY,
       date DATE NOT NULL UNIQUE,
@@ -1194,6 +1222,68 @@ export class DatabaseStorage implements IStorage {
     await priceTableReady;
     const { rows } = await queryWithRetry(`SELECT COUNT(*)::int as count FROM market_observations`);
     return rows[0].count;
+  }
+
+  async saveSituationReport(r: {
+    reportType: string; session?: string; slotDate?: string | null; price?: number; bias?: string; regime?: string;
+    confidence?: number; predictedRangeLow?: number; predictedRangeHigh?: number;
+    keyLevels?: Record<string, any>; report: Record<string, any>;
+  }): Promise<number | null> {
+    await priceTableReady;
+    // ON CONFLICT enforces one scheduled report per (type, day) at the DB level —
+    // restart-safe even if two processes race. Returns null when a row already exists.
+    const { rows } = await queryWithRetry(
+      `INSERT INTO situation_reports (report_type, session, slot_date, price, bias, regime, confidence, predicted_range_low, predicted_range_high, key_levels, report)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+       ON CONFLICT (report_type, slot_date) WHERE slot_date IS NOT NULL DO NOTHING
+       RETURNING id`,
+      [r.reportType, r.session, r.slotDate ?? null, r.price, r.bias, r.regime, r.confidence,
+       r.predictedRangeLow, r.predictedRangeHigh,
+       r.keyLevels ? JSON.stringify(r.keyLevels) : null, JSON.stringify(r.report)]
+    );
+    return rows[0]?.id ?? null;
+  }
+
+  async listSituationReports(opts: { from?: string; to?: string; type?: string; limit?: number } = {}): Promise<any[]> {
+    await priceTableReady;
+    const conditions: string[] = [];
+    const params: any[] = [];
+    if (opts.from) { params.push(opts.from); conditions.push(`created_at >= $${params.length}`); }
+    if (opts.to) { params.push(opts.to); conditions.push(`created_at <= $${params.length}`); }
+    if (opts.type) { params.push(opts.type); conditions.push(`report_type = $${params.length}`); }
+    const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+    params.push(opts.limit ?? 200);
+    const { rows } = await queryWithRetry(
+      `SELECT * FROM situation_reports ${where} ORDER BY created_at DESC LIMIT $${params.length}`,
+      params
+    );
+    return rows;
+  }
+
+  async getSituationReport(id: number): Promise<any | undefined> {
+    await priceTableReady;
+    const { rows } = await queryWithRetry(`SELECT * FROM situation_reports WHERE id = $1`, [id]);
+    return rows[0];
+  }
+
+  async getLatestUngraded(reportType: string, sinceISO: string): Promise<any | undefined> {
+    await priceTableReady;
+    const { rows } = await queryWithRetry(
+      `SELECT * FROM situation_reports WHERE report_type = $1 AND graded = FALSE AND created_at >= $2 ORDER BY created_at DESC LIMIT 1`,
+      [reportType, sinceISO]
+    );
+    return rows[0];
+  }
+
+  async updateSituationReportGrade(id: number, g: {
+    gradedAgainstId?: number; actualHigh?: number; actualLow?: number; actualClose?: number;
+    accuracyScore?: number; gradeNotes?: string;
+  }): Promise<void> {
+    await priceTableReady;
+    await queryWithRetry(
+      `UPDATE situation_reports SET graded = TRUE, graded_against_id = $2, actual_high = $3, actual_low = $4, actual_close = $5, accuracy_score = $6, grade_notes = $7 WHERE id = $1`,
+      [id, g.gradedAgainstId, g.actualHigh, g.actualLow, g.actualClose, g.accuracyScore, g.gradeNotes]
+    );
   }
 
   async upsertGVZData(data: { date: string; value: number }[]): Promise<number> {

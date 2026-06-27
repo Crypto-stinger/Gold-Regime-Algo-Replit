@@ -129,6 +129,9 @@ app.get("/healthz", (_req, res) => {
 
   await registerRoutes(httpServer, app);
 
+  const { startSituationReportScheduler } = await import("./situation-report");
+  startSituationReportScheduler();
+
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
     const status = err.status || err.statusCode || 500;
     const message = err.message || "Internal Server Error";

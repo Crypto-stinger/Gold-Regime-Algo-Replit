@@ -19,6 +19,7 @@ import StrategyCataloguePage from "@/pages/strategy-catalogue-page";
 import AdminSyncPage from "@/pages/admin-sync-page";
 import SettingsPage from "@/pages/settings-page";
 import LogsPage from "@/pages/logs-page";
+import ReportsPage from "@/pages/reports-page";
 import AuthPage from "@/pages/auth-page";
 import NotFound from "@/pages/not-found";
 
@@ -37,6 +38,7 @@ function Router() {
       <Route path="/admin-sync" component={AdminSyncPage} />
       <Route path="/settings" component={SettingsPage} />
       <Route path="/logs" component={LogsPage} />
+      <Route path="/reports" component={ReportsPage} />
       <Route component={NotFound} />
     </Switch>
   );

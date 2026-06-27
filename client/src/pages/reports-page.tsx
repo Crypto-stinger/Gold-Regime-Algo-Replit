@@ -1,0 +1,320 @@
+import { useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { queryClient, apiRequest } from "@/lib/queryClient";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { useToast } from "@/hooks/use-toast";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
+  Sunrise,
+  Sunset,
+  ChevronDown,
+  RefreshCw,
+  FileText,
+  TrendingUp,
+  TrendingDown,
+  Minus,
+  Target,
+  CheckCircle2,
+  AlertCircle,
+} from "lucide-react";
+
+type SituationReport = {
+  id: number;
+  created_at: string;
+  report_type: string;
+  session: string | null;
+  price: string | null;
+  bias: string | null;
+  regime: string | null;
+  confidence: string | null;
+  predicted_range_low: string | null;
+  predicted_range_high: string | null;
+  key_levels: any;
+  report: any;
+  graded: boolean;
+  graded_against_id: number | null;
+  actual_high: string | null;
+  actual_low: string | null;
+  actual_close: string | null;
+  accuracy_score: string | null;
+  grade_notes: string | null;
+};
+
+const TYPE_LABELS: Record<string, string> = {
+  london_open: "London Open",
+  london_close: "London Close",
+  ny_open: "New York Open",
+  ny_close: "New York Close",
+  on_demand: "On-Demand",
+};
+
+function biasIcon(bias?: string | null) {
+  const b = (bias || "").toUpperCase();
+  if (b === "BULLISH") return <TrendingUp className="w-3.5 h-3.5 text-green-500" />;
+  if (b === "BEARISH") return <TrendingDown className="w-3.5 h-3.5 text-red-500" />;
+  return <Minus className="w-3.5 h-3.5 text-muted-foreground" />;
+}
+
+function typeIcon(type: string) {
+  if (type.endsWith("_open")) return <Sunrise className="w-4 h-4 text-amber-400" />;
+  if (type.endsWith("_close")) return <Sunset className="w-4 h-4 text-orange-500" />;
+  return <FileText className="w-4 h-4 text-primary" />;
+}
+
+function num(v: string | null | undefined): number | null {
+  if (v == null) return null;
+  const n = Number(v);
+  return isFinite(n) ? n : null;
+}
+
+function accuracyColor(score: number): string {
+  if (score >= 70) return "text-green-500";
+  if (score >= 40) return "text-amber-400";
+  return "text-red-500";
+}
+
+function formatDate(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function ReportCard({ r }: { r: SituationReport }) {
+  const [open, setOpen] = useState(false);
+  const price = num(r.price);
+  const low = num(r.predicted_range_low);
+  const high = num(r.predicted_range_high);
+  const conf = num(r.confidence);
+  const accuracy = num(r.accuracy_score);
+  const report = r.report || {};
+  const mo = report.marketOverview || {};
+  const auto = report.automatedPlan || {};
+  const manual = report.manualPlan || {};
+
+  return (
+    <Card data-testid={`card-report-${r.id}`} className="overflow-hidden">
+      <Collapsible open={open} onOpenChange={setOpen}>
+        <CollapsibleTrigger asChild>
+          <CardHeader className="cursor-pointer hover-elevate py-3" data-testid={`trigger-report-${r.id}`}>
+            <div className="flex items-center gap-3 flex-wrap">
+              {typeIcon(r.report_type)}
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-semibold text-sm" data-testid={`text-report-type-${r.id}`}>
+                    {TYPE_LABELS[r.report_type] || r.report_type}
+                  </span>
+                  <span className="text-xs text-muted-foreground">{formatDate(r.created_at)}</span>
+                </div>
+                <div className="flex items-center gap-3 mt-1 flex-wrap">
+                  {price != null && (
+                    <span className="text-xs text-muted-foreground" data-testid={`text-report-price-${r.id}`}>
+                      ${price.toFixed(2)}
+                    </span>
+                  )}
+                  <span className="flex items-center gap-1 text-xs">
+                    {biasIcon(r.bias)}
+                    {(r.bias || "NEUTRAL").toUpperCase()}
+                  </span>
+                  {conf != null && (
+                    <span className="text-xs text-muted-foreground">Confidence {conf}/10</span>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {accuracy != null ? (
+                  <Badge variant="outline" className="gap-1" data-testid={`badge-accuracy-${r.id}`}>
+                    {accuracy >= 50 ? <CheckCircle2 className="w-3 h-3" /> : <AlertCircle className="w-3 h-3" />}
+                    <span className={accuracyColor(accuracy)}>{accuracy}/100</span>
+                  </Badge>
+                ) : r.report_type.endsWith("_open") ? (
+                  <Badge variant="secondary" className="text-[10px]">Awaiting close</Badge>
+                ) : null}
+                <ChevronDown className={`w-4 h-4 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
+              </div>
+            </div>
+          </CardHeader>
+        </CollapsibleTrigger>
+
+        <CollapsibleContent>
+          <CardContent className="space-y-4 pt-0 text-sm">
+            {(low != null || high != null) && (
+              <div className="flex items-center gap-2 p-2 rounded-md bg-muted/40">
+                <Target className="w-4 h-4 text-primary shrink-0" />
+                <span className="text-xs">
+                  Predicted range: <strong>${low?.toFixed(2) ?? "?"} – ${high?.toFixed(2) ?? "?"}</strong>
+                </span>
+              </div>
+            )}
+
+            {r.grade_notes && (
+              <div className="p-3 rounded-md border border-border bg-card">
+                <div className="text-xs font-semibold mb-1 flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-primary" /> Self-Grade
+                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed" data-testid={`text-grade-${r.id}`}>
+                  {r.grade_notes}
+                </p>
+              </div>
+            )}
+
+            {report.summary && (
+              <div>
+                <div className="text-xs font-semibold mb-1">Summary</div>
+                <p className="text-xs text-muted-foreground leading-relaxed">{report.summary}</p>
+              </div>
+            )}
+
+            {mo.regimeReason && (
+              <div>
+                <div className="text-xs font-semibold mb-1">
+                  Regime: {mo.regime} · {mo.volatility} volatility · {mo.trend}
+                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed">{mo.regimeReason}</p>
+              </div>
+            )}
+
+            {auto.reasoning && (
+              <div className="p-3 rounded-md border border-border bg-card">
+                <div className="text-xs font-semibold mb-1">Automated Plan · {auto.direction} ({auto.status})</div>
+                <div className="grid grid-cols-3 gap-2 text-[11px] text-muted-foreground mb-1">
+                  <span>Entry: {auto.entryZone}</span>
+                  <span>SL: {auto.stopLoss}</span>
+                  <span>TP: {auto.takeProfit}</span>
+                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed">{auto.reasoning}</p>
+              </div>
+            )}
+
+            {manual.entryIdea && (
+              <div className="p-3 rounded-md border border-border bg-card">
+                <div className="text-xs font-semibold mb-1">Manual Trade Idea · {manual.bias}</div>
+                <p className="text-xs text-muted-foreground leading-relaxed mb-1">{manual.entryIdea}</p>
+                {Array.isArray(manual.keyLevelsToWatch) && manual.keyLevelsToWatch.length > 0 && (
+                  <ul className="list-disc list-inside text-[11px] text-muted-foreground">
+                    {manual.keyLevelsToWatch.map((l: string, i: number) => <li key={i}>{l}</li>)}
+                  </ul>
+                )}
+              </div>
+            )}
+          </CardContent>
+        </CollapsibleContent>
+      </Collapsible>
+    </Card>
+  );
+}
+
+export default function ReportsPage() {
+  const { toast } = useToast();
+  const today = new Date().toISOString().slice(0, 10);
+  const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
+  const [from, setFrom] = useState(weekAgo);
+  const [to, setTo] = useState(today);
+
+  const fromISO = from ? new Date(from + "T00:00:00.000Z").toISOString() : undefined;
+  const toISO = to ? new Date(to + "T23:59:59.999Z").toISOString() : undefined;
+
+  const { data: reports = [], isLoading } = useQuery<SituationReport[]>({
+    queryKey: ["/api/situation-reports", fromISO, toISO],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      if (fromISO) params.set("from", fromISO);
+      if (toISO) params.set("to", toISO);
+      const res = await fetch(`/api/situation-reports?${params.toString()}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load reports");
+      return res.json();
+    },
+  });
+
+  const generate = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/situation-reports/generate");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/situation-reports"] });
+      toast({ title: "Report generated", description: "A fresh situation report has been saved." });
+    },
+    onError: (err: any) => {
+      toast({ title: "Could not generate report", description: err.message, variant: "destructive" });
+    },
+  });
+
+  return (
+    <div className="p-4 md:p-6 space-y-6 max-w-5xl mx-auto">
+      <div className="flex items-start justify-between gap-4 flex-wrap">
+        <div>
+          <h1 className="text-2xl font-semibold flex items-center gap-2">
+            <FileText className="w-6 h-6 text-primary" /> Situation Reports
+          </h1>
+          <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
+            Automated market reports at London &amp; New York open and close. Each close grades the
+            morning's prediction against what actually happened, and the bot learns from it over time.
+          </p>
+        </div>
+        <Button
+          onClick={() => generate.mutate()}
+          disabled={generate.isPending}
+          data-testid="button-generate-report"
+        >
+          <RefreshCw className={`w-4 h-4 mr-2 ${generate.isPending ? "animate-spin" : ""}`} />
+          {generate.isPending ? "Generating…" : "Generate Report Now"}
+        </Button>
+      </div>
+
+      <Card>
+        <CardHeader className="py-3">
+          <CardTitle className="text-sm">Filter by date</CardTitle>
+        </CardHeader>
+        <CardContent className="flex items-end gap-3 flex-wrap">
+          <div className="space-y-1">
+            <label className="text-xs text-muted-foreground">From</label>
+            <Input
+              type="date"
+              value={from}
+              max={to}
+              onChange={(e) => setFrom(e.target.value)}
+              className="w-auto"
+              data-testid="input-from-date"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs text-muted-foreground">To</label>
+            <Input
+              type="date"
+              value={to}
+              min={from}
+              max={today}
+              onChange={(e) => setTo(e.target.value)}
+              className="w-auto"
+              data-testid="input-to-date"
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      {isLoading ? (
+        <div className="text-center text-sm text-muted-foreground py-12" data-testid="text-loading">Loading reports…</div>
+      ) : reports.length === 0 ? (
+        <div className="text-center text-sm text-muted-foreground py-12" data-testid="text-empty">
+          No reports in this range yet. Reports generate automatically at session open/close, or use
+          "Generate Report Now".
+        </div>
+      ) : (
+        <div className="space-y-3" data-testid="list-reports">
+          {reports.map((r) => <ReportCard key={r.id} r={r} />)}
+        </div>
+      )}
+    </div>
+  );
+}

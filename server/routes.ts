@@ -1129,6 +1129,51 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  app.get("/api/situation-reports", async (req, res) => {
+    try {
+      const { from, to, type } = req.query as Record<string, string>;
+      const reports = await storage.listSituationReports({
+        from: from || undefined,
+        to: to || undefined,
+        type: type || undefined,
+        limit: 500,
+      });
+      res.json(reports);
+    } catch (err: any) {
+      console.error("List situation reports error:", err);
+      res.status(500).json({ error: err.message || "Failed to load reports" });
+    }
+  });
+
+  app.get("/api/situation-reports/:id", async (req, res) => {
+    try {
+      const report = await storage.getSituationReport(Number(req.params.id));
+      if (!report) return res.status(404).json({ error: "Report not found" });
+      res.json(report);
+    } catch (err: any) {
+      console.error("Get situation report error:", err);
+      res.status(500).json({ error: err.message || "Failed to load report" });
+    }
+  });
+
+  app.post("/api/situation-reports/generate", async (req, res) => {
+    try {
+      if (!checkRateLimit()) {
+        return res.status(429).json({ error: "Please wait a few seconds between AI requests" });
+      }
+      const { generateSituationReport } = await import("./situation-report");
+      const { id } = await generateSituationReport("on_demand", "On-Demand");
+      if (id == null) {
+        return res.status(500).json({ error: "Failed to save report" });
+      }
+      const report = await storage.getSituationReport(id);
+      res.json(report);
+    } catch (err: any) {
+      console.error("Generate situation report error:", err);
+      res.status(500).json({ error: err.message || "Failed to generate report" });
+    }
+  });
+
   app.post("/api/ai/chat", async (req, res) => {
     try {
       if (!checkRateLimit()) {
