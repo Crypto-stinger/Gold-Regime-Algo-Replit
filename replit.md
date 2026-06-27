@@ -64,10 +64,19 @@ On fill, bot inserts to `live_trades` with `ctrader_position_id`. On close, matc
 - **Live Trading** — Account info, positions, trade history, manual trade entry.
 - **Strategy Mind** — Recommended strategy + per-loss breakdown (entry rationale, what went wrong, what was learned).
 - **Activity Log (`/logs`)** — 4 tabs: Trade Decisions, Market Observations, AI Learnings, Parameter Changes. Searchable.
+- **Reports (`/reports`)** — AI Situation Reports browser. Date / date-range filter, "Generate Report Now" button, collapsible report cards showing the full report + accuracy grade. See "AI Situation Reports" below.
 - **Settings (`/settings`)** — Full locked-params editor + changelog.
 
 ### AI Daily Market Analysis (`/api/ai/daily-analysis`)
 Aggregates market snapshot + GoldViewFX (Mr Gold) + Asian markets + news + locked params + AI learnings. Returns market overview + analyst bias + automated trading plan (entry/SL/TP/warnings) + manual trading plan (bias/idea/levels/risk). "Analyze Market" button → full-screen overlay `market-analysis-panel.tsx` with tabs. Mr Gold section embeds analyst chart images (og:image) + YouTube videos from TradingView posts. Risk disclaimer always shown.
+
+### AI Situation Reports (`server/situation-report.ts`)
+Auto-generated AI market situation reports at 4 session events (UTC, weekdays): **London open 07:00, NY open 13:30, London close 15:30, NY close 20:00**. Each report reuses `getDailyAnalysis()` and stores a snapshot (price, bias, regime, confidence, predicted range from keyLevels support/resistance, full report JSON) in the `situation_reports` table.
+- **Self-grading**: at each *close*, `gradeOpenReport()` scores the matching *open* report against actual H1 price action since open — biasScore (0-50, did price move the predicted way) + range-containment (0-50, how much of actual range fell inside predicted range) = accuracy/100. Grade written to the report row + a learning saved (`saveLearning` category `situation_forecast`) so future reports improve. Grading uses `getLatestUngraded`, so it's a no-op once graded.
+- **Restart-safe scheduler** (`startSituationReportScheduler`): the production server restarts every 1-2h, so it does NOT rely on exact-minute uptime. Instead, an idempotent `reconcileToday()` runs on startup AND every 60s — for each slot already passed today it generates the report if missing (within a 90-min catch-up window so it never makes a misleadingly stale "open" snapshot), and for close slots ALWAYS re-attempts grading independently (transient failures retry next tick instead of being skipped forever). In-process `generatingSlots` lock + DB-level dedup prevent duplicates. Started in `server/index.ts` after `registerRoutes`.
+- **On-demand**: POST `/api/situation-reports/generate` (type `on_demand`, `slot_date` NULL so it's excluded from per-day dedup and always inserts).
+- **DB dedup**: partial unique index `(report_type, slot_date) WHERE slot_date IS NOT NULL`; `saveSituationReport` uses `INSERT ... ON CONFLICT DO NOTHING` (returns null when a scheduled report already exists that day).
+- See `.agents/memory/restart-safe-scheduling.md` for the general restart-safe-job pattern.
 
 ### AI Chat File Upload
 Paperclip + paste support. Images → GPT-4o vision. Text/CSV/JSON → appended to context. Limits: 5 files/msg, 4MB/image, 500KB/text.
@@ -82,11 +91,12 @@ Computed from H1 cache. Surfaced via `/api/technical-indicators` (frontend JSON)
 - `backtest_results` (with `archived`, `archive_reason`, `label`), `saved_strategies` (with `category`), `strategy_changelog`.
 - `live_trades` — source of truth for real trades (auto-recorded on fill/close + manual entry). Cols: id, opened_at, closed_at, side, entry_price, exit_price, volume, stop_loss, take_profit, pnl, status, regime, source, ctrader_position_id, notes.
 - `market_observations`, `trade_decisions`, `ai_learnings` — continuous learning.
+- `situation_reports` — AI session situation reports + self-grades. Cols: id, created_at, report_type (`london_open`/`london_close`/`ny_open`/`ny_close`/`on_demand`), session, slot_date (per-day dedup key, NULL for on_demand), price, bias, regime, confidence, predicted_range_low/high, key_levels (JSONB), report (JSONB), graded, graded_against_id, actual_high/low/close, accuracy_score, grade_notes. Partial unique index on `(report_type, slot_date)`.
 - `gvz_data`, `cot_data`, `sge_data`, `analyst_ideas` — external context.
 - `ai_scout_settings` — bot config including cTrader OAuth tokens (key/value).
 
 ### Key API Endpoints
-`/api/ai-monitor/{status,decisions,observations,learnings}`, `/api/locked-params/changelog`, `/api/technical-indicators`, `/api/active-strategy-summary`, `/api/system/health`, `/api/strategies/recommended`, `/api/backtests/archived`, `/api/backtest/:id/{archive,restore,label}`, `/api/strategy-changelog`, `/api/ai/daily-analysis`, `/api/ai-optimize`, `/api/live-trades`.
+`/api/ai-monitor/{status,decisions,observations,learnings}`, `/api/locked-params/changelog`, `/api/technical-indicators`, `/api/active-strategy-summary`, `/api/system/health`, `/api/strategies/recommended`, `/api/backtests/archived`, `/api/backtest/:id/{archive,restore,label}`, `/api/strategy-changelog`, `/api/ai/daily-analysis`, `/api/ai-optimize`, `/api/live-trades`, `/api/situation-reports` (GET, `?from&to&type`), `/api/situation-reports/:id` (GET), `/api/situation-reports/generate` (POST, on-demand).
 
 ## External Dependencies
 - **Twelve Data** — XAUUSD prices + Asian indices.
