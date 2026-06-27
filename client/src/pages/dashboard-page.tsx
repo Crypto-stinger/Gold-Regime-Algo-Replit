@@ -713,6 +713,12 @@ function LiveTradingStatsPanel() {
     refetchInterval: 5000,
   });
 
+  const { data: credStatus } = useQuery<{ allConfigured: boolean }>({
+    queryKey: ["/api/live-trading/credentials-status"],
+    refetchInterval: 30000,
+  });
+  const botReconnecting = !liveStatus?.connected && (credStatus?.allConfigured ?? false);
+
   const trader = liveStatus?.trader;
   const tradeCounts = liveStatus?.tradeCounts;
   const { data: ctraderDealData } = useQuery<{ deals: any[]; count: number }>({
@@ -797,8 +803,8 @@ function LiveTradingStatsPanel() {
         />
         <StatCard
           label="Bot Status"
-          value={trader?.running ? "Running" : "Stopped"}
-          sub={liveStatus?.connected ? "cTrader connected" : "Not connected"}
+          value={trader?.running ? "Running" : botReconnecting ? "Reconnecting" : "Stopped"}
+          sub={liveStatus?.connected ? "cTrader connected" : botReconnecting ? "Reconnecting…" : "Not connected"}
           positive={trader?.running ? true : false}
           icon={trader?.running ? Activity : Ban}
           loading={isLoading}

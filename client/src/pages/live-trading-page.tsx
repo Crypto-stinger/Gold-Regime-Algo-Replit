@@ -564,6 +564,7 @@ export default function LiveTradingPage() {
 
   const isConnected = status?.connected || false;
   const isRunning = status?.trader?.running || false;
+  const isConnecting = !isConnected && serverCredsReady;
 
   const derived = useMemo(() => {
     const regime = status?.trader?.regime || "no_trade";
@@ -671,16 +672,21 @@ export default function LiveTradingPage() {
                 <span className="text-xs font-mono font-bold text-[#00ff88]" data-testid="badge-running">TRADING LIVE</span>
               </div>
             )}
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full transition-colors duration-500" style={{
-              background: isConnected ? "rgba(0,229,255,0.08)" : "rgba(255,102,170,0.06)",
-              border: `1px solid ${isConnected ? "rgba(0,229,255,0.2)" : "rgba(255,102,170,0.15)"}`,
-            }}>
-              <GlowDot color={isConnected ? "#00e5ff" : "#ff66aa"} pulse={isConnected} />
-              <span className={`text-xs font-mono ${isConnected ? "text-[#00e5ff]" : "text-[#ff66aa]"}`}
-                data-testid={isConnected ? "badge-connected" : "badge-disconnected"}>
-                {isConnected ? "CONNECTED" : "OFFLINE"}
-              </span>
-            </div>
+            {(() => {
+              const connColor = isConnected ? "#00e5ff" : isConnecting ? "#ffb020" : "#ff66aa";
+              const connLabel = isConnected ? "CONNECTED" : isConnecting ? "CONNECTING…" : "OFFLINE";
+              const connBg = isConnected ? "rgba(0,229,255,0.08)" : isConnecting ? "rgba(255,176,32,0.08)" : "rgba(255,102,170,0.06)";
+              const connBorder = isConnected ? "rgba(0,229,255,0.2)" : isConnecting ? "rgba(255,176,32,0.25)" : "rgba(255,102,170,0.15)";
+              return (
+                <div className="flex items-center gap-2 px-3 py-1.5 rounded-full transition-colors duration-500" style={{ background: connBg, border: `1px solid ${connBorder}` }}>
+                  <GlowDot color={connColor} pulse={isConnected || isConnecting} />
+                  <span className="text-xs font-mono" style={{ color: connColor }}
+                    data-testid={isConnected ? "badge-connected" : isConnecting ? "badge-connecting" : "badge-disconnected"}>
+                    {connLabel}
+                  </span>
+                </div>
+              );
+            })()}
           </div>
         </div>
 
@@ -812,15 +818,15 @@ export default function LiveTradingPage() {
           </div>
         )}
 
-        <div className={isConnected ? "space-y-4" : "hidden"}>
+        <div className={(isConnected || isConnecting) ? "space-y-4" : "hidden"}>
 
           <div className="flex items-center gap-2 flex-wrap">
             {!isRunning ? (
               <Button data-testid="button-start-trading" onClick={() => startMutation.mutate()}
-                disabled={startMutation.isPending}
-                className="bg-[#00ff88] hover:bg-[#00dd77] text-black font-bold font-mono tracking-wider">
-                {startMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Play className="w-4 h-4 mr-2" />}
-                START TRADING
+                disabled={startMutation.isPending || !isConnected}
+                className="bg-[#00ff88] hover:bg-[#00dd77] text-black font-bold font-mono tracking-wider disabled:opacity-60">
+                {(startMutation.isPending || !isConnected) ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Play className="w-4 h-4 mr-2" />}
+                {!isConnected ? "CONNECTING…" : "START TRADING"}
               </Button>
             ) : (
               <Button data-testid="button-stop-trading" onClick={() => stopMutation.mutate()}

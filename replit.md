@@ -12,6 +12,7 @@ Simple language with detailed explanations. Iterative development — confirm be
 - **Mobile (consumer)**: Simplified — dashboard, P&L, regime, on/off toggle, AI chat. No raw sliders. Pick a risk level, bot trades.
 - **Desktop/Web (power user)**: Full backtesting, parameter control, activity logs.
 - **Current priority**: Steady, consistent profit with safe drawdown. Everything else waits for a 3-6 month live track record.
+- **Daily self-review (core principle)**: The AI must never trade blindly. Every day it reviews that day's activity — why it did NOT trade, why each loss happened, why each profit happened — and makes small, evidence-backed adjustments to improve. Adjustments must respect HARD LIMITS, be incremental, logged, and reversible.
 - **Simplicity rule**: Each page = one clear purpose. Ask "would a mobile user need this?" before adding.
 - **Docs**: PDF user guide needed as platform grows.
 
