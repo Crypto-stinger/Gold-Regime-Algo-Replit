@@ -132,6 +132,9 @@ app.get("/healthz", (_req, res) => {
   const { startSituationReportScheduler } = await import("./situation-report");
   startSituationReportScheduler();
 
+  const { startDailyReviewScheduler } = await import("./daily-review");
+  startDailyReviewScheduler();
+
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
     const status = err.status || err.statusCode || 500;
     const message = err.message || "Internal Server Error";

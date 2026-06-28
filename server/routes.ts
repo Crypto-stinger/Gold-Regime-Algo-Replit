@@ -1174,6 +1174,65 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  // ─── Daily self-review ─────────────────────────────────────────
+  // Enrich each review with its linked proposal's live status so the UI never
+  // drifts from the actual approve/reject state.
+  async function enrichReview(review: any) {
+    if (!review) return review;
+    let proposalStatus: string | null = null;
+    if (review.proposalId) {
+      try {
+        const p = await storage.getLockedParamsProposal(review.proposalId);
+        proposalStatus = p?.status ?? null;
+      } catch { /* ignore */ }
+    }
+    return { ...review, proposalStatus };
+  }
+
+  app.get("/api/daily-reviews", async (req, res) => {
+    try {
+      const { from, to, limit } = req.query as Record<string, string>;
+      const isDate = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}/.test(s) && !isNaN(Date.parse(s));
+      const limitNum = limit != null && /^\d+$/.test(limit) ? Math.min(Number(limit), 500) : undefined;
+      const reviews = await storage.listDailyReviews({
+        from: isDate(from) ? from : undefined,
+        to: isDate(to) ? to : undefined,
+        limit: limitNum,
+      });
+      const enriched = await Promise.all(reviews.map(enrichReview));
+      res.json(enriched);
+    } catch (err: any) {
+      console.error("List daily reviews error:", err);
+      res.status(500).json({ error: err.message || "Failed to load daily reviews" });
+    }
+  });
+
+  app.get("/api/daily-reviews/:id", async (req, res) => {
+    try {
+      const review = await storage.getDailyReview(Number(req.params.id));
+      if (!review) return res.status(404).json({ error: "Review not found" });
+      res.json(await enrichReview(review));
+    } catch (err: any) {
+      console.error("Get daily review error:", err);
+      res.status(500).json({ error: err.message || "Failed to load review" });
+    }
+  });
+
+  app.post("/api/daily-reviews/generate", async (_req, res) => {
+    try {
+      if (!checkRateLimit()) {
+        return res.status(429).json({ error: "Please wait a few seconds between AI requests" });
+      }
+      const { generateDailyReview } = await import("./daily-review");
+      const { id, review } = await generateDailyReview({ onDemand: true });
+      const stored = id != null ? await storage.getDailyReview(id) : review;
+      res.json(await enrichReview(stored));
+    } catch (err: any) {
+      console.error("Generate daily review error:", err);
+      res.status(500).json({ error: err.message || "Failed to generate daily review" });
+    }
+  });
+
   app.post("/api/ai/chat", async (req, res) => {
     try {
       if (!checkRateLimit()) {

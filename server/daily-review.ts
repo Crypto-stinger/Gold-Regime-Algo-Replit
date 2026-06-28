@@ -1,0 +1,361 @@
+import { openai as replit_openai } from "./replit_integrations/audio/client";
+import { storage } from "./storage";
+import { getDailyAnalysis } from "./ai-advisor";
+import type { DailyReview, DailyReviewAdjustment } from "./storage";
+
+const openai = replit_openai;
+const AI_MODEL = process.env.OPENAI_MODEL || "gpt-4o";
+
+// Daily review runs once per UTC weekday after the trading day has effectively
+// closed (NY close 20:00 UTC + rollover 21-22 UTC = no-trade window). 21:30 UTC
+// captures the full day's activity without waiting for the dead overnight hours.
+const REVIEW_HOUR_UTC = 21;
+const REVIEW_MINUTE_UTC = 30;
+
+/**
+ * Parameters the daily review is ALLOWED to nudge. HARD LIMITS (leverage,
+ * maxDrawdownPct, startingBalance) are deliberately excluded and can never be
+ * proposed here. Each entry caps how far a single day's nudge may move the value
+ * so adjustments stay small, incremental and reversible.
+ */
+const TUNABLE: Record<string, { min: number; max: number; maxStep: number; label: string }> = {
+  entryWindowBars: { min: 0, max: 12, maxStep: 3, label: "Entry window (hours after session open)" },
+  maxTradesPerDay: { min: 1, max: 10, maxStep: 2, label: "Max trades per day" },
+  maxConsecutiveLosses: { min: 1, max: 20, maxStep: 2, label: "Consecutive-loss cut-off" },
+  riskPerTradePct: { min: 0.1, max: 10, maxStep: 0.25, label: "Risk per trade (%)" },
+  rewardRatio: { min: 1, max: 20, maxStep: 0.5, label: "Reward:risk ratio" },
+  atrStopMultiplier: { min: 0.5, max: 5, maxStep: 0.5, label: "ATR stop multiplier" },
+  midpointBandPct: { min: 0.01, max: 0.5, maxStep: 0.03, label: "Midpoint band (%)" },
+  retestBuffer: { min: 0.5, max: 50, maxStep: 6, label: "Retest buffer" },
+  wickRatio: { min: 0.3, max: 5, maxStep: 0.1, label: "Wick ratio" },
+  minRangeATR: { min: 0, max: 10, maxStep: 0.5, label: "Min range ATR (narrow-range filter)" },
+  maxTrendATRRatio: { min: 1, max: 20, maxStep: 1, label: "Max trend ATR ratio (extreme-vol filter)" },
+  compressionThreshold: { min: 0.001, max: 0.1, maxStep: 0.01, label: "Compression threshold" },
+  expansionThreshold: { min: 1.0, max: 3, maxStep: 0.15, label: "Expansion threshold" },
+  newsBeforeMin: { min: 0, max: 240, maxStep: 15, label: "News blackout before (min)" },
+  newsAfterMin: { min: 0, max: 240, maxStep: 15, label: "News blackout after (min)" },
+  postLossCooldownBars: { min: 0, max: 20, maxStep: 2, label: "Post-loss cooldown bars" },
+};
+
+function utcDateStr(d = new Date()): string {
+  return d.toISOString().slice(0, 10);
+}
+
+function startOfUtcDayMs(d = new Date()): number {
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 0, 0, 0);
+}
+
+type DayData = {
+  decisions: any[];
+  blockReasonCounts: Record<string, number>;
+  entryCount: number;
+  closedTrades: any[];
+  wins: any[];
+  losses: any[];
+  dayPnl: number;
+};
+
+/** Gather everything that happened during the given UTC day. */
+async function gatherDayData(dayStartMs: number): Promise<DayData> {
+  const dayEndMs = dayStartMs + 24 * 60 * 60 * 1000;
+  const inDay = (ts: any) => {
+    if (!ts) return false;
+    const t = new Date(ts).getTime();
+    return t >= dayStartMs && t < dayEndMs;
+  };
+
+  const allDecisions = await storage.getRecentTradeDecisions(800);
+  const decisions = allDecisions.filter((d: any) => inDay(d.timestamp));
+
+  const blockReasonCounts: Record<string, number> = {};
+  let entryCount = 0;
+  for (const d of decisions) {
+    const decision = String(d.decision || "").toLowerCase();
+    if (decision.includes("enter") || decision.includes("entry") || decision.includes("trade")) {
+      entryCount++;
+    }
+    const reason = d.block_reason || (decision.includes("skip") || decision.includes("no_trade") ? "unspecified" : null);
+    if (reason) blockReasonCounts[reason] = (blockReasonCounts[reason] || 0) + 1;
+  }
+
+  const allTrades = await storage.listLiveTrades(300);
+  const closedTrades = allTrades.filter((t: any) => t.status === "closed" && inDay(t.closed_at));
+  const wins = closedTrades.filter((t: any) => Number(t.pnl) > 0);
+  const losses = closedTrades.filter((t: any) => Number(t.pnl) <= 0);
+  const dayPnl = closedTrades.reduce((s: number, t: any) => s + (Number(t.pnl) || 0), 0);
+
+  return { decisions, blockReasonCounts, entryCount, closedTrades, wins, losses, dayPnl };
+}
+
+function trimTrade(t: any) {
+  return {
+    side: t.side,
+    entry: Number(t.entry_price),
+    exit: t.exit_price != null ? Number(t.exit_price) : null,
+    pnl: t.pnl != null ? Number(t.pnl) : null,
+    regime: t.regime,
+    stopLoss: t.stop_loss != null ? Number(t.stop_loss) : null,
+    takeProfit: t.take_profit != null ? Number(t.take_profit) : null,
+    notes: t.notes || null,
+  };
+}
+
+function clampToStep(key: string, from: number, to: number): number | null {
+  const spec = TUNABLE[key];
+  if (!spec) return null;
+  let v = to;
+  // Enforce single-day step cap.
+  if (v > from + spec.maxStep) v = from + spec.maxStep;
+  if (v < from - spec.maxStep) v = from - spec.maxStep;
+  // Enforce absolute bounds.
+  v = Math.max(spec.min, Math.min(spec.max, v));
+  // Round integers for count-style params.
+  const intKeys = ["entryWindowBars", "maxTradesPerDay", "maxConsecutiveLosses", "newsBeforeMin", "newsAfterMin", "postLossCooldownBars", "retestBuffer"];
+  if (intKeys.includes(key)) v = Math.round(v);
+  else v = Math.round(v * 1000) / 1000;
+  if (v === from) return null; // No-op after clamping.
+  return v;
+}
+
+/**
+ * Run the daily self-review for the current UTC day, persist the narrative, and —
+ * if the AI recommends one — create a PENDING locked-params proposal (source
+ * `daily_review`) for the user to approve. Nothing is applied automatically.
+ * Idempotent: a review already stored for the day is left untouched.
+ */
+export async function generateDailyReview(opts: { onDemand?: boolean; reviewDate?: string } = {}): Promise<{ id: number | null; review: DailyReview | null }> {
+  // Default to "now"; a scheduled catch-up may target a specific prior day.
+  const dayDate = opts.reviewDate ? new Date(`${opts.reviewDate}T12:00:00.000Z`) : new Date();
+  const reviewDate = opts.reviewDate ?? utcDateStr(dayDate);
+
+  if (!opts.onDemand) {
+    const existing = await storage.getDailyReviewByDate(reviewDate);
+    if (existing) return { id: existing.id ?? null, review: existing };
+  }
+
+  const data = await gatherDayData(startOfUtcDayMs(dayDate));
+
+  const lockedParams = (await storage.getLockedParams()) || {};
+  const currentTunables: Record<string, any> = {};
+  for (const k of Object.keys(TUNABLE)) {
+    if (lockedParams[k] !== undefined) currentTunables[k] = lockedParams[k];
+  }
+
+  let marketContext = "";
+  try {
+    const analysis = await getDailyAnalysis();
+    marketContext = `Regime: ${analysis.marketOverview?.regime ?? "?"}, trend: ${analysis.marketOverview?.trend ?? "?"}, price: $${analysis.marketOverview?.currentPrice ?? "?"}. ${analysis.summary ?? ""}`;
+  } catch {
+    marketContext = "(market context unavailable)";
+  }
+
+  let priorLearnings: any[] = [];
+  try {
+    priorLearnings = (await storage.getLearnings("daily_review", 0)).slice(0, 8);
+  } catch { /* non-fatal */ }
+
+  const tunableSpec = Object.entries(TUNABLE).map(([k, s]) =>
+    `- ${k} (${s.label}): current=${currentTunables[k] ?? "?"}, allowed range ${s.min}..${s.max}, max single-day change ±${s.maxStep}`
+  ).join("\n");
+
+  const prompt = `You are the daily self-review engine for an XAUUSD (gold) trading bot. The trading day (UTC ${reviewDate}) has closed. Review what happened and explain it honestly. You MUST NOT trade blindly — every observation must be grounded in the data below.
+
+HARD LIMITS (never propose changes to these): leverage = 10, max drawdown = 25%, starting balance >= $3000.
+
+=== TODAY'S ACTIVITY ===
+Trade decisions logged: ${data.decisions.length} (entries/attempts: ${data.entryCount})
+Why the bot did NOT enter (block reason -> count): ${JSON.stringify(data.blockReasonCounts)}
+Closed trades today: ${data.closedTrades.length} | wins: ${data.wins.length} | losses: ${data.losses.length} | day P&L: $${data.dayPnl.toFixed(2)}
+Winning trades: ${JSON.stringify(data.wins.map(trimTrade))}
+Losing trades: ${JSON.stringify(data.losses.map(trimTrade))}
+Market context: ${marketContext}
+
+=== CURRENT TUNABLE PARAMETERS (you may propose AT MOST ONE small change) ===
+${tunableSpec}
+
+=== WHAT WORKED / DIDN'T (prior daily learnings) ===
+${priorLearnings.map((l: any) => `- ${l.insight}`).join("\n") || "(none yet)"}
+
+=== YOUR TASK ===
+1. Explain why the bot did or did not trade today (reference the actual block reasons / counts).
+2. For each loss, explain the most likely reason it lost (entry quality, regime, stop placement, news, volatility).
+3. For each win, explain why it worked so the behaviour can be reinforced.
+4. Decide whether ONE small parameter nudge is justified by today's evidence. Only propose a change if the data clearly supports it. If today was uneventful or evidence is weak, propose NO change (this is the correct default). Any change must be small, within the allowed range and step, and reversible.
+
+Respond ONLY as JSON:
+{
+  "noTradeReason": "<short explanation of why it didn't trade, or why it did — reference block reasons; null if not applicable>",
+  "lossAnalysis": [{"trade": "<side @ entry>", "reason": "<why it lost>", "lesson": "<what to learn>"}],
+  "profitAnalysis": [{"trade": "<side @ entry>", "reason": "<why it won>", "reinforce": "<what to keep doing>"}],
+  "summary": "<3-4 sentence plain-English verdict on the day>",
+  "adjustment": {"key": "<one tunable key or empty>", "to": <number>, "rationale": "<evidence-backed reason tied to today>", "expectedEffect": "<what this should improve>"} ,
+  "noChangeReason": "<if no adjustment, why holding steady is correct>"
+}
+If proposing no change, set "adjustment" to null and fill "noChangeReason".`;
+
+  const response = await openai.chat.completions.create({
+    model: AI_MODEL,
+    messages: [{ role: "user", content: prompt }],
+    temperature: 0.3,
+    max_tokens: 2000,
+    response_format: { type: "json_object" },
+  });
+
+  const raw = response.choices[0]?.message?.content ?? "{}";
+  let parsed: any = {};
+  try { parsed = JSON.parse(raw); } catch { parsed = {}; }
+
+  // Validate and (if valid) materialise the proposed nudge.
+  let proposedAdjustment: DailyReviewAdjustment | null = null;
+  let proposalId: string | null = null;
+  let status = "no_change";
+
+  const adj = parsed.adjustment;
+  if (adj && adj.key && TUNABLE[adj.key] && typeof adj.to === "number") {
+    const from = Number(currentTunables[adj.key]);
+    if (Number.isFinite(from)) {
+      const clamped = clampToStep(adj.key, from, Number(adj.to));
+      if (clamped != null) {
+        proposedAdjustment = {
+          key: adj.key,
+          from,
+          to: clamped,
+          rationale: String(adj.rationale || "Daily review nudge"),
+          expectedEffect: String(adj.expectedEffect || ""),
+        };
+        proposalId = `daily-review-${reviewDate}-${Math.random().toString(36).slice(2, 8)}`;
+        const zeroStats = { returnPct: 0, maxDrawdownPct: 0, winRate: 0, totalTrades: 0, profitFactor: 0 };
+        const proposedParams = { ...lockedParams, [adj.key]: clamped };
+        await storage.saveLockedParamsProposal({
+          id: proposalId,
+          createdAt: new Date().toISOString(),
+          source: "daily_review",
+          currentParams: lockedParams,
+          proposedParams,
+          changedKeys: [adj.key],
+          currentStats: zeroStats,
+          proposedStats: zeroStats,
+          rationale: `[Daily review ${reviewDate}] ${proposedAdjustment.rationale} Expected: ${proposedAdjustment.expectedEffect}`,
+          status: "pending",
+        });
+        status = "proposed";
+      }
+    }
+  }
+
+  const review: DailyReview = {
+    reviewDate,
+    summary: String(parsed.summary || ""),
+    noTradeReason: parsed.noTradeReason ?? parsed.noChangeReason ?? null,
+    lossAnalysis: Array.isArray(parsed.lossAnalysis) ? parsed.lossAnalysis : [],
+    profitAnalysis: Array.isArray(parsed.profitAnalysis) ? parsed.profitAnalysis : [],
+    dayStats: {
+      decisions: data.decisions.length,
+      entries: data.entryCount,
+      blockReasons: data.blockReasonCounts,
+      closedTrades: data.closedTrades.length,
+      wins: data.wins.length,
+      losses: data.losses.length,
+      dayPnl: Math.round(data.dayPnl * 100) / 100,
+    },
+    proposedAdjustment,
+    proposalId,
+    report: { ...parsed, noChangeReason: parsed.noChangeReason ?? null },
+    status,
+  };
+
+  const id = await storage.saveDailyReview(review);
+
+  // Feed a learning back so future reviews build on today's reasoning.
+  try {
+    const learning = `[DAILY REVIEW ${reviewDate}] ${review.summary} ` +
+      (proposedAdjustment
+        ? `Proposed nudge (pending approval): ${proposedAdjustment.key} ${proposedAdjustment.from} -> ${proposedAdjustment.to} — ${proposedAdjustment.rationale}`
+        : `No change proposed. ${parsed.noChangeReason || "Held steady."}`);
+    await storage.saveLearning("daily_review", learning, 0.5, {
+      reviewDate, dayStats: review.dayStats, proposalId,
+    });
+  } catch { /* non-fatal */ }
+
+  if (id == null && !opts.onDemand) {
+    const existing = await storage.getDailyReviewByDate(reviewDate);
+    return { id: existing?.id ?? null, review: existing ?? review };
+  }
+
+  console.log(`[DailyReview] ${reviewDate} — ${review.status}${proposedAdjustment ? ` (${proposedAdjustment.key} ${proposedAdjustment.from}->${proposedAdjustment.to})` : ""}, P&L $${review.dayStats.dayPnl}`);
+  return { id, review };
+}
+
+// ─── Restart-safe scheduler (mirrors situation-report.ts reconcileToday) ───────
+let schedulerInterval: ReturnType<typeof setInterval> | null = null;
+const generatingDates = new Set<string>();
+
+function nowMsOfDay(now: Date): number {
+  return ((now.getUTCHours() * 60 + now.getUTCMinutes()) * 60 + now.getUTCSeconds()) * 1000;
+}
+
+async function reconcileDay(dateStr: string): Promise<void> {
+  if (generatingDates.has(dateStr)) return;
+  if (await storage.getDailyReviewByDate(dateStr)) return; // Already done.
+
+  generatingDates.add(dateStr);
+  try {
+    await generateDailyReview({ reviewDate: dateStr });
+  } catch (err: any) {
+    console.error(`[DailyReview] Generate ${dateStr} failed (will retry next tick):`, err.message);
+  } finally {
+    generatingDates.delete(dateStr);
+  }
+}
+
+async function reconcileToday(): Promise<void> {
+  const now = new Date();
+  const slotMs = (REVIEW_HOUR_UTC * 60 + REVIEW_MINUTE_UTC) * 60 * 1000;
+  const todayClosed = nowMsOfDay(now) >= slotMs;
+
+  // Bounded catch-up: the production server restarts every 1-2h and can sleep,
+  // so an outage spanning a full 21:30 UTC window could otherwise miss a day
+  // permanently. On every tick we (re)attempt today (once its window has passed)
+  // AND the most recent prior weekday — whose window is always already closed.
+  // Limiting to one prior day keeps the catch-up cheap and avoids back-filling
+  // stale history on a fresh deploy.
+  const today = utcDateStr(now);
+  const prevWeekday = previousWeekdayStr(now);
+
+  // Today: only once the trading day has closed and it's a weekday.
+  const todayIsWeekday = now.getUTCDay() !== 0 && now.getUTCDay() !== 6;
+  if (todayIsWeekday && todayClosed) {
+    await reconcileDay(today);
+  }
+
+  // Previous weekday (its 21:30 window is guaranteed past). Skip if it's today
+  // (can't happen) or already generated.
+  if (prevWeekday !== today) {
+    await reconcileDay(prevWeekday);
+  }
+}
+
+// Most recent weekday strictly before `now` (skips Sat/Sun).
+function previousWeekdayStr(now: Date): string {
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  do {
+    d.setUTCDate(d.getUTCDate() - 1);
+  } while (d.getUTCDay() === 0 || d.getUTCDay() === 6);
+  return utcDateStr(d);
+}
+
+export function startDailyReviewScheduler(): void {
+  if (schedulerInterval) clearInterval(schedulerInterval);
+  reconcileToday().catch(err => console.error("[DailyReview] startup reconcile error:", err.message));
+  schedulerInterval = setInterval(() => {
+    reconcileToday().catch(err => console.error("[DailyReview] reconcile error:", err.message));
+  }, 60 * 1000);
+  console.log(`[DailyReview] Scheduler started — runs ${REVIEW_HOUR_UTC}:${String(REVIEW_MINUTE_UTC).padStart(2, "0")} UTC on weekdays. Startup catch-up enabled.`);
+}
+
+export function stopDailyReviewScheduler(): void {
+  if (schedulerInterval) {
+    clearInterval(schedulerInterval);
+    schedulerInterval = null;
+  }
+}

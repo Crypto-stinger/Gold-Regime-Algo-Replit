@@ -66,6 +66,7 @@ On fill, bot inserts to `live_trades` with `ctrader_position_id`. On close, matc
 - **Strategy Mind** — Recommended strategy + per-loss breakdown (entry rationale, what went wrong, what was learned).
 - **Activity Log (`/logs`)** — 4 tabs: Trade Decisions, Market Observations, AI Learnings, Parameter Changes. Searchable.
 - **Reports (`/reports`)** — AI Situation Reports browser. Date / date-range filter, "Generate Report Now" button, collapsible report cards showing the full report + accuracy grade. See "AI Situation Reports" below.
+- **Daily Review (`/daily-review`)** — AI daily self-review browser. Verdict cards per trading day (why it traded / didn't, loss analysis, profit analysis, summary) + at most one proposed param nudge with Approve/Reject. "Review Today Now" button. See "AI Daily Self-Review" below.
 - **Settings (`/settings`)** — Full locked-params editor + changelog.
 
 ### AI Daily Market Analysis (`/api/ai/daily-analysis`)
@@ -78,6 +79,14 @@ Auto-generated AI market situation reports at 4 session events (UTC, weekdays): 
 - **On-demand**: POST `/api/situation-reports/generate` (type `on_demand`, `slot_date` NULL so it's excluded from per-day dedup and always inserts).
 - **DB dedup**: partial unique index `(report_type, slot_date) WHERE slot_date IS NOT NULL`; `saveSituationReport` uses `INSERT ... ON CONFLICT DO NOTHING` (returns null when a scheduled report already exists that day).
 - See `.agents/memory/restart-safe-scheduling.md` for the general restart-safe-job pattern.
+
+### AI Daily Self-Review (`server/daily-review.ts`)
+Core "never trade blindly" principle. Each trading day the AI reviews that day's activity and proposes AT MOST ONE small, evidence-backed, reversible param nudge. **PROPOSE-FOR-APPROVAL mode**: nothing auto-applies — the user taps Approve/Reject in the UI (later may graduate to autonomous once trusted).
+- **Engine** `generateDailyReview({onDemand?, reviewDate?})`: gathers the day's `trade_decisions` (block_reason histogram + entry count), closed `live_trades` (wins/losses/dayPnl) via a bounded `[dayStart,dayEnd)` window, `getDailyAnalysis()` market context, current locked params, prior `daily_review` learnings → GPT-4o (`json_object`) returns `{noTradeReason, lossAnalysis[], profitAnalysis[], summary, adjustment?}`.
+- **HARD LIMITS protected**: `TUNABLE` allowlist EXCLUDES leverage / maxDrawdownPct / startingBalance. `clampToStep()` enforces per-key `min/max/maxStep` (small reversible single-day change), rounds to the key's precision, drops no-ops. Invalid/missing/malformed adjustment → no proposal.
+- **Proposal linkage**: a valid nudge creates a PENDING `locked_params_proposals` row (`source: daily_review`) and stores its `proposal_id` on the review. Approval reuses the EXISTING `/api/locked-params/proposals/:id/approve|reject` endpoints (which call `updateLockedParams`, log `param_changelog`, reload the live trader). No direct-apply path in this flow. A `daily_review` learning is saved for the feedback loop.
+- **Restart-safe scheduler** (`startDailyReviewScheduler`, started in `server/index.ts`): runs 21:30 UTC weekdays (after the trading day closes). Idempotent `reconcileToday()` on startup + every 60s. Bounded catch-up: each tick (re)attempts today (once its window passed) AND the most recent prior weekday, so an outage spanning a 21:30 window doesn't permanently miss a day. Dedup layered: in-process `generatingDates` lock + `getDailyReviewByDate` + unique index `uniq_daily_reviews_date` + `ON CONFLICT(review_date) DO NOTHING`.
+- **API**: GET `/api/daily-reviews` (`?from&to&limit`, params validated), GET `/api/daily-reviews/:id`, POST `/api/daily-reviews/generate` (on-demand). Each review enriched with its linked proposal's live status (`proposalStatus`).
 
 ### AI Chat File Upload
 Paperclip + paste support. Images → GPT-4o vision. Text/CSV/JSON → appended to context. Limits: 5 files/msg, 4MB/image, 500KB/text.
@@ -92,6 +101,7 @@ Computed from H1 cache. Surfaced via `/api/technical-indicators` (frontend JSON)
 - `backtest_results` (with `archived`, `archive_reason`, `label`), `saved_strategies` (with `category`), `strategy_changelog`.
 - `live_trades` — source of truth for real trades (auto-recorded on fill/close + manual entry). Cols: id, opened_at, closed_at, side, entry_price, exit_price, volume, stop_loss, take_profit, pnl, status, regime, source, ctrader_position_id, notes.
 - `market_observations`, `trade_decisions`, `ai_learnings` — continuous learning.
+- `daily_reviews` — AI daily self-review. Cols: id, created_at, review_date (unique, per-day dedup), summary, no_trade_reason, loss_analysis (JSONB), profit_analysis (JSONB), day_stats (JSONB), proposed_adjustment (JSONB), proposal_id (links to `locked_params_proposals`), report (JSONB), status. Unique index `uniq_daily_reviews_date`.
 - `situation_reports` — AI session situation reports + self-grades. Cols: id, created_at, report_type (`london_open`/`london_close`/`ny_open`/`ny_close`/`on_demand`), session, slot_date (per-day dedup key, NULL for on_demand), price, bias, regime, confidence, predicted_range_low/high, key_levels (JSONB), report (JSONB), graded, graded_against_id, actual_high/low/close, accuracy_score, grade_notes. Partial unique index on `(report_type, slot_date)`.
 - `gvz_data`, `cot_data`, `sge_data`, `analyst_ideas` — external context.
 - `ai_scout_settings` — bot config including cTrader OAuth tokens (key/value).

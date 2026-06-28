@@ -33,6 +33,29 @@ export type LockedParamsProposal = {
   backtestId?: string;
 };
 
+export type DailyReviewAdjustment = {
+  key: string;
+  from: any;
+  to: any;
+  rationale: string;
+  expectedEffect: string;
+};
+
+export type DailyReview = {
+  id?: number;
+  createdAt?: string;
+  reviewDate: string;
+  summary: string;
+  noTradeReason?: string | null;
+  lossAnalysis: any[];
+  profitAnalysis: any[];
+  dayStats: Record<string, any>;
+  proposedAdjustment?: DailyReviewAdjustment | null;
+  proposalId?: string | null;
+  report: Record<string, any>;
+  status: string;
+};
+
 export interface IStorage {
   saveBacktestResult(result: BacktestResult): Promise<BacktestResult>;
   insertBacktestIfNotExists(result: BacktestResult): Promise<boolean>;
@@ -65,6 +88,10 @@ export interface IStorage {
   getLockedParamsProposal(id: string): Promise<LockedParamsProposal | undefined>;
   listLockedParamsProposals(): Promise<LockedParamsProposal[]>;
   updateLockedParamsProposalStatus(id: string, status: "approved" | "rejected"): Promise<void>;
+  saveDailyReview(review: DailyReview): Promise<number | null>;
+  getDailyReviewByDate(reviewDate: string): Promise<DailyReview | undefined>;
+  listDailyReviews(opts?: { from?: string; to?: string; limit?: number }): Promise<DailyReview[]>;
+  getDailyReview(id: number): Promise<DailyReview | undefined>;
   saveParamChangelog(entry: { source: string; changedKeys: string[]; oldValues: Record<string, any>; newValues: Record<string, any>; rationale: string; fullParams: Record<string, any> }): Promise<void>;
   listParamChangelog(limit?: number): Promise<any[]>;
   getScoutSettings(): Promise<{ mode: "strict" | "shadow" | "adaptive"; killSwitch: boolean; minConfidence: number; intervalMinutes: number }>;
@@ -344,6 +371,25 @@ const priceTableReady = (async () => {
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_situation_reports_created_at ON situation_reports (created_at DESC)`);
   // One scheduled report per type per UTC day. on_demand reports leave slot_date NULL (excluded by the partial index).
   await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS uniq_situation_reports_slot ON situation_reports (report_type, slot_date) WHERE slot_date IS NOT NULL`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS daily_reviews (
+      id SERIAL PRIMARY KEY,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      review_date DATE NOT NULL,
+      summary TEXT NOT NULL DEFAULT '',
+      no_trade_reason TEXT,
+      loss_analysis JSONB NOT NULL DEFAULT '[]',
+      profit_analysis JSONB NOT NULL DEFAULT '[]',
+      day_stats JSONB NOT NULL DEFAULT '{}',
+      proposed_adjustment JSONB,
+      proposal_id VARCHAR(64),
+      report JSONB NOT NULL DEFAULT '{}',
+      status TEXT NOT NULL DEFAULT 'no_change'
+    )
+  `);
+  // One review per UTC day.
+  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS uniq_daily_reviews_date ON daily_reviews (review_date)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_daily_reviews_created_at ON daily_reviews (created_at DESC)`);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS gvz_data (
       id SERIAL PRIMARY KEY,
@@ -879,6 +925,73 @@ export class DatabaseStorage implements IStorage {
   async updateLockedParamsProposalStatus(id: string, status: "approved" | "rejected"): Promise<void> {
     await priceTableReady;
     await queryWithRetry(`UPDATE locked_params_proposals SET status = $1 WHERE id = $2`, [status, id]);
+  }
+
+  private mapDailyReview(r: any): DailyReview {
+    return {
+      id: r.id,
+      createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at,
+      reviewDate: r.review_date instanceof Date ? r.review_date.toISOString().slice(0, 10) : String(r.review_date).slice(0, 10),
+      summary: r.summary || "",
+      noTradeReason: r.no_trade_reason ?? null,
+      lossAnalysis: r.loss_analysis || [],
+      profitAnalysis: r.profit_analysis || [],
+      dayStats: r.day_stats || {},
+      proposedAdjustment: r.proposed_adjustment ?? null,
+      proposalId: r.proposal_id ?? null,
+      report: r.report || {},
+      status: r.status || "no_change",
+    };
+  }
+
+  async saveDailyReview(review: DailyReview): Promise<number | null> {
+    await priceTableReady;
+    const { rows } = await queryWithRetry(
+      `INSERT INTO daily_reviews (review_date, summary, no_trade_reason, loss_analysis, profit_analysis, day_stats, proposed_adjustment, proposal_id, report, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       ON CONFLICT (review_date) DO NOTHING
+       RETURNING id`,
+      [
+        review.reviewDate,
+        review.summary,
+        review.noTradeReason ?? null,
+        JSON.stringify(review.lossAnalysis || []),
+        JSON.stringify(review.profitAnalysis || []),
+        JSON.stringify(review.dayStats || {}),
+        review.proposedAdjustment ? JSON.stringify(review.proposedAdjustment) : null,
+        review.proposalId ?? null,
+        JSON.stringify(review.report || {}),
+        review.status || "no_change",
+      ]
+    );
+    return rows.length > 0 ? rows[0].id : null;
+  }
+
+  async getDailyReviewByDate(reviewDate: string): Promise<DailyReview | undefined> {
+    await priceTableReady;
+    const { rows } = await queryWithRetry(`SELECT * FROM daily_reviews WHERE review_date = $1`, [reviewDate]);
+    return rows.length > 0 ? this.mapDailyReview(rows[0]) : undefined;
+  }
+
+  async listDailyReviews(opts: { from?: string; to?: string; limit?: number } = {}): Promise<DailyReview[]> {
+    await priceTableReady;
+    const where: string[] = [];
+    const params: any[] = [];
+    if (opts.from) { params.push(opts.from); where.push(`review_date >= $${params.length}`); }
+    if (opts.to) { params.push(opts.to); where.push(`review_date <= $${params.length}`); }
+    params.push(opts.limit ?? 60);
+    const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    const { rows } = await queryWithRetry(
+      `SELECT * FROM daily_reviews ${clause} ORDER BY review_date DESC LIMIT $${params.length}`,
+      params
+    );
+    return rows.map((r: any) => this.mapDailyReview(r));
+  }
+
+  async getDailyReview(id: number): Promise<DailyReview | undefined> {
+    await priceTableReady;
+    const { rows } = await queryWithRetry(`SELECT * FROM daily_reviews WHERE id = $1`, [id]);
+    return rows.length > 0 ? this.mapDailyReview(rows[0]) : undefined;
   }
 
   async saveParamChangelog(entry: { source: string; changedKeys: string[]; oldValues: Record<string, any>; newValues: Record<string, any>; rationale: string; fullParams: Record<string, any> }): Promise<void> {
