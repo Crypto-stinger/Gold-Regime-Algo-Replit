@@ -13,6 +13,7 @@ import { useState, useEffect, useMemo } from "react";
 import { MarketAnalysisPanel } from "@/components/market-analysis-panel";
 import { StrategyChart } from "@/components/strategy-chart";
 import { TradePlanCard } from "@/components/trade-plan-card";
+import { AiDecisionStream } from "@/components/ai-decision-stream";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -542,6 +543,44 @@ function AccountInfoPanel() {
 
 type PriceTick = { time: number; price: number };
 
+function HeaderLivePrice() {
+  const { data: tick } = useQuery<{ prices: PriceTick[] }>({
+    queryKey: ["/api/live-trading/price-history"],
+    refetchInterval: 10000,
+  });
+  const { data: plan } = useQuery<{ currentPrice: number }>({
+    queryKey: ["/api/trade-plan/active"],
+    refetchInterval: 15000,
+  });
+
+  const prices = tick?.prices || [];
+  const tickPrice = prices.length > 0 ? prices[prices.length - 1].price : null;
+  const price = tickPrice ?? (plan?.currentPrice && plan.currentPrice > 0 ? plan.currentPrice : null);
+  const startPrice = prices.length > 1 ? prices[0].price : null;
+  const changeAmt = tickPrice != null && startPrice != null ? tickPrice - startPrice : null;
+  const changePct = changeAmt != null && startPrice ? (changeAmt / startPrice) * 100 : null;
+  const isUp = (changeAmt ?? 0) >= 0;
+
+  if (price == null) return null;
+
+  return (
+    <div className="flex items-center gap-2 px-3 py-1.5 rounded-md border border-border/60 bg-card/60" data-testid="header-live-price">
+      <Activity className="w-3.5 h-3.5 text-primary shrink-0" />
+      <div className="flex flex-col leading-tight">
+        <span className="text-[10px] text-muted-foreground uppercase tracking-wide">XAU/USD</span>
+        <div className="flex items-baseline gap-1.5">
+          <span className="text-base font-bold font-mono" data-testid="text-header-price">${price.toFixed(2)}</span>
+          {changeAmt !== null && (
+            <span className={`text-[11px] font-mono font-semibold ${isUp ? "text-emerald-400" : "text-red-400"}`} data-testid="text-header-change">
+              {isUp ? "+" : ""}{changeAmt.toFixed(2)} ({changePct?.toFixed(2)}%)
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function LiveMiniChart() {
   const { data } = useQuery<{ prices: PriceTick[] }>({
     queryKey: ["/api/live-trading/price-history"],
@@ -952,6 +991,7 @@ export default function DashboardPage() {
             />
           </div>
           <div className="flex items-center gap-2 flex-wrap">
+            <HeaderLivePrice />
             <Button variant="outline" size="sm" asChild data-testid="button-go-backtest">
               <Link href="/backtest">
                 <BarChart3 className="w-4 h-4 mr-1.5" />
@@ -983,6 +1023,10 @@ export default function DashboardPage() {
 
       <div className="px-6 pt-4">
         <TradePlanCard />
+      </div>
+
+      <div className="px-6 pt-4">
+        <AiDecisionStream />
       </div>
 
       {hasAsianData && (

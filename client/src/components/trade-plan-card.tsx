@@ -58,10 +58,12 @@ export function TradePlanCard() {
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
 
-  const { data, isLoading, isFetching, refetch } = useQuery<TradePlanResponse>({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery<TradePlanResponse>({
     queryKey: ["/api/trade-plan/active"],
-    refetchInterval: 60000,
+    refetchInterval: 15000,
   });
+
+  const hasCandles = !!data && data.candles.length > 0;
 
   useEffect(() => {
     if (!chartContainerRef.current || !data || data.candles.length === 0) return;
@@ -118,6 +120,13 @@ export function TradePlanCard() {
     const candleData: CandlestickData<Time>[] = deduped.map((c) => ({
       time: c.time as Time, open: c.open, high: c.high, low: c.low, close: c.close,
     }));
+    // Pull the most recent candle up to the live price so the chart always ends at "now".
+    if (data.currentPrice > 0 && candleData.length > 0) {
+      const last = candleData[candleData.length - 1];
+      last.close = data.currentPrice;
+      last.high = Math.max(last.high, data.currentPrice);
+      last.low = Math.min(last.low, data.currentPrice);
+    }
     candleSeries.setData(candleData);
 
     const t = data.tracked;
@@ -247,21 +256,29 @@ export function TradePlanCard() {
           </div>
         )}
 
-        {!isLoading && mode === "none" && (
+        {!isLoading && isError && !hasCandles && (
+          <div className="h-[320px] flex flex-col items-center justify-center text-center px-6 gap-2" data-testid="plan-error">
+            <Target className="w-8 h-8 text-red-400/50" />
+            <p className="text-sm font-medium text-red-400">Couldn't load the live chart</p>
+            <p className="text-xs text-muted-foreground">Will retry automatically, or tap refresh.</p>
+          </div>
+        )}
+
+        {!isLoading && !isError && !hasCandles && (
           <div className="h-[320px] flex flex-col items-center justify-center text-center px-6 gap-2" data-testid="plan-empty">
             <Target className="w-8 h-8 text-muted-foreground/40" />
-            <p className="text-sm font-medium">No active plan yet</p>
+            <p className="text-sm font-medium">Waiting for live price data…</p>
             <p className="text-xs text-muted-foreground max-w-xs">
-              Run <span className="text-primary font-semibold">Analyze Market</span> to generate today's setup. When the AI proposes a BUY or SELL,
-              its entry, stop-loss and take-profit will appear here and track live.
+              The chart will appear as soon as price data streams in. When the AI proposes a BUY or SELL,
+              its entry, stop-loss and take-profit will be drawn here and track live.
             </p>
           </div>
         )}
 
-        {!isLoading && mode !== "none" && (
+        {!isLoading && hasCandles && (
           <>
-            {phaseLabel && (
-              <div className="px-4 pt-1 pb-2">
+            <div className="px-4 pt-1 pb-2 flex items-center justify-between gap-2 flex-wrap">
+              {phaseLabel ? (
                 <span
                   className={`text-xs font-medium ${
                     data?.phase === "in_profit" || data?.phase === "target_reached" ? "text-emerald-400" :
@@ -272,39 +289,48 @@ export function TradePlanCard() {
                 >
                   {phaseLabel}
                 </span>
-              </div>
-            )}
+              ) : (
+                <span className="text-xs text-muted-foreground" data-testid="text-plan-watching">
+                  No active setup — bot is watching the market live.
+                </span>
+              )}
+              <span className="text-xs font-mono font-semibold text-amber-400" data-testid="text-chart-live-price">
+                {fmt(data?.currentPrice)}
+              </span>
+            </div>
             <div ref={chartContainerRef} className="w-full h-[320px]" data-testid="plan-chart-container" />
-            <div className="px-4 pb-3 pt-2 grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-1.5 text-[11px] border-t border-border/50">
-              <div>
-                <div className="text-muted-foreground">Entry</div>
-                <div className="font-semibold text-blue-400" data-testid="text-plan-entry">
-                  {mode === "live"
-                    ? fmt(t?.entryPrice)
-                    : t?.entryLow != null && t?.entryHigh != null && t.entryHigh !== t.entryLow
-                      ? `${fmt(t.entryLow)}–${fmt(t.entryHigh)}`
-                      : fmt(t?.entryLow)}
+            {mode !== "none" && (
+              <div className="px-4 pb-3 pt-2 grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-1.5 text-[11px] border-t border-border/50">
+                <div>
+                  <div className="text-muted-foreground">Entry</div>
+                  <div className="font-semibold text-blue-400" data-testid="text-plan-entry">
+                    {mode === "live"
+                      ? fmt(t?.entryPrice)
+                      : t?.entryLow != null && t?.entryHigh != null && t.entryHigh !== t.entryLow
+                        ? `${fmt(t.entryLow)}–${fmt(t.entryHigh)}`
+                        : fmt(t?.entryLow)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">Stop Loss</div>
+                  <div className="font-semibold text-red-400" data-testid="text-plan-sl">{fmt(t?.stopLoss)}</div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">Take Profit</div>
+                  <div className="font-semibold text-emerald-400" data-testid="text-plan-tp">{fmt(t?.takeProfit)}</div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">{mode === "live" ? "Unrealized P&L" : "Current Price"}</div>
+                  {mode === "live" ? (
+                    <div className={`font-semibold ${pnl != null && pnl >= 0 ? "text-emerald-400" : "text-red-400"}`} data-testid="text-plan-pnl">
+                      {pnl != null ? `${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)}` : "—"}
+                    </div>
+                  ) : (
+                    <div className="font-semibold text-amber-400" data-testid="text-plan-price">{fmt(data?.currentPrice)}</div>
+                  )}
                 </div>
               </div>
-              <div>
-                <div className="text-muted-foreground">Stop Loss</div>
-                <div className="font-semibold text-red-400" data-testid="text-plan-sl">{fmt(t?.stopLoss)}</div>
-              </div>
-              <div>
-                <div className="text-muted-foreground">Take Profit</div>
-                <div className="font-semibold text-emerald-400" data-testid="text-plan-tp">{fmt(t?.takeProfit)}</div>
-              </div>
-              <div>
-                <div className="text-muted-foreground">{mode === "live" ? "Unrealized P&L" : "Current Price"}</div>
-                {mode === "live" ? (
-                  <div className={`font-semibold ${pnl != null && pnl >= 0 ? "text-emerald-400" : "text-red-400"}`} data-testid="text-plan-pnl">
-                    {pnl != null ? `${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)}` : "—"}
-                  </div>
-                ) : (
-                  <div className="font-semibold text-amber-400" data-testid="text-plan-price">{fmt(data?.currentPrice)}</div>
-                )}
-              </div>
-            </div>
+            )}
             {mode === "planned" && plan?.reasoning && (
               <div className="px-4 pb-3 text-[11px] text-muted-foreground border-t border-border/50 pt-2" data-testid="text-plan-reasoning">
                 <span className="text-foreground/70 font-medium">Why: </span>{plan.reasoning}
