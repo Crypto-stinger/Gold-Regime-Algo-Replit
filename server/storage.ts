@@ -357,9 +357,19 @@ const priceTableReady = (async () => {
       source TEXT NOT NULL DEFAULT 'bot',
       ctrader_position_id TEXT,
       ctrader_deal_id TEXT,
-      notes TEXT
+      notes TEXT,
+      original_volume NUMERIC,
+      original_stop NUMERIC,
+      tp1_done BOOLEAN DEFAULT FALSE,
+      trail_anchor NUMERIC,
+      partial_pnl NUMERIC DEFAULT 0
     )
   `);
+  await pool.query(`ALTER TABLE live_trades ADD COLUMN IF NOT EXISTS original_volume NUMERIC`);
+  await pool.query(`ALTER TABLE live_trades ADD COLUMN IF NOT EXISTS original_stop NUMERIC`);
+  await pool.query(`ALTER TABLE live_trades ADD COLUMN IF NOT EXISTS tp1_done BOOLEAN DEFAULT FALSE`);
+  await pool.query(`ALTER TABLE live_trades ADD COLUMN IF NOT EXISTS trail_anchor NUMERIC`);
+  await pool.query(`ALTER TABLE live_trades ADD COLUMN IF NOT EXISTS partial_pnl NUMERIC DEFAULT 0`);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS ai_learnings (
       id SERIAL PRIMARY KEY,
@@ -1150,10 +1160,14 @@ export class DatabaseStorage implements IStorage {
         COUNT(*) FILTER (WHERE opened_at >= date_trunc('week', CURRENT_DATE))::int as this_week,
         COUNT(*) FILTER (WHERE opened_at >= date_trunc('month', CURRENT_DATE))::int as this_month,
         COUNT(*)::int as all_time,
-        COALESCE(SUM(pnl) FILTER (WHERE pnl IS NOT NULL AND opened_at >= CURRENT_DATE), 0)::float as pnl_today,
-        COALESCE(SUM(pnl) FILTER (WHERE pnl IS NOT NULL AND opened_at >= date_trunc('week', CURRENT_DATE)), 0)::float as pnl_this_week,
-        COALESCE(SUM(pnl) FILTER (WHERE pnl IS NOT NULL AND opened_at >= date_trunc('month', CURRENT_DATE)), 0)::float as pnl_this_month,
-        COALESCE(SUM(pnl) FILTER (WHERE pnl IS NOT NULL), 0)::float as pnl_all_time
+        (COALESCE(SUM(pnl) FILTER (WHERE pnl IS NOT NULL AND opened_at >= CURRENT_DATE), 0)
+          + COALESCE(SUM(partial_pnl) FILTER (WHERE status = 'open' AND opened_at >= CURRENT_DATE), 0))::float as pnl_today,
+        (COALESCE(SUM(pnl) FILTER (WHERE pnl IS NOT NULL AND opened_at >= date_trunc('week', CURRENT_DATE)), 0)
+          + COALESCE(SUM(partial_pnl) FILTER (WHERE status = 'open' AND opened_at >= date_trunc('week', CURRENT_DATE)), 0))::float as pnl_this_week,
+        (COALESCE(SUM(pnl) FILTER (WHERE pnl IS NOT NULL AND opened_at >= date_trunc('month', CURRENT_DATE)), 0)
+          + COALESCE(SUM(partial_pnl) FILTER (WHERE status = 'open' AND opened_at >= date_trunc('month', CURRENT_DATE)), 0))::float as pnl_this_month,
+        (COALESCE(SUM(pnl) FILTER (WHERE pnl IS NOT NULL), 0)
+          + COALESCE(SUM(partial_pnl) FILTER (WHERE status = 'open'), 0))::float as pnl_all_time
       FROM live_trades
     `);
     return {
@@ -1267,17 +1281,51 @@ export class DatabaseStorage implements IStorage {
     ctraderPositionId?: string | null;
     ctraderDealId?: string | null;
     notes?: string | null;
+    originalVolume?: number | null;
+    originalStop?: number | null;
   }): Promise<number> {
     await priceTableReady;
     const { rows } = await queryWithRetry(
-      `INSERT INTO live_trades (opened_at, closed_at, side, entry_price, exit_price, volume, stop_loss, take_profit, pnl, status, regime, source, ctrader_position_id, ctrader_deal_id, notes)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
+      `INSERT INTO live_trades (opened_at, closed_at, side, entry_price, exit_price, volume, stop_loss, take_profit, pnl, status, regime, source, ctrader_position_id, ctrader_deal_id, notes, original_volume, original_stop)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING id`,
       [trade.openedAt, trade.closedAt || null, trade.side, trade.entryPrice, trade.exitPrice ?? null,
        trade.volume ?? 100, trade.stopLoss ?? null, trade.takeProfit ?? null, trade.pnl ?? null,
        trade.status || (trade.closedAt ? "closed" : "open"), trade.regime || null,
-       trade.source || "bot", trade.ctraderPositionId || null, trade.ctraderDealId || null, trade.notes || null]
+       trade.source || "bot", trade.ctraderPositionId || null, trade.ctraderDealId || null, trade.notes || null,
+       trade.originalVolume ?? trade.volume ?? 100, trade.originalStop ?? trade.stopLoss ?? null]
     );
     return rows[0].id;
+  }
+
+  // Updates the profit-protection management columns on an open live trade.
+  // partial_pnl is ADDED (so multiple partials accumulate); notes are appended.
+  async updateLiveTradeManagement(id: number, u: {
+    tp1Done?: boolean;
+    trailAnchor?: number;
+    stopLoss?: number;
+    originalVolume?: number;
+    originalStop?: number;
+    addPartialPnl?: number;
+    notesAppend?: string;
+  }): Promise<void> {
+    await priceTableReady;
+    const sets: string[] = [];
+    const vals: any[] = [];
+    let idx = 1;
+    if (u.tp1Done !== undefined) { sets.push(`tp1_done = $${idx++}`); vals.push(u.tp1Done); }
+    if (u.trailAnchor !== undefined) { sets.push(`trail_anchor = $${idx++}`); vals.push(u.trailAnchor); }
+    if (u.stopLoss !== undefined) { sets.push(`stop_loss = $${idx++}`); vals.push(u.stopLoss); }
+    if (u.originalVolume !== undefined) { sets.push(`original_volume = $${idx++}`); vals.push(u.originalVolume); }
+    if (u.originalStop !== undefined) { sets.push(`original_stop = $${idx++}`); vals.push(u.originalStop); }
+    if (u.addPartialPnl !== undefined && u.addPartialPnl !== 0) { sets.push(`partial_pnl = COALESCE(partial_pnl, 0) + $${idx++}`); vals.push(u.addPartialPnl); }
+    if (u.notesAppend !== undefined) {
+      sets.push(`notes = CASE WHEN notes IS NULL OR notes = '' THEN $${idx} ELSE notes || ' | ' || $${idx} END`);
+      vals.push(u.notesAppend);
+      idx++;
+    }
+    if (sets.length === 0) return;
+    vals.push(id);
+    await queryWithRetry(`UPDATE live_trades SET ${sets.join(", ")} WHERE id = $${idx}`, vals);
   }
 
   async updateLiveTrade(id: number, updates: {
@@ -1322,7 +1370,7 @@ export class DatabaseStorage implements IStorage {
   }): Promise<number | null> {
     await priceTableReady;
     const { rows } = await queryWithRetry(
-      `UPDATE live_trades SET closed_at = $1, exit_price = $2, pnl = $3, status = 'closed'
+      `UPDATE live_trades SET closed_at = $1, exit_price = $2, pnl = COALESCE($3, 0) + COALESCE(partial_pnl, 0), status = 'closed'
        WHERE ctrader_position_id = $4 AND status = 'open' RETURNING id`,
       [updates.closedAt || new Date(), updates.exitPrice, updates.pnl, positionId]
     );

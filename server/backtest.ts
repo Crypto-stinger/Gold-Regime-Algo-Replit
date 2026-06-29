@@ -154,6 +154,9 @@ export function runBacktest(
     signalType: string;
     lotSize: number;
     trailedToBreakeven: boolean;
+    partialDone?: boolean;
+    realizedPartial?: number;
+    origLotSize?: number;
   } | null = null;
 
   const trades: Trade[] = [];
@@ -237,6 +240,44 @@ export function runBacktest(
         }
       }
 
+      // V13 parity: partial take-profit + break-even on the remainder.
+      if (config.partialTpEnabled && !openTrade.partialDone) {
+        const riskDistance = Math.abs(openTrade.entry - openTrade.originalStop);
+        const triggerDistance = riskDistance * (config.partialTpTriggerR ?? 2);
+        const fraction = Math.max(0.1, Math.min(0.9, config.partialTpFraction ?? 0.5));
+        const hit = openTrade.side === "buy"
+          ? row.high >= openTrade.entry + triggerDistance
+          : row.low <= openTrade.entry - triggerDistance;
+        if (hit) {
+          const tp1Price = openTrade.side === "buy"
+            ? openTrade.entry + triggerDistance
+            : openTrade.entry - triggerDistance;
+          const partialLot = openTrade.lotSize * fraction;
+          let partialPnl = (tp1Price - openTrade.entry) * partialLot;
+          if (openTrade.side === "sell") partialPnl *= -1;
+          partialPnl -= (config.commissionPerLot ?? 0) * partialLot;
+          balance += partialPnl;
+          if (balance > peak) peak = balance;
+          openTrade.realizedPartial = (openTrade.realizedPartial ?? 0) + partialPnl;
+          openTrade.origLotSize = openTrade.lotSize; // preserve original for risk basis
+          openTrade.lotSize = openTrade.lotSize - partialLot; // runner only
+          openTrade.partialDone = true;
+          if (config.breakEvenAfterPartial !== false) openTrade.stop = openTrade.entry;
+        }
+      }
+
+      // V13 parity: ATR-trail the runner once the partial is booked.
+      if (config.liveTrailEnabled && openTrade.partialDone) {
+        const trailDist = (row.atr_h1 || openTrade.atrAtEntry) * (config.liveTrailAtrMult ?? 1.5);
+        if (openTrade.side === "buy") {
+          const newStop = row.high - trailDist;
+          if (newStop > openTrade.stop && newStop < row.close) openTrade.stop = newStop;
+        } else {
+          const newStop = row.low + trailDist;
+          if (newStop < openTrade.stop && newStop > row.close) openTrade.stop = newStop;
+        }
+      }
+
       let exitPrice: number | null = null;
       let reason: "stop" | "target" | null = null;
 
@@ -259,14 +300,18 @@ export function runBacktest(
       }
 
       if (exitPrice !== null && reason !== null) {
-        let pnl = (exitPrice - openTrade.entry) * openTrade.lotSize;
-        if (openTrade.side === "sell") pnl *= -1;
-        const commissionCost = (config.commissionPerLot ?? 0) * openTrade.lotSize;
-        pnl -= commissionCost;
-        balance += pnl;
+        // P&L on the remaining (runner) volume. The partial leg, if any, was already
+        // realised into `balance` when it was taken; fold it into the recorded trade.
+        let runnerPnl = (exitPrice - openTrade.entry) * openTrade.lotSize;
+        if (openTrade.side === "sell") runnerPnl *= -1;
+        runnerPnl -= (config.commissionPerLot ?? 0) * openTrade.lotSize;
+        balance += runnerPnl;
         if (balance > peak) peak = balance;
 
-        const riskDollars = Math.abs(openTrade.entry - openTrade.originalStop) * openTrade.lotSize;
+        const pnl = runnerPnl + (openTrade.realizedPartial ?? 0);
+        // Risk basis must use the ORIGINAL lot, not the reduced runner lot.
+        const riskLot = openTrade.origLotSize ?? openTrade.lotSize;
+        const riskDollars = Math.abs(openTrade.entry - openTrade.originalStop) * riskLot;
         const resultR = riskDollars > 0 ? pnl / riskDollars : 0;
 
         const exitDayKey = ts.substring(0, 10);

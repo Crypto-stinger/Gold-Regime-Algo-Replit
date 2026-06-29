@@ -22,6 +22,12 @@ const DEFAULT_LOCKED_PARAMS: Record<string, any> = {
   maxTradesPerDay: 7,
   trailingStopEnabled: false,
   trailingStopTriggerR: 1,
+  partialTpEnabled: false,
+  partialTpTriggerR: 2,
+  partialTpFraction: 0.5,
+  breakEvenAfterPartial: true,
+  liveTrailEnabled: false,
+  liveTrailAtrMult: 1.5,
   startingBalance: 3000,
   retestBuffer: 12,
   minRangeATR: 1.5,
@@ -195,6 +201,23 @@ const V12_LEARNING_MODE: Record<string, any> = {
   maxConsecutiveLosses: 10,
 };
 
+// V13 PROFIT PROTECTION — lock in gains while letting winners run. On every open
+// live position the bot now: (1) takes partial profit (scales out half) once price
+// reaches +2R, (2) moves the stop on the remainder to break-even, then (3) ATR-trails
+// the remainder so an outsized move keeps getting captured. This directly serves the
+// "steady, consistent profit with safe drawdown" goal: banking a partial converts more
+// trades into net winners and break-even removes downside on the runner.
+//   - HARD LIMITS untouched (leverage=10, maxDrawdownPct=25, startingBalance>=3000) — enforced below.
+//   - Reversible: clear _v13Applied (or set the flags false via updateLockedParams) to disable.
+const V13_PROFIT_PROTECTION: Record<string, any> = {
+  partialTpEnabled: true,
+  partialTpTriggerR: 2,
+  partialTpFraction: 0.5,
+  breakEvenAfterPartial: true,
+  liveTrailEnabled: true,
+  liveTrailAtrMult: 1.5,
+};
+
 export async function getLockedParams(): Promise<Record<string, any>> {
   if (cachedParams) return { ...cachedParams };
   const dbParams = await storage.getLockedParams();
@@ -312,6 +335,20 @@ export async function getLockedParams(): Promise<Record<string, any>> {
         });
       } catch (e) {}
     }
+    if (!dbParams._v13Applied) {
+      for (const [key, val] of Object.entries(V13_PROFIT_PROTECTION)) {
+        merged[key] = val;
+      }
+      merged._v13Applied = true;
+      needsSave = true;
+      try {
+        await storage.logStrategyChange({
+          action: "params_changed",
+          description: "V13 Profit Protection: enabled partial take-profit + break-even + ATR trailing on live positions. At +2R the bot scales out 50% (partialTpFraction=0.5), moves the remaining stop to break-even, then ATR-trails the runner at 1.5x ATR. Banks profit earlier and removes downside on the runner while letting outsized moves run. HARD LIMITS unchanged (leverage 10, maxDD 25, balance 3000).",
+          configSnapshot: V13_PROFIT_PROTECTION,
+        });
+      } catch (e) {}
+    }
     merged.leverage = 10;
     merged.maxDrawdownPct = 25;
     if (!merged.startingBalance || merged.startingBalance < 3000) merged.startingBalance = 3000;
@@ -320,7 +357,7 @@ export async function getLockedParams(): Promise<Record<string, any>> {
       await storage.setLockedParams(cachedParams);
     }
   } else {
-    cachedParams = { ...DEFAULT_LOCKED_PARAMS, _v2Applied: true, _v3Applied: true, _v4Applied: true, _v5Applied: true, _v6Applied: true, _v7Applied: true, _v8Applied: true, _v9Applied: true, _v10Applied: true, _v11Applied: true, _v12Applied: true, ...V11_LIVE_TUNE, ...V12_LEARNING_MODE };
+    cachedParams = { ...DEFAULT_LOCKED_PARAMS, _v2Applied: true, _v3Applied: true, _v4Applied: true, _v5Applied: true, _v6Applied: true, _v7Applied: true, _v8Applied: true, _v9Applied: true, _v10Applied: true, _v11Applied: true, _v12Applied: true, _v13Applied: true, ...V11_LIVE_TUNE, ...V12_LEARNING_MODE, ...V13_PROFIT_PROTECTION };
     cachedParams.leverage = 10;
     cachedParams.maxDrawdownPct = 25;
     cachedParams.startingBalance = 3000;

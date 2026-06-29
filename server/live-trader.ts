@@ -675,6 +675,8 @@ export class LiveTrader extends EventEmitter {
               source: "bot",
               ctraderPositionId: posId,
               ctraderDealId: dealId,
+              originalVolume: volume,
+              originalStop: this.lastSignalSL || null,
             });
           })
           .then(id => {
@@ -954,6 +956,10 @@ export class LiveTrader extends EventEmitter {
       this.dailyPnl = 0;
     }
 
+    // Profit protection (V13): scale out / break-even / ATR-trail every cycle (~60s),
+    // independent of new-bar formation. Fire-and-forget; guarded against re-entrancy.
+    void this.managePositions();
+
     if (this.currentPrice > 0) {
       if (this.h1BarOpen === 0) this.h1BarOpen = this.currentPrice;
       this.h1BarHigh = Math.max(this.h1BarHigh, this.currentPrice);
@@ -989,6 +995,179 @@ export class LiveTrader extends EventEmitter {
     if (utcHour % 4 === 0 && utcHour !== this.lastDataRefreshHour) {
       this.lastDataRefreshHour = utcHour;
       this.refreshHigherTimeframes();
+    }
+  }
+
+  private managingPositions = false;
+
+  // V13 Profit Protection — runs every ~60s on each open broker position:
+  //   1) Partial take-profit: once unrealized gain reaches partialTpTriggerR (in R,
+  //      measured against the ORIGINAL stop), scale out partialTpFraction of the
+  //      original volume to bank profit.
+  //   2) Break-even: move the remaining stop to entry so the runner can't turn into a loss.
+  //   3) ATR-trail: trail the remaining stop by liveTrailAtrMult x ATR, only ever
+  //      tightening it and never crossing to the wrong side of price.
+  // All state (tp1_done, trail_anchor, partial_pnl) is persisted so a prod restart
+  // (the bot restarts every 1-2h) never double-scales or loses the trail.
+  private async managePositions(): Promise<void> {
+    if (!this.running || this.managingPositions) return;
+    if (!this.api?.isConnected) return;
+    const price = this.currentPrice;
+    if (!(price > 0)) return;
+    const positions = this.api.currentPositions || [];
+    if (positions.length === 0) return;
+
+    const partialEnabled = LOCKED_PARAMS.partialTpEnabled === true;
+    const trailEnabled = LOCKED_PARAMS.liveTrailEnabled === true;
+    const beEnabled = LOCKED_PARAMS.breakEvenAfterPartial !== false;
+    if (!partialEnabled && !trailEnabled) return;
+
+    const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+    const triggerR = clamp(Number(LOCKED_PARAMS.partialTpTriggerR ?? 2), 0.5, 10);
+    const fraction = clamp(Number(LOCKED_PARAMS.partialTpFraction ?? 0.5), 0.1, 0.9);
+    const trailMult = clamp(Number(LOCKED_PARAMS.liveTrailAtrMult ?? 1.5), 0.3, 10);
+    const MIN_VOL = 100; // cTrader min volume = 100 units = 0.01 lot
+
+    this.managingPositions = true;
+    try {
+      const atrPeriod = Number(LOCKED_PARAMS.atrStopPeriod ?? 14);
+      const atrs = this.h1Bars.length >= atrPeriod + 1 ? calcATR(this.h1Bars, atrPeriod) : [];
+      const atr = atrs.length > 0 ? atrs[atrs.length - 1] : 0;
+
+      for (const pos of positions) {
+        const posId = String(pos.positionId);
+        const trade = await storage.getOpenLiveTradeByPositionId(posId);
+        if (!trade) continue; // no DB state — nothing to manage
+
+        const side: "buy" | "sell" = trade.side === "sell" ? "sell" : "buy";
+        const entry = Number(pos.entryPrice ?? trade.entry_price);
+        const origStop = Number(trade.original_stop ?? trade.stop_loss);
+        if (!isFinite(entry) || entry <= 0 || !isFinite(origStop) || origStop <= 0) continue;
+        const riskDist = Math.abs(entry - origStop);
+        if (!(riskDist > 0)) continue;
+
+        const profitDist = side === "buy" ? price - entry : entry - price;
+        const rNow = profitDist / riskDist;
+        const tp1Done = trade.tp1_done === true || trade.tp1_done === "t" || trade.tp1_done === 1;
+        const origVol = Number(trade.original_volume ?? pos.volume);
+
+        // ---- 1) Partial take-profit + break-even ----
+        if (partialEnabled && !tp1Done && rNow >= triggerR) {
+          let closeVol = Math.round((origVol * fraction) / MIN_VOL) * MIN_VOL;
+          if (closeVol < MIN_VOL) closeVol = MIN_VOL;
+          const remaining = pos.volume - closeVol;
+          const canSplit = closeVol >= MIN_VOL && remaining >= MIN_VOL;
+
+          if (canSplit) {
+            // 1a) Close the partial leg on the broker FIRST. If this throws, nothing
+            // is persisted or mutated, so the next cycle can safely retry.
+            try {
+              await this.api.closePosition(pos.positionId, closeVol);
+            } catch (e: any) {
+              this.log("warning", `Partial close failed for pos ${posId}: ${e.message}`);
+              continue;
+            }
+            const partialPnl = (side === "buy" ? price - entry : entry - price) * closeVol / 100;
+
+            // 1b) DURABILITY GATE: persist tp1_done + partial_pnl BEFORE mutating
+            // in-memory P&L or amending the stop. On restart totalPnl re-derives from
+            // the DB, so the DB must be the first writer. If this fails, do NOT touch
+            // in-memory state (avoids divergence) — log loudly for reconcile.
+            try {
+              await storage.updateLiveTradeManagement(trade.id, {
+                tp1Done: true,
+                trailAnchor: price,
+                addPartialPnl: partialPnl,
+                notesAppend: `partial TP ${(closeVol / 10000).toFixed(2)} lots @ $${price.toFixed(2)} (+$${partialPnl.toFixed(2)})`,
+              });
+            } catch (e: any) {
+              this.log("error", `CRITICAL: partial leg closed on broker (pos ${posId}, ~$${partialPnl.toFixed(2)}) but DB persist failed — equity/idempotency will recover via reconcile. ${e.message}`);
+              continue;
+            }
+
+            // 1c) Now durable — update in-memory equity exactly once.
+            this.dailyPnl += partialPnl;
+            this.totalPnl += partialPnl;
+            const eq = this.accountBalance + this.totalPnl;
+            if (eq > this.peak) this.peak = eq;
+            this.log("close", `Partial TP on pos ${posId}: ${rNow.toFixed(2)}R reached (>= ${triggerR}R). Closed ${(closeVol / 10000).toFixed(2)} lots @ $${price.toFixed(2)}, locked ~$${partialPnl.toFixed(2)}. Runner = ${(remaining / 10000).toFixed(2)} lots.`);
+
+            // 1d) Break-even on the runner (best-effort; persist stop only if it applied).
+            if (beEnabled) {
+              const bePrice = Math.round(entry * 100) / 100;
+              const safe = side === "buy" ? bePrice < price : bePrice > price;
+              if (bePrice > 0 && safe) {
+                try {
+                  await this.api.amendPositionSLTP(pos.positionId, bePrice);
+                  await storage.updateLiveTradeManagement(trade.id, { stopLoss: bePrice, notesAppend: `SL->BE @ $${bePrice.toFixed(2)}` });
+                  this.log("order", `Break-even set on pos ${posId}: SL -> $${bePrice.toFixed(2)} (entry)`);
+                } catch (e: any) {
+                  this.log("warning", `Break-even amend failed for pos ${posId}: ${e.message}`);
+                }
+              }
+            }
+          } else {
+            // Too small to keep both legs >= min volume — skip the scale-out and just
+            // protect the whole position. Mark tp1_done so we stop re-evaluating and
+            // (if enabled) hand it to the trailing branch next cycle.
+            this.log("info", `Partial TP reached on pos ${posId} (${rNow.toFixed(2)}R) but volume ${pos.volume} too small to split — moving to break-even only.`);
+            let beStop: number | undefined;
+            if (beEnabled) {
+              const bePrice = Math.round(entry * 100) / 100;
+              const safe = side === "buy" ? bePrice < price : bePrice > price;
+              if (bePrice > 0 && safe) {
+                try {
+                  await this.api.amendPositionSLTP(pos.positionId, bePrice);
+                  beStop = bePrice;
+                  this.log("order", `Break-even set on pos ${posId}: SL -> $${bePrice.toFixed(2)} (entry)`);
+                } catch (e: any) {
+                  this.log("warning", `Break-even amend failed for pos ${posId}: ${e.message}`);
+                }
+              }
+            }
+            try {
+              await storage.updateLiveTradeManagement(trade.id, {
+                tp1Done: true,
+                trailAnchor: price,
+                ...(beStop !== undefined ? { stopLoss: beStop } : {}),
+                notesAppend: `break-even @ $${entry.toFixed(2)} (too small to split)`,
+              });
+            } catch (e: any) {
+              this.log("warning", `Break-even state persist failed for pos ${posId}: ${e.message}`);
+            }
+          }
+          continue; // one management action per position per cycle
+        }
+
+        // ---- 2) ATR trailing on the runner (only after partial taken) ----
+        if (trailEnabled && tp1Done && atr > 0) {
+          const trailDist = atr * trailMult;
+          const prevAnchor = Number(trade.trail_anchor);
+          const anchor = side === "buy"
+            ? Math.max(isFinite(prevAnchor) ? prevAnchor : price, price)
+            : Math.min(isFinite(prevAnchor) ? prevAnchor : price, price);
+          const newStop = Math.round((side === "buy" ? anchor - trailDist : anchor + trailDist) * 100) / 100;
+          const curStop = Number(pos.stopLoss ?? trade.stop_loss ?? entry);
+          const improves = side === "buy" ? newStop > curStop : newStop < curStop;
+          const safe = side === "buy" ? newStop < price : newStop > price;
+
+          if (newStop > 0 && improves && safe) {
+            try {
+              await this.api.amendPositionSLTP(pos.positionId, newStop);
+              await storage.updateLiveTradeManagement(trade.id, { trailAnchor: anchor, stopLoss: newStop });
+              this.log("order", `Trailing stop on pos ${posId}: SL -> $${newStop.toFixed(2)} (anchor $${anchor.toFixed(2)} - ${trailMult}x ATR $${trailDist.toFixed(2)})`);
+            } catch (e: any) {
+              this.log("warning", `Trailing amend failed for pos ${posId}: ${e.message}`);
+            }
+          } else if (!isFinite(prevAnchor) || anchor !== prevAnchor) {
+            await storage.updateLiveTradeManagement(trade.id, { trailAnchor: anchor });
+          }
+        }
+      }
+    } catch (err: any) {
+      this.log("warning", `managePositions failed: ${err.message}`);
+    } finally {
+      this.managingPositions = false;
     }
   }
 
@@ -1921,6 +2100,8 @@ export class LiveTrader extends EventEmitter {
                 regime: this.regime,
                 source: "bot",
                 ctraderPositionId: posId,
+                originalVolume: pos.volume,
+                originalStop: pos.stopLoss ?? this.lastSignalSL ?? null,
               });
               this.lastLiveTradeId = id;
               this.log("info", `Live trade #${id} recorded via reconcile fallback: ${pos.tradeSide === 1 ? "BUY" : "SELL"} @ $${pos.entryPrice.toFixed(2)} pos=${posId}`);
