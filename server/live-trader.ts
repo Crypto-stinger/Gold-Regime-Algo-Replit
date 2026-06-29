@@ -521,6 +521,7 @@ export class LiveTrader extends EventEmitter {
       await this.api.reconcilePositions();
       this.log("info", `Reconciled ${this.api.currentPositions.length} open positions`);
       await this.reconcileDbOpenTrades();
+      await this.backfillClosedTradePnl();
 
       this.barCheckInterval = setInterval(() => this.checkForNewBar(), 60000);
       // Periodic safety sweep so the in-memory position map and DB "open" rows can't
@@ -536,6 +537,7 @@ export class LiveTrader extends EventEmitter {
           this.log("warning", `Periodic position reconcile failed: ${e.message}`);
         }
         await this.reconcileDbOpenTrades();
+        await this.backfillClosedTradePnl();
       }, 2 * 60 * 1000);
 
       this.startupTime = Date.now();
@@ -618,6 +620,7 @@ export class LiveTrader extends EventEmitter {
   private lastLiveTradeId: number | null = null;
   private recordedFillPositionIds = new Set<string>();
   private recordedClosePositionIds = new Set<string>();
+  private _seedCleanupDone = false;
 
   private async onExecution(event: any) {
     const dealHasFill = !!(event.deal && event.deal.executionPrice && event.deal.executionPrice > 0);
@@ -858,6 +861,73 @@ export class LiveTrader extends EventEmitter {
       }
     } catch (err: any) {
       this.log("warning", `reconcileDbOpenTrades failed: ${err.message}`);
+    }
+  }
+
+  // Recovers real P&L for closed trades whose pnl was never recorded (closed by reconcile
+  // as orphans → NULL), was wrongly stored as 0 (legacy entry-price bug), or whose entry
+  // price is corrupt. cTrader keeps a permanent record of every closed position with its
+  // realized profit/swap/commission, so we pull that and write it back. Also removes the
+  // legacy fake demo trades once. Idempotent and cheap: once everything is recovered it
+  // early-returns without calling the broker. Run right after each reconcile sweep so any
+  // orphan just closed gets its real P&L in the same pass.
+  private async backfillClosedTradePnl(): Promise<void> {
+    try {
+      // One-time cleanup of legacy fake demo trades (no broker position id).
+      if (!this._seedCleanupDone) {
+        const removed = await storage.deleteSeedTrades();
+        if (removed > 0) this.log("info", `Removed ${removed} legacy demo trade(s) with no broker position from history.`);
+        this._seedCleanupDone = true;
+      }
+
+      const needing = await storage.listClosedTradesNeedingPnl();
+      if (needing.length === 0) return;
+      if (!this.api?.isConnected) return;
+
+      const deals = await this.api.getDealHistory();
+      if (!deals || deals.length === 0) {
+        this.log("warning", `Backfill: ${needing.length} closed trade(s) missing P&L but broker returned no deal history.`);
+        return;
+      }
+
+      // Aggregate the CLOSING deals (those carrying closePositionDetail with realized P&L)
+      // per position. Opening market deals carry no closePositionDetail and are skipped.
+      const byPos = new Map<string, { profit: number; swap: number; commission: number; exitPrice: number; entryPrice: number; ts: number }>();
+      for (const d of deals) {
+        const cpd = d.closePositionDetail;
+        if (!cpd) continue;
+        const pid = String(d.positionId);
+        const prev = byPos.get(pid) || { profit: 0, swap: 0, commission: 0, exitPrice: 0, entryPrice: 0, ts: 0 };
+        prev.profit += cpd.profit || 0;
+        prev.swap += cpd.swap || 0;
+        prev.commission += cpd.commission || 0;
+        if ((d.executionTimestamp || 0) >= prev.ts) {
+          prev.ts = d.executionTimestamp || prev.ts;
+          if (d.executionPrice > 0) prev.exitPrice = d.executionPrice;
+        }
+        if (cpd.entryPrice > 0) prev.entryPrice = cpd.entryPrice;
+        byPos.set(pid, prev);
+      }
+
+      let fixed = 0;
+      for (const t of needing) {
+        const pid = t.ctrader_position_id != null ? String(t.ctrader_position_id) : null;
+        if (!pid) continue;
+        const agg = byPos.get(pid);
+        if (!agg) continue; // broker has no closing deal for it (yet) — leave for a later sweep
+        const pnl = agg.profit + agg.swap + agg.commission;
+        const updates: { pnl: number; exitPrice?: number; entryPrice?: number; closedAt?: string } = { pnl };
+        if (agg.exitPrice > 0) updates.exitPrice = agg.exitPrice;
+        const entryNum = Number(t.entry_price);
+        if ((!isFinite(entryNum) || entryNum <= 1) && agg.entryPrice > 0) updates.entryPrice = agg.entryPrice;
+        if (!t.closed_at && agg.ts > 0) updates.closedAt = new Date(agg.ts).toISOString();
+        await storage.updateLiveTrade(t.id, updates);
+        fixed++;
+        this.log("info", `Backfill: trade #${t.id} (pos=${pid}) P&L set to $${pnl.toFixed(2)} from broker deal history.`);
+      }
+      if (fixed > 0) this.log("info", `Backfill complete: ${fixed}/${needing.length} closed trade(s) recovered from broker.`);
+    } catch (err: any) {
+      this.log("warning", `backfillClosedTradePnl failed: ${err.message}`);
     }
   }
 
