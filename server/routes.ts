@@ -521,17 +521,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         vasilytrader: "VasilyTrader",
         unitedsignals: "UnitedSignals",
       };
-      const classify = (text: string): "bullish" | "bearish" | "neutral" => {
-        const t = (text || "").toLowerCase();
-        const bullWords = ["bullish", "long", "buy", "upside", "rally", "support holds", "higher low", "breakout up"];
-        const bearWords = ["bearish", "short", "sell", "downside", "drop", "rejection", "lower high", "breakdown"];
-        let bull = 0, bear = 0;
-        for (const w of bullWords) if (t.includes(w)) bull++;
-        for (const w of bearWords) if (t.includes(w)) bear++;
-        if (bull > bear + 1) return "bullish";
-        if (bear > bull + 1) return "bearish";
-        return "neutral";
-      };
+      const { classifyDirection: classify } = await import("./goldviewfx-fetcher");
       const feeds = sources.map(src => {
         const row = result.rows.find((r: any) => r.source === src);
         if (!row) return { source: src, label: labels[src], stance: null, title: null, url: null, fetchedAt: null };

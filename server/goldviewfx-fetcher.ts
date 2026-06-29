@@ -1,7 +1,33 @@
-import { pool } from "./storage";
+import { pool, storage } from "./storage";
 
 const FETCH_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const MAX_IDEAS_IN_CONTEXT = 5;
+
+// --- Source reliability (how often a source's directional lean matched price) ---
+// We grade each idea's bullish/bearish lean against the gold move over the next
+// RELIABILITY_LOOKAHEAD_HOURS, using 1h closes. Moves smaller than the flat
+// threshold are treated as "no clear move" and left ungraded (noise filter).
+const RELIABILITY_LOOKAHEAD_HOURS = 24;
+const RELIABILITY_FLAT_PCT = 0.1; // |move| < 0.1% of price = flat, not scored
+const RELIABILITY_WINDOW_DAYS = 60; // how far back we look for gradeable ideas
+const RELIABILITY_MAX_IDEAS = 400; // safety cap on rows scanned
+
+/**
+ * Classify a piece of analyst text as a bullish / bearish / neutral directional
+ * lean. Shared by the 4-source consensus route and the source-reliability
+ * scorer so both judge direction the same way.
+ */
+export function classifyDirection(text: string): "bullish" | "bearish" | "neutral" {
+  const t = (text || "").toLowerCase();
+  const bullWords = ["bullish", "long", "buy", "upside", "rally", "support holds", "higher low", "breakout up"];
+  const bearWords = ["bearish", "short", "sell", "downside", "drop", "rejection", "lower high", "breakdown"];
+  let bull = 0, bear = 0;
+  for (const w of bullWords) if (t.includes(w)) bull++;
+  for (const w of bearWords) if (t.includes(w)) bear++;
+  if (bull > bear + 1) return "bullish";
+  if (bear > bull + 1) return "bearish";
+  return "neutral";
+}
 
 interface AnalystIdea {
   title: string;
@@ -336,12 +362,113 @@ export async function fetchAnalystIdeas(): Promise<number> {
   return fetchGoldviewfxIdeas();
 }
 
+export interface SourceReliability {
+  graded: number; // directional ideas we could grade against price
+  correct: number; // of those, how many matched the subsequent move
+  accuracyPct: number | null; // null until at least one idea is graded
+  weight: number; // influence multiplier (~0.5 weak … ~1.5 strong), 1 = unknown
+}
+
+/**
+ * Rough reliability signal per source: how often each source's directional lean
+ * (bullish/bearish, neutral skipped) matched the gold move over the next
+ * RELIABILITY_LOOKAHEAD_HOURS. Uses 1h closes already stored in price_data.
+ *
+ * The weight is a Laplace-smoothed accuracy mapped into ~0.5..1.5 so a source
+ * with very few graded ideas stays near 1 (neutral) rather than swinging to an
+ * extreme on one lucky/unlucky call. Returns an entry for every current source
+ * (weight 1, accuracy null) when it has no gradeable history yet.
+ */
+export async function getSourceReliability(): Promise<Record<string, SourceReliability>> {
+  const result: Record<string, SourceReliability> = {};
+  for (const s of ALL_FETCH_SOURCES) {
+    result[s.source] = { graded: 0, correct: 0, accuracyPct: null, weight: 1 };
+  }
+
+  let candles: { timestamp: string; close: number }[] = [];
+  try {
+    candles = await storage.getCandles("1h");
+  } catch (err: any) {
+    console.error("[analyst:reliability] Failed to load 1h candles:", err.message);
+  }
+  if (candles.length === 0) return result; // can't grade without price history
+
+  const times = candles.map((c) => new Date(c.timestamp).getTime());
+  const closes = candles.map((c) => c.close);
+  const lastTime = times[times.length - 1];
+  const TOLERANCE_MS = 12 * 60 * 60 * 1000; // accept a close within 12h of target
+
+  // Nearest 1h close to a target timestamp via binary search, or null if the
+  // closest candle is farther than TOLERANCE_MS (e.g. across a weekend gap).
+  const nearestClose = (ts: number): number | null => {
+    let lo = 0, hi = times.length - 1;
+    if (ts <= times[0]) return Math.abs(times[0] - ts) <= TOLERANCE_MS ? closes[0] : null;
+    if (ts >= lastTime) return Math.abs(lastTime - ts) <= TOLERANCE_MS ? closes[hi] : null;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (times[mid] < ts) lo = mid + 1;
+      else hi = mid;
+    }
+    const after = lo;
+    const before = lo - 1;
+    const dBefore = Math.abs(times[before] - ts);
+    const dAfter = Math.abs(times[after] - ts);
+    const best = dBefore <= dAfter ? before : after;
+    return Math.min(dBefore, dAfter) <= TOLERANCE_MS ? closes[best] : null;
+  };
+
+  let ideas: any[] = [];
+  try {
+    const { rows } = await pool.query(
+      `SELECT source, title, content, fetched_at FROM analyst_ideas
+       WHERE fetched_at >= NOW() - INTERVAL '${RELIABILITY_WINDOW_DAYS} days'
+       ORDER BY fetched_at DESC LIMIT ${RELIABILITY_MAX_IDEAS}`
+    );
+    ideas = rows;
+  } catch (err: any) {
+    console.error("[analyst:reliability] Failed to load ideas:", err.message);
+    return result;
+  }
+
+  const lookaheadMs = RELIABILITY_LOOKAHEAD_HOURS * 60 * 60 * 1000;
+  for (const idea of ideas) {
+    const r = result[idea.source];
+    if (!r) continue; // retired source no longer tracked
+    const dir = classifyDirection(`${idea.title} ${idea.content}`);
+    if (dir === "neutral") continue;
+    const entryTs = new Date(idea.fetched_at).getTime();
+    const exitTs = entryTs + lookaheadMs;
+    if (exitTs > lastTime + TOLERANCE_MS) continue; // not enough future price yet
+    const entry = nearestClose(entryTs);
+    const exit = nearestClose(exitTs);
+    if (entry == null || exit == null || entry <= 0) continue;
+    const movePct = ((exit - entry) / entry) * 100;
+    if (Math.abs(movePct) < RELIABILITY_FLAT_PCT) continue; // flat = no clear move
+    const correct = (dir === "bullish" && movePct > 0) || (dir === "bearish" && movePct < 0);
+    r.graded++;
+    if (correct) r.correct++;
+  }
+
+  for (const src of Object.keys(result)) {
+    const r = result[src];
+    if (r.graded > 0) {
+      r.accuracyPct = Math.round((r.correct / r.graded) * 100);
+      const smoothed = (r.correct + 1) / (r.graded + 2); // Laplace smoothing
+      r.weight = Math.round((0.5 + smoothed) * 100) / 100; // ~0.5 … ~1.5
+    }
+  }
+  return result;
+}
+
 interface SourceDiversityRow {
   source: string;
   label: string;
   tier: "consensus" | "learning";
   ideaCount: number;
   lastFetchedAt: string | null;
+  gradedIdeas: number;
+  accuracyPct: number | null;
+  weight: number;
 }
 
 /**
@@ -374,13 +501,21 @@ export async function getAnalystSourceDiversity(): Promise<{
     console.error("[analyst:diversity] Failed to load source counts:", err.message);
   }
 
-  const sources: SourceDiversityRow[] = meta.map((m) => ({
-    source: m.source,
-    label: m.label,
-    tier: m.tier,
-    ideaCount: counts[m.source]?.count ?? 0,
-    lastFetchedAt: counts[m.source]?.last ?? null,
-  }));
+  const reliability = await getSourceReliability();
+
+  const sources: SourceDiversityRow[] = meta.map((m) => {
+    const rel = reliability[m.source];
+    return {
+      source: m.source,
+      label: m.label,
+      tier: m.tier,
+      ideaCount: counts[m.source]?.count ?? 0,
+      lastFetchedAt: counts[m.source]?.last ?? null,
+      gradedIdeas: rel?.graded ?? 0,
+      accuracyPct: rel?.accuracyPct ?? null,
+      weight: rel?.weight ?? 1,
+    };
+  });
 
   const totalIdeas = sources.reduce((a, s) => a + s.ideaCount, 0);
   const activeSources = sources.filter((s) => s.ideaCount > 0).length;

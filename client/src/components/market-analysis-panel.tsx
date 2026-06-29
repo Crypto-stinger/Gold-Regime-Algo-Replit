@@ -134,7 +134,7 @@ export function MarketAnalysisPanel({ onClose }: { onClose: () => void }) {
   });
 
   const { data: sourceDiversity } = useQuery<{
-    sources: { source: string; label: string; tier: "consensus" | "learning"; ideaCount: number; lastFetchedAt: string | null }[];
+    sources: { source: string; label: string; tier: "consensus" | "learning"; ideaCount: number; lastFetchedAt: string | null; gradedIdeas: number; accuracyPct: number | null; weight: number }[];
     totalIdeas: number;
     activeSources: number;
     consensusCount: number;
@@ -588,26 +588,43 @@ export function MarketAnalysisPanel({ onClose }: { onClose: () => void }) {
                         </span>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
-                        {sourceDiversity.sources.map((s) => (
-                          <Badge
-                            key={s.source}
-                            variant="outline"
-                            data-testid={`badge-source-${s.source}`}
-                            className={`text-[10px] ${
-                              s.ideaCount > 0
-                                ? s.tier === "consensus"
-                                  ? "border-amber-500/40 text-amber-500"
-                                  : "border-sky-500/40 text-sky-500"
-                                : "border-muted text-muted-foreground opacity-60"
-                            }`}
-                            title={`${s.tier === "consensus" ? "Consensus voter" : "Learning-only"} · ${s.ideaCount} ideas${s.lastFetchedAt ? ` · last ${new Date(s.lastFetchedAt).toLocaleDateString()}` : " · none yet"}`}
-                          >
-                            {s.label.replace(/\s*\(.*\)$/, "")} ({s.ideaCount})
-                          </Badge>
-                        ))}
+                        {sourceDiversity.sources.map((s) => {
+                          const tier = s.weight >= 1.2 ? "strong" : s.weight <= 0.85 ? "weak" : "avg";
+                          const relText =
+                            s.gradedIdeas > 0 && s.accuracyPct !== null
+                              ? `${s.accuracyPct}% accurate over ${s.gradedIdeas} graded calls · weight ×${s.weight.toFixed(2)}`
+                              : "reliability: not enough graded calls yet";
+                          return (
+                            <Badge
+                              key={s.source}
+                              variant="outline"
+                              data-testid={`badge-source-${s.source}`}
+                              className={`text-[10px] ${
+                                s.ideaCount > 0
+                                  ? s.tier === "consensus"
+                                    ? "border-amber-500/40 text-amber-500"
+                                    : "border-sky-500/40 text-sky-500"
+                                  : "border-muted text-muted-foreground opacity-60"
+                              }`}
+                              title={`${s.tier === "consensus" ? "Consensus voter" : "Learning-only"} · ${s.ideaCount} ideas${s.lastFetchedAt ? ` · last ${new Date(s.lastFetchedAt).toLocaleDateString()}` : " · none yet"} · ${relText}`}
+                            >
+                              {s.label.replace(/\s*\(.*\)$/, "")} ({s.ideaCount})
+                              {s.gradedIdeas > 0 && (
+                                <span
+                                  className={`ml-1 font-semibold ${
+                                    tier === "strong" ? "text-emerald-500" : tier === "weak" ? "text-rose-500" : "text-muted-foreground"
+                                  }`}
+                                  data-testid={`text-source-weight-${s.source}`}
+                                >
+                                  ×{s.weight.toFixed(2)}
+                                </span>
+                              )}
+                            </Badge>
+                          );
+                        })}
                       </div>
                       <p className="text-[10px] text-muted-foreground">
-                        Amber = directional consensus voters · Blue = extra experts the AI learns from
+                        Amber = directional consensus voters · Blue = extra experts the AI learns from · ×weight = how reliable each source's past direction calls were (green = strong, red = weak)
                       </p>
                     </div>
                   )}
