@@ -523,11 +523,20 @@ export class LiveTrader extends EventEmitter {
       await this.reconcileDbOpenTrades();
 
       this.barCheckInterval = setInterval(() => this.checkForNewBar(), 60000);
-      // Periodic safety sweep so stale "open" rows can't accumulate during long
-      // uptime even if a close event is missed and no restart occurs (every 10 min).
-      this.dbReconcileInterval = setInterval(() => {
-        if (this.api?.isConnected) this.reconcileDbOpenTrades();
-      }, 10 * 60 * 1000);
+      // Periodic safety sweep so the in-memory position map and DB "open" rows can't
+      // drift during long uptime. We first pull the broker's authoritative open-position
+      // snapshot (reconcilePositions clears + rebuilds from cTrader), so the dashboard
+      // count always reflects cTrader truth — including MANUAL entries/closes whose
+      // execution event may have been missed and would otherwise leave phantom positions.
+      this.dbReconcileInterval = setInterval(async () => {
+        if (!this.api?.isConnected) return;
+        try {
+          await this.api.reconcilePositions();
+        } catch (e: any) {
+          this.log("warning", `Periodic position reconcile failed: ${e.message}`);
+        }
+        await this.reconcileDbOpenTrades();
+      }, 2 * 60 * 1000);
 
       this.startupTime = Date.now();
       this.liveBarCount = 0;
