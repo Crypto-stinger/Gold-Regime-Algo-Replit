@@ -1,0 +1,26 @@
+Activity Log
+Complete record of trade decisions, market observations, AI learnings, and parameter changes
+How this page works
+Decisions1716Observations1716AI Learnings1427Param Changes7
+Parameter Changes
+CHAMPION_APPLYmaxTradesPerDay, atrRiskScaleFactor
+maxTradesPerDay: 6 → 8atrRiskScaleFactor: 0.5 → 0.6
+Applied Champion strategy from Strategy page: AI Optimized R/DD 729.0 (14032% ret) (14032.46% return, 19.25% DD)
+25 Jun, 22:46
+AIpeakHoursEnabled, peakHoursUTC
+peakHoursEnabled: false → truepeakHoursUTC: [] → [7,8,9,13,14,15]
+The recent backtest showed improved execution and profitability with the adjustments to focus on peak trading hours and relax regime filters. The strategy executed more trades with a strong profit factor and low drawdown, indicating these changes enhance performance.
+24 May, 03:34
+CHAMPION_APPLYwickRatio, retestBuffer, entryWindowBars, maxTradesPerDay, midpointBandPct, atrRiskScaleFactor, maxConsecutiveLosses
+wickRatio: 0.3 → 0.5retestBuffer: 18 → 12entryWindowBars: 8 → 0maxTradesPerDay: 5 → 6midpointBandPct: 0.05 → 0.1atrRiskScaleFactor: 0.6 → 0.5maxConsecutiveLosses: 3 → 2
+Applied from AI Leaderboard: Best Strategy To Date
+14 May, 04:54
+CHAMPION_APPLYmaxTradesPerDay, atrRiskScaleFactor
+maxTradesPerDay: 6 → 8atrRiskScaleFactor: 0.5 → 0.6
+Applied from AI Leaderboard: AI Optimized R/DD 729.0 (14032% ret)
+18 Apr, 12:25
+CHAMPION_APPLYwickRatio, sessionMode, rangeWidthBars, entryWindowBars, maxDailyLossPct, maxTradesPerDay, midpointBandPct, riskPerTradePct, atrStopMultiplier, atrRiskScaleFactor, expansionThreshold, atrRiskScaleEnabled, reduceSizeAfterLoss, compressionThreshold, maxConsecutiveLosses, secondTradeRiskFactor
+wickRatio: 0.35 → 0.5sessionMode: "London" → "London+NewYork"rangeWidthBars: 6 → 7entryWindowBars: 2 → 0maxDailyLossPct: 8 → 2maxTradesPerDay: 7 → 6midpointBandPct: 0.08 → 0.1riskPerTradePct: 10 → 1.5atrStopMultiplier: 2 → 2.75atrRiskScaleFactor: 0.65 → 0.5expansionThreshold: 1.06 → 1.15atrRiskScaleEnabled: false → truereduceSizeAfterLoss: false → truecompressionThreshold: 0.008 → 0.025maxConsecutiveLosses: 6 → 2secondTradeRiskFactor: 1 → 0.75
+Applied from AI Leaderboard: Best Strategy To Date
+18 Apr, 12:16
+CHAMPION_APPLYreduceSizeAfterLoss, reducedRiskPerTradePct, atrRis
