@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
-import { Brain, RefreshCw, GraduationCap, Newspaper, LineChart, Clock } from "lucide-react";
+import { Brain, RefreshCw, GraduationCap, Newspaper, LineChart, Clock, Undo2 } from "lucide-react";
 
 type LearnedKnowledge = {
   id: number;
@@ -48,6 +48,23 @@ export default function AIKnowledgePage() {
     },
     onError: (err: any) => {
       toast({ title: "Could not update", description: err.message || "Distillation failed", variant: "destructive" });
+    },
+  });
+
+  const restore = useMutation({
+    mutationFn: async (id: number) => {
+      const res = await apiRequest("POST", "/api/ai/learned-knowledge/restore", { id });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/ai/learned-knowledge"] });
+      toast({
+        title: "Version restored",
+        description: "This earlier learned edge is now the current version.",
+      });
+    },
+    onError: (err: any) => {
+      toast({ title: "Could not restore", description: err.message || "Restore failed", variant: "destructive" });
     },
   });
 
@@ -138,9 +155,21 @@ export default function AIKnowledgePage() {
                   <span className="text-xs text-muted-foreground flex items-center gap-1">
                     <Clock className="w-3 h-3" /> {formatWhen(h.createdAt)}
                   </span>
-                  <span className="text-xs text-muted-foreground">
-                    {h.ideaCount} ideas · {h.outcomeCount} results
-                  </span>
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs text-muted-foreground">
+                      {h.ideaCount} ideas · {h.outcomeCount} results
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => restore.mutate(h.id)}
+                      disabled={restore.isPending}
+                      data-testid={`button-restore-${h.id}`}
+                    >
+                      <Undo2 className="w-3 h-3 mr-1.5" />
+                      Restore this version
+                    </Button>
+                  </div>
                 </div>
                 {h.summary && <p className="text-sm text-muted-foreground mt-1">{h.summary}</p>}
               </CardHeader>

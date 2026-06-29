@@ -1456,6 +1456,23 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  app.post("/api/ai/learned-knowledge/restore", async (req, res) => {
+    try {
+      const id = Number(req.body?.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ error: "A valid version id is required" });
+      }
+      const restored = await storage.restoreLearnedKnowledge(id);
+      if (!restored) {
+        return res.status(404).json({ error: "That version no longer exists" });
+      }
+      res.json({ latest: restored });
+    } catch (err: any) {
+      console.error("Restore learned knowledge error:", err);
+      res.status(500).json({ error: err.message || "Failed to restore learned knowledge" });
+    }
+  });
+
   app.post("/api/ai/chat", async (req, res) => {
     try {
       if (!checkRateLimit()) {

@@ -118,6 +118,7 @@ export interface IStorage {
   saveLearnedKnowledge(entry: { content: string; summary?: string | null; ideaCount?: number; outcomeCount?: number }): Promise<number | null>;
   getLatestLearnedKnowledge(): Promise<LearnedKnowledge | null>;
   listLearnedKnowledge(limit?: number): Promise<LearnedKnowledge[]>;
+  restoreLearnedKnowledge(id: number): Promise<LearnedKnowledge | null>;
 }
 
 export type LearnedKnowledge = {
@@ -1819,6 +1820,32 @@ export class DatabaseStorage implements IStorage {
       ideaCount: Number(r.idea_count) || 0,
       outcomeCount: Number(r.outcome_count) || 0,
     }));
+  }
+
+  async restoreLearnedKnowledge(id: number): Promise<LearnedKnowledge | null> {
+    await priceTableReady;
+    const { rows: src } = await queryWithRetry(
+      `SELECT content, summary, idea_count, outcome_count
+       FROM learned_knowledge WHERE id = $1`,
+      [id]
+    );
+    if (src.length === 0) return null;
+    const s = src[0];
+    const { rows } = await queryWithRetry(
+      `INSERT INTO learned_knowledge (content, summary, idea_count, outcome_count)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, created_at, content, summary, idea_count, outcome_count`,
+      [s.content, s.summary ?? null, Number(s.idea_count) || 0, Number(s.outcome_count) || 0]
+    );
+    const r = rows[0];
+    return {
+      id: r.id,
+      createdAt: r.created_at,
+      content: r.content,
+      summary: r.summary,
+      ideaCount: Number(r.idea_count) || 0,
+      outcomeCount: Number(r.outcome_count) || 0,
+    };
   }
 }
 
