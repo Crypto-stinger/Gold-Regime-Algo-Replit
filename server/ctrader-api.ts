@@ -1191,7 +1191,8 @@ export class CTraderAPI extends EventEmitter {
         console.error(`[cTrader] ${msg}`);
         throw new Error(msg);
       }
-      fields.relativeStopLoss = Math.round(slDistance * 100000);
+      const relStep = Math.pow(10, Math.max(0, 5 - (this.xauDigits || 2)));
+      fields.relativeStopLoss = Math.max(relStep, Math.round((slDistance * 100000) / relStep) * relStep);
     }
     if (signal.takeProfit > 0) {
       const tpDistance = Math.abs(signal.takeProfit - currentPrice);
@@ -1210,7 +1211,8 @@ export class CTraderAPI extends EventEmitter {
         console.error(`[cTrader] ${msg}`);
         throw new Error(msg);
       }
-      fields.relativeTakeProfit = Math.round(tpDistance * 100000);
+      const relStepTp = Math.pow(10, Math.max(0, 5 - (this.xauDigits || 2)));
+      fields.relativeTakeProfit = Math.max(relStepTp, Math.round((tpDistance * 100000) / relStepTp) * relStepTp);
     }
 
     console.log(`[cTrader] Placing ${signal.side} order: vol=${signal.volume} SL=$${signal.stopLoss} (rel=${fields.relativeStopLoss} units, dist=$${(fields.relativeStopLoss/100000).toFixed(2)}) TP=$${signal.takeProfit} (rel=${fields.relativeTakeProfit} units, dist=$${(fields.relativeTakeProfit/100000).toFixed(2)}) price=$${currentPrice}`);
