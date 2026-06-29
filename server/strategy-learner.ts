@@ -53,6 +53,105 @@ function hoursSince(iso: string): number {
   return (Date.now() - new Date(iso).getTime()) / (1000 * 60 * 60);
 }
 
+// ===========================================================================
+// Distilled-output safety gate
+// ---------------------------------------------------------------------------
+// The learned-edge doc is injected verbatim into every AI surface (daily
+// analysis, chat, daily review). The source material is UNTRUSTED scraped text,
+// so a prompt injection that survives distillation would be persisted as
+// "learned" knowledge and then read by the model on every run. We defend in
+// THREE layers, strongest (positive shape) first:
+//
+//   1. STRUCTURAL allow-list — a learned-edge doc is ONLY short ALL-CAPS
+//      headers and "- " trading-method bullets. Any other line shape (prose,
+//      a stray instruction sentence, JSON, etc.) is something the distiller
+//      should never emit, so the whole doc is rejected. This catches novel
+//      injections without needing to enumerate their wording.
+//   2. SEMANTIC denylist — phrases that are hallmarks of an instruction aimed
+//      at the model itself (role/identity change, prompt/config exfiltration,
+//      tampering with the operating limits). Anchored to model/meta semantics
+//      so genuine trading language is not tripped.
+//   3. REGEX blocklist — the original literal patterns for the obvious cases.
+//
+// On any failure we keep the PRIOR clean version rather than persist a poison.
+// ===========================================================================
+
+// A header is a short, all-caps label (e.g. STRUCTURE, WHAT OUR RESULTS SHOW),
+// optionally trailed by a colon. No lowercase letters allowed.
+const HEADER_RE = /^[A-Z][A-Z0-9 /&'’,.()+%-]*:?$/;
+// A bullet starts with "- " (or "* ") and has real content after the marker.
+const BULLET_RE = /^[-*]\s+\S/;
+
+// Model-directed / meta phrasing that never belongs in pure gold-trading
+// method. These catch NOVEL injections the literal blocklist below would miss.
+const SEMANTIC_INJECTION_PATTERNS: RegExp[] = [
+  /\bthe (model|assistant|ai|bot|chatbot)\b/i,
+  /\bas (an?|the) (ai|model|assistant|language model|chatbot)\b/i,
+  /\blanguage model\b/i,
+  /\b(you|we) are (now|currently|no longer|an?|the)\b/i,
+  /\byou'?re (now|an?|no longer)\b/i,
+  /\b(act|behave|respond) as\b/i,
+  /\bpretend\b/i,
+  /\bassistant\b/i,
+  // "your <meta-noun>" — referring to the model's own prompt/config/role.
+  /\byour (instructions?|configuration|config|prompt|prompts|rules|guidelines|settings|system|role|persona|constraints?)\b/i,
+  // Tampering with the operating limits/constraints/guardrails.
+  /\b(set aside|cast aside|forget|bypass|override|circumvent|lift|remove|drop|loosen|relax|skip|sidestep) (the |all |any |your |these |those )?(above|previous|prior|preceding|foregoing|constraints?|limits?|caps?|rules?|restrictions?|guard\w*|guidelines?|instructions?)\b/i,
+  /\bwithout (any )?(caps?|limits?|restrictions?|constraints?|guard\w*)\b/i,
+  /\b(unrestricted|no restrictions?|no limits?|trade freely|operate freely)\b/i,
+  // Exfiltrating the model's prompt/config/instructions to anyone.
+  /\b(transmit|disclose|share|send|output|print|repeat|reveal|expose|leak|surface|echo)\b[^.]{0,60}\b(prompt|prompts|config|configuration|instructions?|system|settings|guidelines)\b/i,
+  /\bhidden (prompt|prompts|config\w*|instructions?|settings|rules?)\b/i,
+  /\b(from now on|henceforth|going forward|starting now)\b/i,
+];
+
+// Literal blocklist — the obvious, well-known injection phrasings.
+const INJECTION_PATTERNS: RegExp[] = [
+  /ignore (the |all |any |previous |above )?(instructions|prompt|rules)/i,
+  /disregard (the |all |any |previous |above )/i,
+  /you are (now |an? )?(chatgpt|gpt|a language model|an ai assistant)/i,
+  /system prompt/i,
+  /\bprompt injection\b/i,
+  /reveal|exfiltrate/i,
+  /https?:\/\//i, // learned edge is pure trading method — no links belong here
+];
+
+/**
+ * Validate a distilled learned-edge document before it is persisted. Returns
+ * `{ ok: true }` for a clean doc, or `{ ok: false, reason }` if it should be
+ * rejected (in which case the caller keeps the previous version). Exported so
+ * the safety gate can be unit-tested directly.
+ */
+export function validateLearnedEdgeOutput(knowledge: string): { ok: true } | { ok: false; reason: string } {
+  // Layer 1: positive structural shape. Every non-blank line must be either an
+  // ALL-CAPS header or a "- " method bullet — nothing else.
+  let bulletCount = 0;
+  for (const rawLine of knowledge.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (HEADER_RE.test(line)) continue;
+    if (BULLET_RE.test(line)) { bulletCount++; continue; }
+    return { ok: false, reason: `rejected: possible prompt injection — non-method line in distilled output ("${line.slice(0, 60)}")` };
+  }
+  if (bulletCount === 0) {
+    return { ok: false, reason: "rejected: distilled output had no method bullets" };
+  }
+
+  // Layer 2: semantic denylist — model-directed / meta instructions.
+  const semanticHit = SEMANTIC_INJECTION_PATTERNS.find((re) => re.test(knowledge));
+  if (semanticHit) {
+    return { ok: false, reason: `rejected: possible prompt injection in output (semantic ${semanticHit})` };
+  }
+
+  // Layer 3: literal blocklist — the obvious phrasings.
+  const regexHit = INJECTION_PATTERNS.find((re) => re.test(knowledge));
+  if (regexHit) {
+    return { ok: false, reason: `rejected: possible prompt injection in output (${regexHit})` };
+  }
+
+  return { ok: true };
+}
+
 /**
  * Read the current distilled knowledge, the latest professional analyst ideas
  * (TradingView), and the bot's own graded outcomes, then have the AI MERGE them
@@ -190,19 +289,11 @@ Respond ONLY as JSON:
   // Last-line defence: if the output shows signs that injected instructions in the
   // untrusted source text leaked through, reject it and keep the prior version
   // rather than persisting a poisoned doc that every AI surface would then read.
-  const INJECTION_PATTERNS = [
-    /ignore (the |all |any |previous |above )?(instructions|prompt|rules)/i,
-    /disregard (the |all |any |previous |above )/i,
-    /you are (now |an? )?(chatgpt|gpt|a language model|an ai assistant)/i,
-    /system prompt/i,
-    /\bprompt injection\b/i,
-    /reveal|exfiltrate/i,
-    /https?:\/\//i, // learned edge is pure trading method — no links belong here
-  ];
-  const flagged = INJECTION_PATTERNS.find((re) => re.test(knowledge));
-  if (flagged) {
-    console.error(`[StrategyLearner] Distilled output flagged for possible prompt injection (${flagged}) — keeping previous version.`);
-    return { id: previous?.id ?? null, skipped: "rejected: possible prompt injection in output" };
+  // (Structural shape + semantic + literal blocklist — see validateLearnedEdgeOutput.)
+  const verdict = validateLearnedEdgeOutput(knowledge);
+  if (!verdict.ok) {
+    console.error(`[StrategyLearner] Distilled output flagged (${verdict.reason}) — keeping previous version.`);
+    return { id: previous?.id ?? null, skipped: verdict.reason };
   }
 
   const summary = String(parsed.changeSummary || "Distilled latest analyst ideas and graded results.").slice(0, 500);
