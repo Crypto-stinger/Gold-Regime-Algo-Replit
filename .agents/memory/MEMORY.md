@@ -1,1 +1,2 @@
 - [Reconcile orphan trades](reconcile-orphan-trades.md) — broker is source of truth; reconcile must CLOSE stale DB-open rows the broker lacks, not only insert.
+- [cTrader digits vs spot scale](ctrader-digits-vs-spotscale.md) — spot decode scale (5) and SL/TP price precision (2) are DIFFERENT; conflating them causes "invalid precision" order rejections.

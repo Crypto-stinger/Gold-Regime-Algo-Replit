@@ -497,6 +497,7 @@ export class CTraderAPI extends EventEmitter {
   private lastSpot: SpotPrice | null = null;
   private xauSymbolId = 0;
   private xauDigits = 2;
+  private spotScaleDigits = 5;
   private _balance: number | null = null;
   private _leverage: number | null = null;
   private _traderLogin: string | null = null;
@@ -951,9 +952,9 @@ export class CTraderAPI extends EventEmitter {
       for (let d = 0; d <= 10; d++) {
         const testPrice = rawBid / Math.pow(10, d);
         if (testPrice >= 1000 && testPrice <= 15000) {
-          if (d !== this.xauDigits) {
-            console.log(`[cTrader] Auto-calibrated spot digits: ${this.xauDigits} → ${d} (test price=$${testPrice.toFixed(2)})`);
-            this.xauDigits = d;
+          if (d !== this.spotScaleDigits) {
+            console.log(`[cTrader] Auto-calibrated spot scale digits: ${this.spotScaleDigits} → ${d} (test price=$${testPrice.toFixed(2)})`);
+            this.spotScaleDigits = d;
           }
           break;
         }
@@ -963,7 +964,7 @@ export class CTraderAPI extends EventEmitter {
 
     if (rawBid === 0 && rawAsk === 0) return;
 
-    const pipFactor = Math.pow(10, this.xauDigits);
+    const pipFactor = Math.pow(10, this.spotScaleDigits);
     const spot: SpotPrice = {
       symbolId: payload.symbolId || 0,
       bid: rawBid / pipFactor,
@@ -971,7 +972,7 @@ export class CTraderAPI extends EventEmitter {
       timestamp: Date.now(),
     };
     if (this.spotLogCount < 5) {
-      console.log(`[cTrader] Spot tick #${this.spotLogCount + 1}: rawBid=${rawBid} rawAsk=${rawAsk} digits=${this.xauDigits} pipFactor=${pipFactor} → bid=${spot.bid.toFixed(2)} ask=${spot.ask.toFixed(2)}`);
+      console.log(`[cTrader] Spot tick #${this.spotLogCount + 1}: rawBid=${rawBid} rawAsk=${rawAsk} scaleDigits=${this.spotScaleDigits} priceDigits=${this.xauDigits} pipFactor=${pipFactor} → bid=${spot.bid.toFixed(2)} ask=${spot.ask.toFixed(2)}`);
       this.spotLogCount++;
     }
     this.lastSpot = spot;
