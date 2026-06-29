@@ -551,6 +551,16 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  app.get("/api/analyst-source-diversity", async (_req, res) => {
+    try {
+      const { getAnalystSourceDiversity } = await import("./goldviewfx-fetcher");
+      const diversity = await getAnalystSourceDiversity();
+      res.json(diversity);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   app.post("/api/analyst-ideas/refresh", async (_req, res) => {
     try {
       const { fetchGoldviewfxIdeas } = await import("./goldviewfx-fetcher");

@@ -166,6 +166,13 @@ interface AnalystSource {
   fallbackUrls?: string[];
 }
 
+// CONSENSUS CORE (do not change without updating the consensus logic):
+// These 4 — and ONLY these 4 — drive the directional "4-source consensus" in
+// getLatestAnalystIdeas(), the /api/analyst-consensus route, and the UI panel.
+// Adding/removing entries here changes how the bot decides direction, so it is
+// deliberately frozen. To broaden what the AI *learns* from, add to
+// LEARNING_SOURCES below instead — those feed distillation without touching
+// the consensus vote.
 const ANALYST_SOURCES: AnalystSource[] = [
   {
     source: "goldviewfx",
@@ -203,6 +210,44 @@ const ANALYST_SOURCES: AnalystSource[] = [
     ],
   },
 ];
+
+// LEARNING-ONLY SOURCES: additional reputable TradingView gold analysts whose
+// ideas are ingested into analyst_ideas so the self-distillation loop
+// (strategy-learner.ts → getRecentAnalystIdeas, which reads ALL sources) can
+// learn from a broader, more diverse pool of professional method. These do NOT
+// participate in the 4-source directional consensus — they widen the bot's
+// "Learned Edge", not its trade-direction vote. Feeds that return nothing are
+// logged and skipped (non-fatal), so a dead author never breaks a fetch run.
+const LEARNING_SOURCES: AnalystSource[] = [
+  {
+    source: "fxprofessor",
+    label: "FXProfessor (Macro + Gold)",
+    searchUrls: [
+      "https://www.tradingview.com/u/FXProfessor/#published-ideas",
+      "https://www.tradingview.com/ideas/search/fxprofessor/?sort=recent",
+    ],
+  },
+  {
+    source: "tradingshot",
+    label: "TradingShot (Classical TA)",
+    searchUrls: [
+      "https://www.tradingview.com/u/TradingShot/#published-ideas",
+      "https://www.tradingview.com/ideas/search/tradingshot/?sort=recent",
+    ],
+  },
+  {
+    source: "investroy",
+    label: "Investroy (Price Action)",
+    searchUrls: [
+      "https://www.tradingview.com/u/Investroy/#published-ideas",
+      "https://www.tradingview.com/ideas/search/investroy/?sort=recent",
+    ],
+  },
+];
+
+// Everything we ingest into analyst_ideas: the frozen consensus core PLUS the
+// broader learning-only pool. Distillation reads all of these.
+const ALL_FETCH_SOURCES: AnalystSource[] = [...ANALYST_SOURCES, ...LEARNING_SOURCES];
 
 async function fetchIdeasForSource(src: AnalystSource): Promise<number> {
   console.log(`[analyst:${src.source}] Fetching latest ideas from TradingView...`);
@@ -266,14 +311,81 @@ async function fetchIdeasForSource(src: AnalystSource): Promise<number> {
 
 export async function fetchGoldviewfxIdeas(): Promise<number> {
   let total = 0;
-  for (const src of ANALYST_SOURCES) {
-    total += await fetchIdeasForSource(src);
+  const perSource: Record<string, number> = {};
+  for (const src of ALL_FETCH_SOURCES) {
+    const saved = await fetchIdeasForSource(src);
+    perSource[src.source] = saved;
+    total += saved;
   }
+  // Source-diversity audit line: shows exactly which voices contributed this run,
+  // separating the frozen consensus core from the broader learning-only pool.
+  const fmt = (list: AnalystSource[]) =>
+    list.map((s) => `${s.source}=${perSource[s.source] ?? 0}`).join(", ");
+  console.log(
+    `[analyst:diversity] run complete — total ${total} ideas across ${ALL_FETCH_SOURCES.length} sources | consensus[${fmt(ANALYST_SOURCES)}] | learning[${fmt(LEARNING_SOURCES)}]`
+  );
   return total;
 }
 
 export async function fetchAnalystIdeas(): Promise<number> {
   return fetchGoldviewfxIdeas();
+}
+
+interface SourceDiversityRow {
+  source: string;
+  label: string;
+  tier: "consensus" | "learning";
+  ideaCount: number;
+  lastFetchedAt: string | null;
+}
+
+/**
+ * Auditability: per-source breakdown of what's in analyst_ideas, tagged by tier
+ * (the 4 frozen consensus voices vs. the broader learning-only pool). Lets the
+ * UI / an operator confirm the bot is actually learning from a diverse set of
+ * professionals, not just one feed.
+ */
+export async function getAnalystSourceDiversity(): Promise<{
+  sources: SourceDiversityRow[];
+  totalIdeas: number;
+  activeSources: number;
+  consensusCount: number;
+  learningCount: number;
+}> {
+  const meta: { source: string; label: string; tier: "consensus" | "learning" }[] = [
+    ...ANALYST_SOURCES.map((s) => ({ source: s.source, label: s.label, tier: "consensus" as const })),
+    ...LEARNING_SOURCES.map((s) => ({ source: s.source, label: s.label, tier: "learning" as const })),
+  ];
+  const counts: Record<string, { count: number; last: string | null }> = {};
+  try {
+    const { rows } = await pool.query(
+      `SELECT source, COUNT(*)::int AS cnt, MAX(fetched_at) AS last
+       FROM analyst_ideas GROUP BY source`
+    );
+    for (const r of rows as any[]) {
+      counts[r.source] = { count: Number(r.cnt) || 0, last: r.last ? new Date(r.last).toISOString() : null };
+    }
+  } catch (err: any) {
+    console.error("[analyst:diversity] Failed to load source counts:", err.message);
+  }
+
+  const sources: SourceDiversityRow[] = meta.map((m) => ({
+    source: m.source,
+    label: m.label,
+    tier: m.tier,
+    ideaCount: counts[m.source]?.count ?? 0,
+    lastFetchedAt: counts[m.source]?.last ?? null,
+  }));
+
+  const totalIdeas = sources.reduce((a, s) => a + s.ideaCount, 0);
+  const activeSources = sources.filter((s) => s.ideaCount > 0).length;
+  return {
+    sources,
+    totalIdeas,
+    activeSources,
+    consensusCount: ANALYST_SOURCES.length,
+    learningCount: LEARNING_SOURCES.length,
+  };
 }
 
 export async function getLatestAnalystIdeas(countPerSource: number = 3): Promise<string> {

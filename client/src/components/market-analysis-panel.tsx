@@ -133,6 +133,16 @@ export function MarketAnalysisPanel({ onClose }: { onClose: () => void }) {
     queryKey: ["/api/analyst-ideas"],
   });
 
+  const { data: sourceDiversity } = useQuery<{
+    sources: { source: string; label: string; tier: "consensus" | "learning"; ideaCount: number; lastFetchedAt: string | null }[];
+    totalIdeas: number;
+    activeSources: number;
+    consensusCount: number;
+    learningCount: number;
+  }>({
+    queryKey: ["/api/analyst-source-diversity"],
+  });
+
   const { data: techIndicators } = useQuery<{
     indicators: {
       price: number;
@@ -568,6 +578,39 @@ export function MarketAnalysisPanel({ onClose }: { onClose: () => void }) {
                       </div>
                     ))}
                   </div>
+
+                  {sourceDiversity && sourceDiversity.sources.length > 0 && (
+                    <div className="pt-2 border-t space-y-2" data-testid="section-source-diversity">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">Learning Sources</span>
+                        <span className="text-[10px] text-muted-foreground" data-testid="text-diversity-summary">
+                          {sourceDiversity.activeSources}/{sourceDiversity.sources.length} active · {sourceDiversity.totalIdeas} ideas
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {sourceDiversity.sources.map((s) => (
+                          <Badge
+                            key={s.source}
+                            variant="outline"
+                            data-testid={`badge-source-${s.source}`}
+                            className={`text-[10px] ${
+                              s.ideaCount > 0
+                                ? s.tier === "consensus"
+                                  ? "border-amber-500/40 text-amber-500"
+                                  : "border-sky-500/40 text-sky-500"
+                                : "border-muted text-muted-foreground opacity-60"
+                            }`}
+                            title={`${s.tier === "consensus" ? "Consensus voter" : "Learning-only"} · ${s.ideaCount} ideas${s.lastFetchedAt ? ` · last ${new Date(s.lastFetchedAt).toLocaleDateString()}` : " · none yet"}`}
+                          >
+                            {s.label.replace(/\s*\(.*\)$/, "")} ({s.ideaCount})
+                          </Badge>
+                        ))}
+                      </div>
+                      <p className="text-[10px] text-muted-foreground">
+                        Amber = directional consensus voters · Blue = extra experts the AI learns from
+                      </p>
+                    </div>
+                  )}
 
                   {analystIdeas && analystIdeas.length > 0 && (
                     <div className="space-y-3 pt-2 border-t">
