@@ -618,7 +618,7 @@ export class LiveTrader extends EventEmitter {
   private lastLiveTradeId: number | null = null;
   private recordedFillPositionIds = new Set<string>();
 
-  private onExecution(event: any) {
+  private async onExecution(event: any) {
     const dealHasFill = !!(event.deal && event.deal.executionPrice && event.deal.executionPrice > 0);
     const positionOpened = event.position?.positionStatus === 1;
     const positionClosed = event.position?.positionStatus === 2;
@@ -696,20 +696,47 @@ export class LiveTrader extends EventEmitter {
     if (event.position?.positionStatus === 2 || event.executionType === 5 || event.executionType === "POSITION_CLOSED") {
       const pos = event.position;
       const deal = event.deal;
+      const closeDetail = deal?.closePositionDetail;
       const swap = (pos?.swap || 0) / 100;
       const commission = (pos?.commission || 0) / 100;
       const tradeSide = pos?.tradeData?.tradeSide;
       const volume = pos?.tradeData?.volume || deal?.filledVolume || deal?.volume || 0;
       const closePrice = deal?.executionPrice || deal?.closePrice || pos?.price || this.currentPrice;
-      const openPrice = pos?.price || deal?.executionPrice || 0;
+      const closePosId = String(pos?.positionId || deal?.positionId || "");
 
-      let pricePnl = 0;
-      if (tradeSide === 1) {
-        pricePnl = (closePrice - openPrice) * volume / 100;
-      } else {
-        pricePnl = (openPrice - closePrice) * volume / 100;
+      // Resolve the TRUE entry price. On a close event cTrader's pos.price frequently
+      // reports the CLOSE price, not the original entry — which made every closed trade
+      // compute to pnl ≈ 0 and get mislabelled a "win". Prefer the broker's authoritative
+      // closePositionDetail.entryPrice; fall back to the entry we stored in the DB when the
+      // position opened; only then fall back to pos.price.
+      let openPrice = 0;
+      if (closeDetail?.entryPrice && Number(closeDetail.entryPrice) > 0) {
+        openPrice = Number(closeDetail.entryPrice);
+      } else if (closePosId) {
+        try {
+          const dbTrade = await storage.getOpenLiveTradeByPositionId(closePosId);
+          const dbEntry = Number(dbTrade?.entry_price ?? 0);
+          if (dbEntry > 0) openPrice = dbEntry;
+        } catch (e: any) {
+          console.error("[LiveTrade] entry-price lookup error:", e.message);
+        }
       }
-      const pnl = pricePnl + swap + commission;
+      if (!(openPrice > 0)) openPrice = pos?.price || deal?.executionPrice || 0;
+
+      // Prefer the broker's own realized profit when present (authoritative, direct from
+      // cTrader). Otherwise compute from the resolved entry/close prices.
+      let pnl: number;
+      if (closeDetail && closeDetail.profit != null) {
+        pnl = Number(closeDetail.profit) / 100 + swap + commission;
+      } else {
+        let pricePnl = 0;
+        if (tradeSide === 1) {
+          pricePnl = (closePrice - openPrice) * volume / 100;
+        } else {
+          pricePnl = (openPrice - closePrice) * volume / 100;
+        }
+        pnl = pricePnl + swap + commission;
+      }
 
       this.log("close", `Position closed. Side=${tradeSide === 1 ? "BUY" : "SELL"} Open=${openPrice.toFixed(2)} Close=${closePrice.toFixed(2)} PnL=$${pnl.toFixed(2)}`);
       if (pnl < 0) {
@@ -731,7 +758,6 @@ export class LiveTrader extends EventEmitter {
         this.lastTradeDecisionId = null;
       }
 
-      const closePosId = String(pos?.positionId || deal?.positionId || "");
       if (closePosId) {
         const numericPosId = Number(closePosId);
         if (Number.isFinite(numericPosId)) {
