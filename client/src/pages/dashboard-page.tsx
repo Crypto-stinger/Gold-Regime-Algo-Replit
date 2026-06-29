@@ -570,9 +570,9 @@ function HeaderLivePrice() {
       <div className="flex flex-col leading-tight">
         <span className="text-[10px] text-muted-foreground uppercase tracking-wide">XAU/USD</span>
         <div className="flex items-baseline gap-1.5">
-          <span className="text-base font-bold font-mono" data-testid="text-header-price">${price.toFixed(2)}</span>
+          <span className="text-2xl sm:text-3xl font-bold font-mono tracking-tight" data-testid="text-header-price">${price.toFixed(2)}</span>
           {changeAmt !== null && (
-            <span className={`text-[11px] font-mono font-semibold ${isUp ? "text-emerald-400" : "text-red-400"}`} data-testid="text-header-change">
+            <span className={`text-xs font-mono font-semibold ${isUp ? "text-emerald-400" : "text-red-400"}`} data-testid="text-header-change">
               {isUp ? "+" : ""}{changeAmt.toFixed(2)} ({changePct?.toFixed(2)}%)
             </span>
           )}

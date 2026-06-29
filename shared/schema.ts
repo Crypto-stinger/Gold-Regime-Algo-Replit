@@ -9,7 +9,7 @@ export type StrategyMode = "regime" | "rsi_bot";
 export const backtestConfigSchema = z.object({
   strategyMode: z.enum(["regime", "rsi_bot"]).default("regime"),
   startingBalance: z.number().min(100).max(1000000).default(3000),
-  lotSize: z.number().min(0.01).max(100).default(1),
+  lotSize: z.number().min(0.01).max(100).default(0.01),
   atrPeriod: z.number().min(5).max(50).default(14),
   atrStopMultiplier: z.number().min(0.5).max(5).default(2.0),
   rewardRatio: z.number().min(1).max(20).default(2.0),
