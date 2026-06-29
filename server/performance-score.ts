@@ -163,8 +163,11 @@ export async function computePerformanceScore(): Promise<PerformanceScore> {
   const startingBalance = Number(params.startingBalance) || 3000;
 
   const all = await storage.listLiveTrades(1000000);
+  // Only grade trades that have a REAL recorded outcome (a non-null pnl). Trades closed
+  // by the broker-reconcile sweep as stale orphans have pnl = NULL and must NOT count —
+  // otherwise they dilute win-rate, inflate the trade count, and add fake flat days.
   const closed = all
-    .filter((t: any) => t.status === "closed")
+    .filter((t: any) => t.status === "closed" && t.pnl != null)
     .sort((a: any, b: any) => tsMillis(a.closed_at || a.opened_at) - tsMillis(b.closed_at || b.opened_at));
 
   const warmingUp = closed.length < MIN_TRADES_TO_GRADE;

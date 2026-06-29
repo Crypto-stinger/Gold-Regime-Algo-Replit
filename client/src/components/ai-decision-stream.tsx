@@ -140,8 +140,12 @@ export function AiDecisionStream() {
             {decisions.map((d) => {
               const status = deriveStatus(d);
               const StatusIcon = status.Icon;
-              const time = d.timestamp
-                ? new Date(d.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+              const ts = d.timestamp ? new Date(d.timestamp) : null;
+              const isToday = ts ? ts.toDateString() === new Date().toDateString() : false;
+              const time = ts
+                ? isToday
+                  ? ts.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+                  : ts.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
                 : "";
               const pnlNum = d.pnl != null ? (typeof d.pnl === "string" ? parseFloat(d.pnl) : d.pnl) : null;
               return (
