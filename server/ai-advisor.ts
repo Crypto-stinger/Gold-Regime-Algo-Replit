@@ -8,7 +8,7 @@ import { getCachedData, getDataFreshness, fetchLivePrice, ensureDataReady, getLa
 import { getHMMState, getLastHMMClassification, isHMMTrained } from "./hmm-engine";
 import { getLastMRSGARCHState, getMRSGARCHModel, isMRSGARCHTrained } from "./mrs-garch";
 import { storage, type JournalEntry } from "./storage";
-import { GOLD_TRADING_PLAYBOOK } from "./knowledge";
+import { EXPERT_KNOWLEDGE_BASE } from "./knowledge";
 import { calcATR, calcBBWidth, calcEMA, calcSMA, calcMACD, calcADX, calcOBV, calcVWAP, calcVolumeSMA, calcVolumeProfile } from "./regime-engine";
 import crypto from "crypto";
 
@@ -541,10 +541,14 @@ export async function getDailyAnalysis(): Promise<DailyAnalysisResponse> {
   const analystContent = await getLatestAnalystIdeas(5);
   const lockedParams = await (await import("./locked-params")).getLockedParams();
   const learnings = await storage.getLearnings(undefined, 0);
+  let learnedEdge = "";
+  try {
+    learnedEdge = await (await import("./strategy-learner")).getLearnedKnowledgeForPrompt();
+  } catch { }
 
   const prompt = `You are a senior XAUUSD (Gold) trading analyst. Produce a comprehensive daily market analysis in JSON format.
 
-${GOLD_TRADING_PLAYBOOK}
+${EXPERT_KNOWLEDGE_BASE}${learnedEdge}
 
 CURRENT MARKET DATA:
 ${snapshot}
@@ -1398,7 +1402,7 @@ function detectChangedParams(
 function buildChatSystemPrompt(): string {
   return `You are an expert quantitative trading advisor and optimizer for XAUUSD (Gold). You have FULL CONTROL over a 3-state regime classifier backtester.
 
-${GOLD_TRADING_PLAYBOOK}
+${EXPERT_KNOWLEDGE_BASE}
 
 
 YOU CAN AND SHOULD:
@@ -1631,6 +1635,10 @@ export async function getChatResponse(
     const { getLatestAnalystIdeas } = await import("./goldviewfx-fetcher");
     analystContext = await getLatestAnalystIdeas();
   } catch { }
+  let learnedEdgeContext = '';
+  try {
+    learnedEdgeContext = await (await import("./strategy-learner")).getLearnedKnowledgeForPrompt();
+  } catch { }
   let liveLearningsContext = '';
   try {
     const { getAILearningsSummary } = await import("./ai-monitor");
@@ -1681,9 +1689,9 @@ export async function getChatResponse(
     { role: "system", content: buildChatSystemPrompt() },
   ];
 
-  const hasContext = contextData || savedStrategiesSummary || backtestHistoryContext || changelogContext || journalContext || lockedParamsContext || analystContext || liveLearningsContext || liveDecisionContext || liveStatusContext;
+  const hasContext = contextData || savedStrategiesSummary || backtestHistoryContext || changelogContext || journalContext || lockedParamsContext || analystContext || learnedEdgeContext || liveLearningsContext || liveDecisionContext || liveStatusContext;
   if (hasContext) {
-    messages.push({ role: "user", content: `[CONTEXT — current state and history]\n${contextData}${savedStrategiesSummary}${backtestHistoryContext}${changelogContext}${journalContext}${lockedParamsContext}${analystContext}${liveLearningsContext}${liveDecisionContext}${liveStatusContext}` });
+    messages.push({ role: "user", content: `[CONTEXT — current state and history]\n${contextData}${savedStrategiesSummary}${backtestHistoryContext}${changelogContext}${journalContext}${lockedParamsContext}${analystContext}${learnedEdgeContext}${liveLearningsContext}${liveDecisionContext}${liveStatusContext}` });
     messages.push({ role: "assistant", content: "I have the full context loaded including live trading status, backtest history, and optimization journal. I can see open positions, current regime, and what changes previously worked or didn't. What would you like me to do?" });
   }
 

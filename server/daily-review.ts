@@ -2,6 +2,8 @@ import { openai as replit_openai } from "./replit_integrations/audio/client";
 import { storage } from "./storage";
 import { getDailyAnalysis } from "./ai-advisor";
 import { computePerformanceScore } from "./performance-score";
+import { PROFESSIONAL_METHODOLOGY } from "./knowledge";
+import { getLearnedKnowledgeForPrompt } from "./strategy-learner";
 import type { DailyReview, DailyReviewAdjustment } from "./storage";
 
 const openai = replit_openai;
@@ -155,6 +157,11 @@ export async function generateDailyReview(opts: { onDemand?: boolean; reviewDate
     priorLearnings = (await storage.getLearnings("daily_review", 0)).slice(0, 8);
   } catch { /* non-fatal */ }
 
+  let learnedEdge = "";
+  try {
+    learnedEdge = await getLearnedKnowledgeForPrompt();
+  } catch { /* non-fatal */ }
+
   let perf: any = null;
   try {
     perf = await computePerformanceScore();
@@ -167,9 +174,11 @@ export async function generateDailyReview(opts: { onDemand?: boolean; reviewDate
     `- ${k} (${s.label}): current=${currentTunables[k] ?? "?"}, allowed range ${s.min}..${s.max}, max single-day change ±${s.maxStep}`
   ).join("\n");
 
-  const prompt = `You are the daily self-review engine for an XAUUSD (gold) trading bot. The trading day (UTC ${reviewDate}) has closed. Review what happened and explain it honestly. You MUST NOT trade blindly — every observation must be grounded in the data below.
+  const prompt = `You are the daily self-review engine for an XAUUSD (gold) trading bot. The trading day (UTC ${reviewDate}) has closed. Review what happened and explain it honestly. You MUST NOT trade blindly — every observation must be grounded in the data below. Reason like the professional whose methodology is below — diagnose entries/exits in terms of market structure, liquidity, zones and confluence, not vague hunches.
 
 HARD LIMITS (never propose changes to these): leverage = 10, max drawdown = 25%, starting balance >= $3000.
+
+${PROFESSIONAL_METHODOLOGY}${learnedEdge}
 
 === TODAY'S ACTIVITY ===
 Trade decisions logged: ${data.decisions.length} (entries/attempts: ${data.entryCount})

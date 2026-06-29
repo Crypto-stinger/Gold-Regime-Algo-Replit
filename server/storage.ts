@@ -115,7 +115,19 @@ export interface IStorage {
   updateAiOverrideOutcome(positionId: number, outcome: string, pnl: number): Promise<void>;
   listAiOverrides(limit?: number): Promise<any[]>;
   getAiOverrideStats(): Promise<{ totalProposals: number; executed: number; shadow: number; rejected: number; closedTrades: number; wins: number; losses: number; winRate: number; totalPnl: number; avgConfidence: number }>;
+  saveLearnedKnowledge(entry: { content: string; summary?: string | null; ideaCount?: number; outcomeCount?: number }): Promise<number | null>;
+  getLatestLearnedKnowledge(): Promise<LearnedKnowledge | null>;
+  listLearnedKnowledge(limit?: number): Promise<LearnedKnowledge[]>;
 }
+
+export type LearnedKnowledge = {
+  id: number;
+  createdAt: string;
+  content: string;
+  summary: string | null;
+  ideaCount: number;
+  outcomeCount: number;
+};
 
 const isProduction = process.env.NODE_ENV === "production";
 
@@ -479,6 +491,17 @@ const priceTableReady = (async () => {
     )
   `);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_ai_overrides_created ON ai_overrides(created_at DESC)`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS learned_knowledge (
+      id SERIAL PRIMARY KEY,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      content TEXT NOT NULL,
+      summary TEXT,
+      idea_count INTEGER NOT NULL DEFAULT 0,
+      outcome_count INTEGER NOT NULL DEFAULT 0
+    )
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_learned_knowledge_created ON learned_knowledge(created_at DESC)`);
 })().catch((err) => console.error("Failed to create tables:", err));
 
 export class DatabaseStorage implements IStorage {
@@ -1751,6 +1774,51 @@ export class DatabaseStorage implements IStorage {
       totalPnl: Number(r.total_pnl),
       avgConfidence: Number(r.avg_conf),
     };
+  }
+
+  async saveLearnedKnowledge(entry: { content: string; summary?: string | null; ideaCount?: number; outcomeCount?: number }): Promise<number | null> {
+    await priceTableReady;
+    const { rows } = await queryWithRetry(
+      `INSERT INTO learned_knowledge (content, summary, idea_count, outcome_count)
+       VALUES ($1, $2, $3, $4) RETURNING id`,
+      [entry.content, entry.summary ?? null, entry.ideaCount ?? 0, entry.outcomeCount ?? 0]
+    );
+    return rows[0]?.id ?? null;
+  }
+
+  async getLatestLearnedKnowledge(): Promise<LearnedKnowledge | null> {
+    await priceTableReady;
+    const { rows } = await queryWithRetry(
+      `SELECT id, created_at, content, summary, idea_count, outcome_count
+       FROM learned_knowledge ORDER BY created_at DESC LIMIT 1`
+    );
+    if (rows.length === 0) return null;
+    const r = rows[0];
+    return {
+      id: r.id,
+      createdAt: r.created_at,
+      content: r.content,
+      summary: r.summary,
+      ideaCount: Number(r.idea_count) || 0,
+      outcomeCount: Number(r.outcome_count) || 0,
+    };
+  }
+
+  async listLearnedKnowledge(limit: number = 20): Promise<LearnedKnowledge[]> {
+    await priceTableReady;
+    const { rows } = await queryWithRetry(
+      `SELECT id, created_at, content, summary, idea_count, outcome_count
+       FROM learned_knowledge ORDER BY created_at DESC LIMIT $1`,
+      [limit]
+    );
+    return rows.map(r => ({
+      id: r.id,
+      createdAt: r.created_at,
+      content: r.content,
+      summary: r.summary,
+      ideaCount: Number(r.idea_count) || 0,
+      outcomeCount: Number(r.outcome_count) || 0,
+    }));
   }
 }
 

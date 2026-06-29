@@ -1430,6 +1430,32 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  app.get("/api/ai/learned-knowledge", async (_req, res) => {
+    try {
+      const latest = await storage.getLatestLearnedKnowledge();
+      const history = await storage.listLearnedKnowledge(20);
+      res.json({ latest, history });
+    } catch (err: any) {
+      console.error("Learned knowledge fetch error:", err);
+      res.status(500).json({ error: err.message || "Failed to load learned knowledge" });
+    }
+  });
+
+  app.post("/api/ai/learned-knowledge/distill", async (_req, res) => {
+    try {
+      if (!checkRateLimit()) {
+        return res.status(429).json({ error: "Please wait a few seconds between AI requests" });
+      }
+      const { distillStrategyKnowledge } = await import("./strategy-learner");
+      const result = await distillStrategyKnowledge({ force: true });
+      const latest = await storage.getLatestLearnedKnowledge();
+      res.json({ result, latest });
+    } catch (err: any) {
+      console.error("Distill learned knowledge error:", err);
+      res.status(500).json({ error: err.message || "Failed to distill learned knowledge" });
+    }
+  });
+
   app.post("/api/ai/chat", async (req, res) => {
     try {
       if (!checkRateLimit()) {

@@ -21,6 +21,7 @@ import SettingsPage from "@/pages/settings-page";
 import LogsPage from "@/pages/logs-page";
 import ReportsPage from "@/pages/reports-page";
 import DailyReviewPage from "@/pages/daily-review-page";
+import AIKnowledgePage from "@/pages/ai-knowledge-page";
 import AuthPage from "@/pages/auth-page";
 import NotFound from "@/pages/not-found";
 
@@ -41,6 +42,7 @@ function Router() {
       <Route path="/logs" component={LogsPage} />
       <Route path="/reports" component={ReportsPage} />
       <Route path="/daily-review" component={DailyReviewPage} />
+      <Route path="/ai-knowledge" component={AIKnowledgePage} />
       <Route component={NotFound} />
     </Switch>
   );
