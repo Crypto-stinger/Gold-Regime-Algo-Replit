@@ -8,6 +8,7 @@ import { getCachedData, getDataFreshness, fetchLivePrice, ensureDataReady, getLa
 import { getHMMState, getLastHMMClassification, isHMMTrained } from "./hmm-engine";
 import { getLastMRSGARCHState, getMRSGARCHModel, isMRSGARCHTrained } from "./mrs-garch";
 import { storage, type JournalEntry } from "./storage";
+import { GOLD_TRADING_PLAYBOOK } from "./knowledge";
 import { calcATR, calcBBWidth, calcEMA, calcSMA, calcMACD, calcADX, calcOBV, calcVWAP, calcVolumeSMA, calcVolumeProfile } from "./regime-engine";
 import crypto from "crypto";
 
@@ -542,6 +543,8 @@ export async function getDailyAnalysis(): Promise<DailyAnalysisResponse> {
   const learnings = await storage.getLearnings(undefined, 0);
 
   const prompt = `You are a senior XAUUSD (Gold) trading analyst. Produce a comprehensive daily market analysis in JSON format.
+
+${GOLD_TRADING_PLAYBOOK}
 
 CURRENT MARKET DATA:
 ${snapshot}
@@ -1394,6 +1397,9 @@ function detectChangedParams(
 
 function buildChatSystemPrompt(): string {
   return `You are an expert quantitative trading advisor and optimizer for XAUUSD (Gold). You have FULL CONTROL over a 3-state regime classifier backtester.
+
+${GOLD_TRADING_PLAYBOOK}
+
 
 YOU CAN AND SHOULD:
 - Analyze any IMAGES, SCREENSHOTS, CHARTS, or FILES the user attaches. You have full vision capabilities — NEVER reply that you "cannot view images" or "cannot analyze files". When an image is attached, always describe what you see in detail and answer the user's question about it. Screenshots of the app's own UI (dashboard, charts, analysis, settings) are common — read the numbers, identify what's shown, and explain anomalies.

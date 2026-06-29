@@ -2,3 +2,4 @@
 - [cTrader digits vs spot scale](ctrader-digits-vs-spotscale.md) — spot decode scale (5) and SL/TP price precision (2) are DIFFERENT; conflating them causes "invalid precision" order rejections.
 - [Async execution idempotency](async-execution-idempotency.md) — at-most-once per-position guards in async cTrader onExecution must be a sync Set check+add BEFORE the first await.
 - [Live-trade P&L backfill](live-trade-pnl-backfill.md) — dashboard totals sum live_trades.pnl; fake seeds + NULL-pnl orphan closes corrupt it; recover real pnl from cTrader getDealHistory per positionId.
+- [AI durable knowledge](ai-durable-knowledge.md) — chat file upload is ephemeral; persist reference docs via curated constant in server/knowledge.ts injected into chat + daily-review prompts.
