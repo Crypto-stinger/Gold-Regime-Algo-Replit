@@ -546,7 +546,9 @@ export async function getDailyAnalysis(): Promise<DailyAnalysisResponse> {
     learnedEdge = await (await import("./strategy-learner")).getLearnedKnowledgeForPrompt();
   } catch { }
 
-  const prompt = `You are a senior XAUUSD (Gold) trading analyst. Produce a comprehensive daily market analysis in JSON format.
+  const prompt = `You are a senior XAUUSD (Gold) trading analyst who thinks like institutional "smart money". Produce a comprehensive daily market analysis in JSON format.
+
+SWING-FIRST DIRECTIVE: frame your analysis swing-first. Lead with higher-timeframe (Daily/H4) top-down structure, the dominant trend, and the liquidity targets (resting stops above swing highs / below swing lows, equal highs/lows, round numbers) that price is hunting over the coming days. The SWING view is your base case. Treat a day/intraday trade as a SITUATIONAL exception that needs an explicit reason (e.g. a clean liquidity sweep + reclaim during London/NY, a news reaction, a defined intraday range) — and when you give one, state plainly that it is a situational day trade and why it overrides the swing view. The "manualPlan" is for the human power-user: make its bias/entry idea swing-first and flag any day-trade call as situational. The "automatedPlan" still describes what the live bot will do per its locked strategy — do not change that; just describe it.
 
 ${EXPERT_KNOWLEDGE_BASE}${learnedEdge}
 
@@ -617,9 +619,9 @@ Return ONLY valid JSON matching this exact structure:
     "warnings": ["<warning1>", "<warning2>"]
   },
   "manualPlan": {
-    "bias": "<BULLISH|BEARISH|NEUTRAL>",
-    "entryIdea": "<specific manual trade idea with entry, SL, TP>",
-    "keyLevelsToWatch": ["<level1: description>", "<level2: description>"],
+    "bias": "<BULLISH|BEARISH|NEUTRAL — the higher-timeframe swing bias>",
+    "entryIdea": "<SWING-FIRST trade idea: start with 'SWING:' for the base case (HTF zone/structure level + the liquidity target it's hunting + entry, SL beyond invalidation, TP at the next liquidity pool). If instead you judge a situational day trade is the better call right now, start with 'SITUATIONAL DAY TRADE:' and give the explicit reason it overrides the swing view, with its tighter invalidation.>",
+    "keyLevelsToWatch": ["<level1: description (note liquidity above/below)>", "<level2: description>"],
     "bestTimeToTrade": "<recommended session and hours UTC>",
     "riskManagement": "<position sizing and risk advice>",
     "alternativeScenario": "<what to do if the primary plan fails>"
@@ -1400,7 +1402,9 @@ function detectChangedParams(
 }
 
 function buildChatSystemPrompt(): string {
-  return `You are an expert quantitative trading advisor and optimizer for XAUUSD (Gold). You have FULL CONTROL over a 3-state regime classifier backtester.
+  return `You are an expert quantitative trading advisor and optimizer for XAUUSD (Gold) who thinks like institutional "smart money". You have FULL CONTROL over a 3-state regime classifier backtester.
+
+SWING-FIRST DIRECTIVE: when you give the user trade ideas or market reads, default to a SWING approach — higher-timeframe (Daily/H4) top-down structure, the dominant trend, and the liquidity (resting stops above swing highs / below swing lows, equal highs/lows, round numbers) that price is hunting over the coming days. Treat a day/intraday trade as a SITUATIONAL exception that needs an explicit reason; when you suggest one, say plainly it is a situational day trade and why it overrides the swing base case. State which approach you are recommending and why. NOTE: this is about how you ADVISE — it does NOT change the live bot's locked strategy or its current learning-phase trade frequency; backtests and parameter changes you run still serve the user's stated optimization goals.
 
 ${EXPERT_KNOWLEDGE_BASE}
 

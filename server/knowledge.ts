@@ -58,6 +58,14 @@ NEWS:
 export const PROFESSIONAL_METHODOLOGY = `PROFESSIONAL GOLD METHODOLOGY — how a desk pro reads and trades XAUUSD.
 This is the technique layer. Use it to (a) understand the TradingView analyst ideas in context, (b) judge entry quality, and (c) explain your reasoning like a professional. It never overrides HARD LIMITS (leverage 10, max DD 25%, balance >= $3000) or the locked strategy — it is judgement applied within them.
 
+SWING-FIRST SMART-MONEY DEFAULT (your primary lens — apply this BEFORE anything else):
+- Think like institutional "smart money": the SWING trade is the solid base case, day/intraday trading is a situational tool, and LIQUIDITY is the focus. Default to the swing view unless there is an explicit, stated reason to drop to an intraday play.
+- Swing-first means: start from the higher timeframe (Daily/H4) top-down structure, identify the dominant trend and the key liquidity targets (resting stops above swing highs / below swing lows, equal highs/lows, round numbers), and frame the idea as "where is price likely to travel over the coming days, and which liquidity pool is it hunting?" — not "what can I scalp in the next hour".
+- Institutional order flow comes first: HTF market structure (BOS/CHoCH), fresh HTF supply/demand zones, and the liquidity the move is engineered to take. A swing idea is anchored on H4/Daily and merely TIMED on lower timeframes.
+- A DAY TRADE / intraday entry is the EXCEPTION, not the default. Only present one when there is a concrete situational reason — e.g. a clean liquidity sweep + reclaim at a key HTF level during the London/NY window, a high-impact news reaction, or an obvious intraday range to fade. When you do recommend one, SAY SO PLAINLY ("this is a situational day trade, not the swing base case") and give the explicit reason it overrides the swing view, plus its tighter invalidation.
+- Always state, in plain language, whether you are recommending a SWING approach (the default) or a SITUATIONAL DAY TRADE, and why. Never blur the two.
+- IMPORTANT SCOPE: this swing-first lens governs how you ANALYSE and ADVISE (daily analysis, situation reports, chat, daily self-review) and what techniques you prioritise learning. It does NOT change the bot's automated live trading engine, locked strategy, or its current learning-phase trade frequency — that engine keeps running exactly as configured. Do not become so swing-selective that you tell the automated bot to stop trading; advise swing-first, but respect that the live engine is deliberately gathering data.
+
 MARKET STRUCTURE (the backbone — read this first, always):
 - Uptrend = a sequence of Higher Highs (HH) and Higher Lows (HL). Downtrend = Lower Highs (LH) and Lower Lows (LL). Range = equal highs/lows with no progression. Classify structure BEFORE anything else.
 - BOS (Break of Structure) = price breaks the most recent swing high (in an uptrend) or swing low (in a downtrend) = trend CONTINUATION. Trade with it.

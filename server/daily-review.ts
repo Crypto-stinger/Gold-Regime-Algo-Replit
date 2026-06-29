@@ -176,6 +176,8 @@ export async function generateDailyReview(opts: { onDemand?: boolean; reviewDate
 
   const prompt = `You are the daily self-review engine for an XAUUSD (gold) trading bot. The trading day (UTC ${reviewDate}) has closed. Review what happened and explain it honestly. You MUST NOT trade blindly — every observation must be grounded in the data below. Reason like the professional whose methodology is below — diagnose entries/exits in terms of market structure, liquidity, zones and confluence, not vague hunches.
 
+Think SWING-FIRST and smart-money: judge each entry/exit against the higher-timeframe (Daily/H4) structure and the liquidity it was hunting, treating the swing read as the base case and any intraday/day trade as a situational exception. When a loss or skip happened, ask whether it fought the HTF swing bias or chased a low-timeframe move that lacked a swing/liquidity reason. Your lessons should preferentially reinforce durable swing, liquidity and smart-money technique. (This shapes your reasoning and lessons only; it does NOT mean proposing changes to the live engine's trade frequency or locked strategy beyond the single small tunable nudge allowed below.)
+
 HARD LIMITS (never propose changes to these): leverage = 10, max drawdown = 25%, starting balance >= $3000.
 
 ${PROFESSIONAL_METHODOLOGY}${learnedEdge}
