@@ -1,6 +1,7 @@
 import { openai as replit_openai } from "./replit_integrations/audio/client";
 import { storage } from "./storage";
 import { getDailyAnalysis } from "./ai-advisor";
+import { computePerformanceScore } from "./performance-score";
 import type { DailyReview, DailyReviewAdjustment } from "./storage";
 
 const openai = replit_openai;
@@ -154,6 +155,14 @@ export async function generateDailyReview(opts: { onDemand?: boolean; reviewDate
     priorLearnings = (await storage.getLearnings("daily_review", 0)).slice(0, 8);
   } catch { /* non-fatal */ }
 
+  let perf: any = null;
+  try {
+    perf = await computePerformanceScore();
+  } catch { /* non-fatal */ }
+  const reportCard = perf
+    ? `Score: ${perf.score}/100 (grade ${perf.grade} — ${perf.label}). ${perf.streakType === "win" ? `Winning-day streak: ${perf.streak}.` : perf.streakType === "loss" ? `Losing-day streak: ${perf.streak}.` : ""} Trend vs before today: ${perf.trend > 0 ? "+" : ""}${perf.trend}. Breakdown: ${perf.components.map((c: any) => `${c.label} ${c.points}/${c.max}`).join(", ")}.`
+    : "(score unavailable)";
+
   const tunableSpec = Object.entries(TUNABLE).map(([k, s]) =>
     `- ${k} (${s.label}): current=${currentTunables[k] ?? "?"}, allowed range ${s.min}..${s.max}, max single-day change ±${s.maxStep}`
   ).join("\n");
@@ -176,11 +185,16 @@ ${tunableSpec}
 === WHAT WORKED / DIDN'T (prior daily learnings) ===
 ${priorLearnings.map((l: any) => `- ${l.insight}`).join("\n") || "(none yet)"}
 
+=== YOUR REPORT CARD (this is YOUR score to grow over time) ===
+${reportCard}
+This score rewards real, durable performance: steady profit, decent win rate, low drawdown and consistency (no single lucky day carrying everything). Your long-term goal is to grow this score. A higher score is the reward for trading well — but NEVER chase the score by taking bigger risks; it falls when drawdown rises or one day dominates.
+
 === YOUR TASK ===
 1. Explain why the bot did or did not trade today (reference the actual block reasons / counts).
 2. For each loss, explain the most likely reason it lost (entry quality, regime, stop placement, news, volatility).
 3. For each win, explain why it worked so the behaviour can be reinforced.
-4. Decide whether ONE small parameter nudge is justified by today's evidence. Only propose a change if the data clearly supports it. If today was uneventful or evidence is weak, propose NO change (this is the correct default). Any change must be small, within the allowed range and step, and reversible.
+4. Briefly reflect on your report card: did today's trading help or hurt your score, and why? What would raise it over the coming days WITHOUT taking on more risk?
+5. Decide whether ONE small parameter nudge is justified by today's evidence. Only propose a change if the data clearly supports it. If today was uneventful or evidence is weak, propose NO change (this is the correct default). Any change must be small, within the allowed range and step, and reversible.
 
 Respond ONLY as JSON:
 {
@@ -257,6 +271,7 @@ If proposing no change, set "adjustment" to null and fill "noChangeReason".`;
       wins: data.wins.length,
       losses: data.losses.length,
       dayPnl: Math.round(data.dayPnl * 100) / 100,
+      score: perf ? { value: perf.score, grade: perf.grade, label: perf.label, trend: perf.trend, streak: perf.streak, streakType: perf.streakType } : null,
     },
     proposedAdjustment,
     proposalId,

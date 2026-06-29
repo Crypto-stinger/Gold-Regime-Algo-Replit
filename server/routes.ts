@@ -19,6 +19,7 @@ import { compileCTraderBot, isCompilerAvailable } from "./ctrader-compiler";
 import { CTraderAPI, type CTraderConfig } from "./ctrader-api";
 import { LiveTrader, registerLiveTrader } from "./live-trader";
 import { getLockedParams, updateLockedParams, invalidateLockedParamsCache } from "./locked-params";
+import { computePerformanceScore } from "./performance-score";
 import { getWatchdogStatus } from "./system-watchdog";
 import { getActiveAccessToken, getActiveRefreshToken, refreshAccessToken, saveTokens, isTokenExpiredError, ensureFreshAccessToken, startProactiveTokenRefresh } from "./ctrader-token-manager";
 
@@ -349,6 +350,15 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       const params = await getLockedParams();
       res.json(params);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/performance-score", async (_req, res) => {
+    try {
+      const score = await computePerformanceScore();
+      res.json(score);
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }

@@ -1,2 +1,3 @@
 - [Strategy tune propagation](strategy-tune-propagation.md) — how locked-params version flags push strategy changes to the live PROD bot (separate DB), not via SQL.
 - [locked_params storage shape](locked-params.md) — table is key/value JSONB (key='current'), loaded lazily; entryWindowBars<=0 means UNRESTRICTED.
+- [Bot report-card scoring](report-card-scoring.md) — self-score rewards durable perf + low DD; AI must never chase it via more risk; purely additive, never overrides HARD LIMITS.

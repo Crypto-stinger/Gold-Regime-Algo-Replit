@@ -13,6 +13,7 @@ import { useState, useEffect, useMemo } from "react";
 import { MarketAnalysisPanel } from "@/components/market-analysis-panel";
 import { StrategyChart } from "@/components/strategy-chart";
 import { TradePlanCard } from "@/components/trade-plan-card";
+import { ScoreboardCard } from "@/components/scoreboard-card";
 import { AiDecisionStream } from "@/components/ai-decision-stream";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -850,6 +851,8 @@ function LiveTradingStatsPanel() {
           loading={isLoading}
         />
       </div>
+
+      <ScoreboardCard />
 
       <DashboardStrategyCard params={trader?.params} />
 
