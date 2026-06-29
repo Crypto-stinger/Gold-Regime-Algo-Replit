@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,9 +36,18 @@ type TradePlanResponse = {
     progressToTarget?: number | null;
   } | null;
   candles: Candle[];
+  timeframe?: string;
   regime: string | null;
   updatedAt: string;
 };
+
+const TIMEFRAMES: { value: string; label: string }[] = [
+  { value: "m1", label: "1m" },
+  { value: "m15", label: "15m" },
+  { value: "h1", label: "1H" },
+  { value: "h4", label: "4H" },
+  { value: "d1", label: "1D" },
+];
 
 const PHASE_LABELS: Record<string, string> = {
   awaiting_entry: "Waiting for entry",
@@ -58,8 +67,10 @@ export function TradePlanCard() {
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
 
+  const [tf, setTf] = useState<string>("h1");
+
   const { data, isLoading, isError, isFetching, refetch } = useQuery<TradePlanResponse>({
-    queryKey: ["/api/trade-plan/active"],
+    queryKey: [`/api/trade-plan/active?tf=${tf}`],
     refetchInterval: 15000,
   });
 
@@ -244,9 +255,27 @@ export function TradePlanCard() {
               </Badge>
             )}
           </CardTitle>
-          <Button variant="ghost" size="sm" onClick={() => refetch()} className="h-6 w-6 p-0" data-testid="button-refresh-plan">
-            <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? "animate-spin" : ""}`} />
-          </Button>
+          <div className="flex items-center gap-1">
+            <div className="flex items-center rounded-md border border-border/60 overflow-hidden" data-testid="group-timeframe">
+              {TIMEFRAMES.map((opt) => (
+                <button
+                  key={opt.value}
+                  onClick={() => setTf(opt.value)}
+                  className={`px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                    tf === opt.value
+                      ? "bg-primary/15 text-primary"
+                      : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
+                  }`}
+                  data-testid={`button-tf-${opt.value}`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <Button variant="ghost" size="sm" onClick={() => refetch()} className="h-6 w-6 p-0" data-testid="button-refresh-plan">
+              <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? "animate-spin" : ""}`} />
+            </Button>
+          </div>
         </div>
       </CardHeader>
       <CardContent className="p-0 relative">

@@ -1194,8 +1194,25 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         (live?.price ?? (h1.length > 0 ? h1[h1.length - 1].close : 0)).toFixed(2)
       );
 
-      // Recent candles for the chart (H1, last 200).
-      const chartCandles = h1.slice(-200).map((c: any) => ({
+      // Chart timeframe — caller can request a finer/coarser view. Defaults to H1.
+      const tfRaw = String((req.query.tf as string) || "h1").toLowerCase();
+      const tfMap: Record<string, { arr: any[]; count: number }> = {
+        m1: { arr: cached.m1, count: 240 },
+        m15: { arr: cached.m15, count: 200 },
+        h1: { arr: cached.h1, count: 200 },
+        h4: { arr: cached.h4, count: 200 },
+        d1: { arr: cached.daily, count: 180 },
+      };
+      const tfSel = tfMap[tfRaw] ?? tfMap.h1;
+      const requestedTf = tfMap[tfRaw] ? tfRaw : "h1";
+      // Fall back to H1 if the requested timeframe has no cached data yet.
+      const hasTfData = tfSel.arr && tfSel.arr.length > 0;
+      const sourceCandles = hasTfData ? tfSel.arr : h1;
+      // Report the timeframe actually served, not the one requested.
+      const tf = hasTfData ? requestedTf : "h1";
+
+      // Recent candles for the chart at the requested timeframe.
+      const chartCandles = sourceCandles.slice(-tfSel.count).map((c: any) => ({
         time: Math.floor(new Date(c.timestamp).getTime() / 1000),
         open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume ?? 0,
       })).sort((a: any, b: any) => a.time - b.time)
@@ -1286,6 +1303,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         plan: plan ?? null,
         tracked,
         candles: chartCandles,
+        timeframe: tf,
         regime: plan?.regime ?? null,
         updatedAt: new Date().toISOString(),
       });
