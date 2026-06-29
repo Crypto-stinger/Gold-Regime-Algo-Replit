@@ -21,24 +21,26 @@ rehydrates `totalPnl` without the banked partial (equity under-reports), and (b)
 manage cycle sees `tp1_done=false` with price still beyond the trigger and takes ANOTHER
 partial. Persisting first shrinks the danger window to the close→persist gap and guarantees
 in-memory is only mutated once the DB is durable, so restart rehydration always matches.
-If the persist fails after a confirmed close, do NOT mutate in-memory — log CRITICAL and
+If the persist fails after a confirmed close, do NOT mutate in-memory — log loudly and
 let reconcile recover, rather than diverging.
 
 ## No-double-count invariant
-- Partial close keeps `positionStatus=1`, so the final-close branch still fires later.
-- `partial_pnl` is counted as "open" via `getTradeCountsByPeriod` (adds open-row partial_pnl
-  to realized totals) until the row closes; `closeLiveTradeByPositionId` then folds
-  `partial_pnl` into the final `pnl` and the row is no longer open. Counted exactly once
-  in each state.
-- In-memory adds partial at partial time and only the *runner* pnl at final close.
+- Partial close keeps the broker position open, so the final-close branch still fires later.
+- `partial_pnl` is counted as "open" by the period-totals query (open-row partial_pnl added
+  to realized totals) until the row closes; the close path then folds `partial_pnl` into the
+  final `pnl` and the row is no longer open. Counted exactly once in each state.
+- In-memory adds the partial at partial time and only the *runner* pnl at final close.
 
-## Volume split guard
-Skip the scale-out when either leg would fall below cTrader min (100 units = 0.01 lot);
-fall back to break-even only but still set `tp1_done` so the cycle stops re-evaluating.
+## Minimum-lot split guard (live AND backtest must match)
+Skip the scale-out when either leg would fall below the broker minimum (0.01 lot / 100 units);
+fall back to break-even only but still set the done-flag so the cycle stops re-evaluating and
+the trailing logic can act on the full size. The backtest engine must replicate this guard
+(round the scaled leg to the lot step, require both legs >= 0.01 lot) or small-size trades
+diverge from live.
 
 ## Backtest parity
-`backtest.ts` mirrors this: book the partial into balance at the TP1 price, reduce the
-runner lot, BE + ATR-trail the remainder, final `pnl = runnerPnl + realizedPartial`, and
-`resultR` risk basis uses the ORIGINAL lot (`origLotSize`), not the reduced runner lot.
-New config flags default OFF in the schema so existing backtests/optimizer runs are
-unchanged; the live V13 locked-params block turns them ON for live only.
+The backtest mirrors live: book the partial into balance at the trigger price, reduce the
+runner lot, BE + ATR-trail the remainder, final `pnl = runnerPnl + realizedPartial`, and the
+`resultR` risk basis uses the ORIGINAL lot, not the reduced runner lot. The config flags
+default OFF so existing backtests/optimizer runs are unchanged; they are turned ON for live
+only via the locked-params layer.

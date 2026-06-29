@@ -242,6 +242,7 @@ export function runBacktest(
 
       // V13 parity: partial take-profit + break-even on the remainder.
       if (config.partialTpEnabled && !openTrade.partialDone) {
+        const MIN_LOT = 0.01; // cTrader min volume = 0.01 lot (100 units) — must match live
         const riskDistance = Math.abs(openTrade.entry - openTrade.originalStop);
         const triggerDistance = riskDistance * (config.partialTpTriggerR ?? 2);
         const fraction = Math.max(0.1, Math.min(0.9, config.partialTpFraction ?? 0.5));
@@ -249,18 +250,25 @@ export function runBacktest(
           ? row.high >= openTrade.entry + triggerDistance
           : row.low <= openTrade.entry - triggerDistance;
         if (hit) {
-          const tp1Price = openTrade.side === "buy"
-            ? openTrade.entry + triggerDistance
-            : openTrade.entry - triggerDistance;
-          const partialLot = openTrade.lotSize * fraction;
-          let partialPnl = (tp1Price - openTrade.entry) * partialLot;
-          if (openTrade.side === "sell") partialPnl *= -1;
-          partialPnl -= (config.commissionPerLot ?? 0) * partialLot;
-          balance += partialPnl;
-          if (balance > peak) peak = balance;
-          openTrade.realizedPartial = (openTrade.realizedPartial ?? 0) + partialPnl;
-          openTrade.origLotSize = openTrade.lotSize; // preserve original for risk basis
-          openTrade.lotSize = openTrade.lotSize - partialLot; // runner only
+          // Round the scaled-out leg to the lot step, mirroring live's MIN_VOL rounding.
+          const partialLot = Math.round((openTrade.lotSize * fraction) / MIN_LOT) * MIN_LOT;
+          const remaining = openTrade.lotSize - partialLot;
+          const canSplit = partialLot >= MIN_LOT && remaining >= MIN_LOT;
+          if (canSplit) {
+            const tp1Price = openTrade.side === "buy"
+              ? openTrade.entry + triggerDistance
+              : openTrade.entry - triggerDistance;
+            let partialPnl = (tp1Price - openTrade.entry) * partialLot;
+            if (openTrade.side === "sell") partialPnl *= -1;
+            partialPnl -= (config.commissionPerLot ?? 0) * partialLot;
+            balance += partialPnl;
+            if (balance > peak) peak = balance;
+            openTrade.realizedPartial = (openTrade.realizedPartial ?? 0) + partialPnl;
+            openTrade.origLotSize = openTrade.lotSize; // preserve original for risk basis
+            openTrade.lotSize = remaining; // runner only
+          }
+          // Whether or not we could split, mark done and protect the position so the
+          // trailing branch can take over (matches live's "too small to split" path).
           openTrade.partialDone = true;
           if (config.breakEvenAfterPartial !== false) openTrade.stop = openTrade.entry;
         }
