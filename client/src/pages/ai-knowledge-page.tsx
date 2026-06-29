@@ -3,6 +3,17 @@ import { queryClient, apiRequest } from "@/lib/queryClient";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { Brain, RefreshCw, GraduationCap, Newspaper, LineChart, Clock, Undo2 } from "lucide-react";
 
@@ -159,16 +170,41 @@ export default function AIKnowledgePage() {
                     <span className="text-xs text-muted-foreground">
                       {h.ideaCount} ideas · {h.outcomeCount} results
                     </span>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => restore.mutate(h.id)}
-                      disabled={restore.isPending}
-                      data-testid={`button-restore-${h.id}`}
-                    >
-                      <Undo2 className="w-3 h-3 mr-1.5" />
-                      Restore this version
-                    </Button>
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={restore.isPending}
+                          data-testid={`button-restore-${h.id}`}
+                        >
+                          <Undo2 className="w-3 h-3 mr-1.5" />
+                          Restore this version
+                        </Button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent data-testid={`dialog-restore-${h.id}`}>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>Restore this learned edge?</AlertDialogTitle>
+                          <AlertDialogDescription>
+                            This will replace the AI's current learned edge with the version from{" "}
+                            <span className="font-medium text-foreground">{formatWhen(h.createdAt)}</span>
+                            {h.summary ? <> — “{h.summary}”</> : null}. The learned edge shapes every AI
+                            answer, so it will change what the bot believes. You can switch back at any time.
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel data-testid={`button-cancel-restore-${h.id}`}>
+                            Cancel
+                          </AlertDialogCancel>
+                          <AlertDialogAction
+                            onClick={() => restore.mutate(h.id)}
+                            data-testid={`button-confirm-restore-${h.id}`}
+                          >
+                            Restore this version
+                          </AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
                   </div>
                 </div>
                 {h.summary && <p className="text-sm text-muted-foreground mt-1">{h.summary}</p>}
