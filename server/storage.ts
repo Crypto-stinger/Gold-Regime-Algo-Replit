@@ -41,6 +41,19 @@ export type DailyReviewAdjustment = {
   expectedEffect: string;
 };
 
+export type TradePlanInput = {
+  planDate: string;
+  direction: string;
+  entryLow: number | null;
+  entryHigh: number | null;
+  stopLoss: number | null;
+  takeProfit: number | null;
+  riskPerTrade?: string | null;
+  regime?: string | null;
+  reasoning?: string | null;
+  raw?: Record<string, any>;
+};
+
 export type DailyReview = {
   id?: number;
   createdAt?: string;
@@ -90,6 +103,8 @@ export interface IStorage {
   updateLockedParamsProposalStatus(id: string, status: "approved" | "rejected"): Promise<void>;
   saveDailyReview(review: DailyReview): Promise<number | null>;
   getDailyReviewByDate(reviewDate: string): Promise<DailyReview | undefined>;
+  saveTradePlan(plan: TradePlanInput): Promise<number | null>;
+  getActiveTradePlan(): Promise<any | null>;
   listDailyReviews(opts?: { from?: string; to?: string; limit?: number }): Promise<DailyReview[]>;
   getDailyReview(id: number): Promise<DailyReview | undefined>;
   saveParamChangelog(entry: { source: string; changedKeys: string[]; oldValues: Record<string, any>; newValues: Record<string, any>; rationale: string; fullParams: Record<string, any> }): Promise<void>;
@@ -390,6 +405,25 @@ const priceTableReady = (async () => {
   // One review per UTC day.
   await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS uniq_daily_reviews_date ON daily_reviews (review_date)`);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_daily_reviews_created_at ON daily_reviews (created_at DESC)`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS trade_plans (
+      id SERIAL PRIMARY KEY,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      plan_date DATE NOT NULL,
+      direction TEXT NOT NULL,
+      entry_low NUMERIC,
+      entry_high NUMERIC,
+      stop_loss NUMERIC,
+      take_profit NUMERIC,
+      risk_per_trade TEXT,
+      regime TEXT,
+      reasoning TEXT,
+      raw JSONB NOT NULL DEFAULT '{}'
+    )
+  `);
+  // One plan per UTC day (latest analysis wins).
+  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS uniq_trade_plans_date ON trade_plans (plan_date)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_trade_plans_created_at ON trade_plans (created_at DESC)`);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS gvz_data (
       id SERIAL PRIMARY KEY,
@@ -1276,6 +1310,53 @@ export class DatabaseStorage implements IStorage {
       open: r.open,
       totalPnl: r.total_pnl,
       winRate: closed > 0 ? Math.round((r.wins / closed) * 1000) / 10 : 0,
+    };
+  }
+
+  async saveTradePlan(plan: TradePlanInput): Promise<number | null> {
+    await priceTableReady;
+    const { rows } = await queryWithRetry(
+      `INSERT INTO trade_plans (plan_date, direction, entry_low, entry_high, stop_loss, take_profit, risk_per_trade, regime, reasoning, raw)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       ON CONFLICT (plan_date) DO UPDATE SET
+         created_at = NOW(),
+         direction = EXCLUDED.direction,
+         entry_low = EXCLUDED.entry_low,
+         entry_high = EXCLUDED.entry_high,
+         stop_loss = EXCLUDED.stop_loss,
+         take_profit = EXCLUDED.take_profit,
+         risk_per_trade = EXCLUDED.risk_per_trade,
+         regime = EXCLUDED.regime,
+         reasoning = EXCLUDED.reasoning,
+         raw = EXCLUDED.raw
+       RETURNING id`,
+      [plan.planDate, plan.direction, plan.entryLow, plan.entryHigh, plan.stopLoss, plan.takeProfit,
+       plan.riskPerTrade ?? null, plan.regime ?? null, plan.reasoning ?? null, JSON.stringify(plan.raw ?? {})]
+    );
+    return rows.length > 0 ? rows[0].id : null;
+  }
+
+  async getActiveTradePlan(): Promise<any | null> {
+    await priceTableReady;
+    // Only today's plan (UTC) counts as active — never surface a stale prior-day plan.
+    const { rows } = await queryWithRetry(
+      `SELECT * FROM trade_plans WHERE plan_date = (NOW() AT TIME ZONE 'UTC')::date ORDER BY created_at DESC LIMIT 1`
+    );
+    if (rows.length === 0) return null;
+    const r = rows[0];
+    return {
+      id: r.id,
+      createdAt: r.created_at,
+      planDate: typeof r.plan_date === "string" ? r.plan_date : new Date(r.plan_date).toISOString().slice(0, 10),
+      direction: r.direction,
+      entryLow: r.entry_low != null ? Number(r.entry_low) : null,
+      entryHigh: r.entry_high != null ? Number(r.entry_high) : null,
+      stopLoss: r.stop_loss != null ? Number(r.stop_loss) : null,
+      takeProfit: r.take_profit != null ? Number(r.take_profit) : null,
+      riskPerTrade: r.risk_per_trade,
+      regime: r.regime,
+      reasoning: r.reasoning,
+      raw: r.raw ?? {},
     };
   }
 

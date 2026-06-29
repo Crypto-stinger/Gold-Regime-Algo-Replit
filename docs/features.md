@@ -3,7 +3,7 @@
 > Page-by-page and AI-feature reference. See [`replit.md`](../replit.md) for the high-level overview.
 
 ## Pages
-- **Dashboard** — Live stats first (P&L, regime, positions, trade counts, consecutive losses, bot status, GVZ/COT, open positions, recent bot activity). Then: market hours, account, price chart, strategy chart, Asian markets, GoldViewFX analyst insights. **No backtest content.**
+- **Dashboard** — Live stats first (P&L, regime, positions, trade counts, consecutive losses, bot status, GVZ/COT, open positions, recent bot activity). Then: market hours, account, price chart, strategy chart, **Today's Plan card**, Asian markets, GoldViewFX analyst insights. **No backtest content.**
 - **Backtest** — Config form + KPI cards + equity curve + regime charts + monthly P&L + diagnostics + recent trades + history table. Auto-scroll to results. 36 sliders use `LockedSlider` (read-only by default, tap to edit, auto-lock after 4s — prevents accidental scroll edits on mobile).
 - **Catalogue (`/catalogue`)** — 9 pre-built strategies in 3 risk classes (Low/Med/High). Each shows backtest stats + expandable params + one-click "Apply to Live". Stored in `saved_strategies.category`.
 - **Live Trading** — Account info, positions, trade history, manual trade entry.

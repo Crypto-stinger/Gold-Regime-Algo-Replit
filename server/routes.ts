@@ -1122,10 +1122,176 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         return res.status(429).json({ error: "Please wait a few seconds between AI requests" });
       }
       const analysis = await getDailyAnalysis();
+      // Persist the automated plan so the dashboard "Today's Plan" chart can track
+      // fixed entry/SL/TP levels live through the day. Only save real BUY/SELL setups.
+      try {
+        const plan = analysis?.automatedPlan;
+        const dir = String(plan?.direction ?? "").toUpperCase();
+        if (plan && (dir === "BUY" || dir === "SELL")) {
+          // Extract every number found in a string (handles "$2345.50", "2,345.50", ranges).
+          const nums = (s: any): number[] => {
+            if (typeof s === "number") return [s];
+            if (typeof s !== "string") return [];
+            const m = s.replace(/,/g, "").match(/-?\d+(\.\d+)?/g);
+            return m ? m.map(Number).filter((n) => isFinite(n) && n > 0) : [];
+          };
+          const entryNums = nums(plan.entryZone);
+          const slNums = nums(plan.stopLoss);
+          const tpNums = nums(plan.takeProfit);
+          const entryLow = entryNums.length ? Math.min(...entryNums) : null;
+          const entryHigh = entryNums.length ? Math.max(...entryNums) : null;
+          const stopLoss = slNums.length ? slNums[0] : null;
+          const takeProfit = tpNums.length ? tpNums[0] : null;
+          // Coherence guard: SL/TP must sit on the correct side of entry for the direction.
+          // For BUY: SL below entry, TP above. For SELL: SL above entry, TP below.
+          // Reject incoherent plans so the chart never draws contradictory levels.
+          const entryRef = entryLow != null && entryHigh != null ? (entryLow + entryHigh) / 2 : entryLow;
+          const coherent = entryRef != null && stopLoss != null && takeProfit != null && (
+            dir === "BUY"
+              ? (stopLoss < entryRef && takeProfit > entryRef)
+              : (stopLoss > entryRef && takeProfit < entryRef)
+          );
+          if (!coherent) {
+            console.warn(`[trade-plan] Skipping incoherent ${dir} plan — entry≈${entryRef}, SL=${stopLoss}, TP=${takeProfit}`);
+          }
+          // Only persist when we have usable, coherent numeric levels to draw.
+          if (coherent && entryLow != null && stopLoss != null && takeProfit != null) {
+            const planDate = new Date().toISOString().slice(0, 10);
+            await storage.saveTradePlan({
+              planDate,
+              direction: dir,
+              entryLow,
+              entryHigh,
+              stopLoss,
+              takeProfit,
+              riskPerTrade: plan.riskPerTrade ?? null,
+              regime: plan.regime ?? analysis?.marketOverview?.regime ?? null,
+              reasoning: plan.reasoning ?? null,
+              raw: plan,
+            });
+          }
+        }
+      } catch (saveErr: any) {
+        console.error("Failed to persist trade plan:", saveErr?.message || saveErr);
+      }
       res.json(analysis);
     } catch (err: any) {
       console.error("Daily analysis error:", err);
       res.status(500).json({ error: err.message || "Daily analysis failed" });
+    }
+  });
+
+  // Today's Plan — returns the persisted AI plan plus live tracking state.
+  // When the bot has an open position, it switches to following the real trade.
+  app.get("/api/trade-plan/active", async (req, res) => {
+    try {
+      const { getCachedData, fetchLivePrice } = await import("./data-fetcher");
+      const cached = getCachedData();
+      const h1 = cached.h1;
+
+      const live = await fetchLivePrice().catch(() => null);
+      const currentPrice = Number(
+        (live?.price ?? (h1.length > 0 ? h1[h1.length - 1].close : 0)).toFixed(2)
+      );
+
+      // Recent candles for the chart (H1, last 200).
+      const chartCandles = h1.slice(-200).map((c: any) => ({
+        time: Math.floor(new Date(c.timestamp).getTime() / 1000),
+        open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume ?? 0,
+      })).sort((a: any, b: any) => a.time - b.time)
+        .filter((c: any, i: number, arr: any[]) => i === 0 || c.time > arr[i - 1].time);
+
+      const plan = await storage.getActiveTradePlan();
+
+      // Find an open live position — prefer the broker's authoritative view, fall back to DB.
+      let openTrade: any = null;
+      try {
+        if (activeCTraderAPI?.isConnected && (activeCTraderAPI.currentPositions?.length ?? 0) > 0) {
+          const p = activeCTraderAPI.currentPositions[0];
+          // cTrader tradeSide enum: 1=BUY, 2=SELL. Also handle string forms defensively.
+          const rawSide = p.tradeSide ?? p.side;
+          let brokerSide = "BUY";
+          if (typeof rawSide === "number") brokerSide = rawSide === 2 ? "SELL" : "BUY";
+          else if (typeof rawSide === "string") brokerSide = (rawSide.toUpperCase().includes("SELL") || rawSide === "2") ? "SELL" : "BUY";
+          openTrade = {
+            side: brokerSide,
+            entryPrice: Number(p.entryPrice ?? p.price ?? 0),
+            stopLoss: p.stopLoss != null ? Number(p.stopLoss) : null,
+            takeProfit: p.takeProfit != null ? Number(p.takeProfit) : null,
+            volume: p.volume != null ? Number(p.volume) : null,
+            pnl: p.unrealizedPnl != null ? Number(p.unrealizedPnl) : (p.grossUnrealizedPnl != null ? Number(p.grossUnrealizedPnl) : null),
+            source: "broker",
+          };
+        }
+      } catch { /* ignore broker errors, fall back to DB */ }
+
+      if (!openTrade) {
+        const trades = await storage.listLiveTrades(20);
+        const dbOpen = trades.find((t: any) => t.status === "open");
+        if (dbOpen) {
+          openTrade = {
+            side: String(dbOpen.side ?? "").toUpperCase(),
+            entryPrice: dbOpen.entry_price != null ? Number(dbOpen.entry_price) : null,
+            stopLoss: dbOpen.stop_loss != null ? Number(dbOpen.stop_loss) : null,
+            takeProfit: dbOpen.take_profit != null ? Number(dbOpen.take_profit) : null,
+            volume: dbOpen.volume != null ? Number(dbOpen.volume) : null,
+            pnl: dbOpen.pnl != null ? Number(dbOpen.pnl) : null,
+            source: "db",
+          };
+        }
+      }
+
+      let mode: "live" | "planned" | "none" = "none";
+      let phase: string | null = null;
+      let tracked: any = null;
+
+      if (openTrade && openTrade.entryPrice) {
+        mode = "live";
+        const side = openTrade.side === "SELL" ? "SELL" : "BUY";
+        // Progress from entry toward target (0..1), and toward stop (0..1).
+        let progressToTarget: number | null = null;
+        if (openTrade.takeProfit != null) {
+          const span = Math.abs(openTrade.takeProfit - openTrade.entryPrice);
+          const moved = side === "BUY" ? currentPrice - openTrade.entryPrice : openTrade.entryPrice - currentPrice;
+          progressToTarget = span > 0 ? Math.max(-1, Math.min(1, moved / span)) : null;
+        }
+        const winning = side === "BUY" ? currentPrice >= openTrade.entryPrice : currentPrice <= openTrade.entryPrice;
+        phase = winning ? "in_profit" : "in_drawdown";
+        tracked = { ...openTrade, side, progressToTarget };
+      } else if (plan) {
+        mode = "planned";
+        const side = plan.direction === "SELL" ? "SELL" : "BUY";
+        const lo = plan.entryLow, hi = plan.entryHigh ?? plan.entryLow;
+        if (lo != null && hi != null && currentPrice > 0) {
+          if (currentPrice >= lo && currentPrice <= hi) phase = "in_entry_zone";
+          else if (plan.takeProfit != null && ((side === "BUY" && currentPrice >= plan.takeProfit) || (side === "SELL" && currentPrice <= plan.takeProfit))) phase = "target_reached";
+          else if (plan.stopLoss != null && ((side === "BUY" && currentPrice <= plan.stopLoss) || (side === "SELL" && currentPrice >= plan.stopLoss))) phase = "stop_reached";
+          else phase = "awaiting_entry";
+        } else {
+          phase = "awaiting_entry";
+        }
+        tracked = {
+          side,
+          entryLow: plan.entryLow,
+          entryHigh: plan.entryHigh,
+          stopLoss: plan.stopLoss,
+          takeProfit: plan.takeProfit,
+        };
+      }
+
+      res.json({
+        mode,
+        phase,
+        currentPrice,
+        plan: plan ?? null,
+        tracked,
+        candles: chartCandles,
+        regime: plan?.regime ?? null,
+        updatedAt: new Date().toISOString(),
+      });
+    } catch (err: any) {
+      console.error("Active trade plan error:", err);
+      res.status(500).json({ error: err.message || "Failed to load trade plan" });
     }
   });
 
