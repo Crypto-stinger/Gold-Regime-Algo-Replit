@@ -1,7 +1,7 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Loader2, Brain, RefreshCw, CheckCircle2, Ban } from "lucide-react";
+import { Loader2, Brain, RefreshCw, CheckCircle2, Ban, Clock, XCircle, TrendingUp, TrendingDown } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 
 type Decision = {
@@ -13,6 +13,8 @@ type Decision = {
   regime: string | null;
   block_reason: string | null;
   notes: string | null;
+  outcome: string | null;
+  pnl: number | string | null;
 };
 
 const REASON_LABELS: Record<string, string> = {
@@ -37,6 +39,44 @@ const REASON_LABELS: Record<string, string> = {
 function reasonText(r: string | null): string {
   if (!r) return "";
   return REASON_LABELS[r] ?? r.replace(/_/g, " ");
+}
+
+type DerivedStatus = {
+  kind: "filled" | "win" | "loss" | "rejected" | "no_fill" | "pending" | "skip";
+  label: string;
+  detail: string;
+  color: string;
+  Icon: typeof CheckCircle2;
+};
+
+function deriveStatus(d: Decision): DerivedStatus {
+  const isEntry = d.decision?.toLowerCase() === "entry";
+  const outcome = (d.outcome ?? "").toLowerCase();
+
+  if (!isEntry) {
+    return {
+      kind: "skip",
+      label: "SKIPPED",
+      detail: reasonText(d.block_reason),
+      color: "text-foreground/80",
+      Icon: Ban,
+    };
+  }
+
+  switch (outcome) {
+    case "win":
+      return { kind: "win", label: "TRADE WON", detail: "Entry filled and closed in profit.", color: "text-emerald-400", Icon: TrendingUp };
+    case "loss":
+      return { kind: "loss", label: "TRADE LOST", detail: "Entry filled and closed at a loss.", color: "text-red-400", Icon: TrendingDown };
+    case "filled":
+      return { kind: "filled", label: "ENTERED TRADE", detail: "Order filled — position opened.", color: "text-emerald-400", Icon: CheckCircle2 };
+    case "rejected":
+      return { kind: "rejected", label: "ORDER REJECTED", detail: "Broker rejected the order — no trade was placed.", color: "text-red-400", Icon: XCircle };
+    case "no_fill":
+      return { kind: "no_fill", label: "NO FILL", detail: "Order did not fill — no position was opened.", color: "text-amber-400", Icon: XCircle };
+    default:
+      return { kind: "pending", label: "ENTRY SIGNAL", detail: "Conditions met — awaiting fill confirmation. Not yet a confirmed trade.", color: "text-amber-400", Icon: Clock };
+  }
 }
 
 function fmtPrice(p: number | string | null): string {
@@ -98,24 +138,27 @@ export function AiDecisionStream() {
         {!isLoading && decisions.length > 0 && (
           <div className="max-h-80 overflow-y-auto divide-y divide-border/40">
             {decisions.map((d) => {
-              const isEntry = d.decision?.toLowerCase() === "entry";
+              const status = deriveStatus(d);
+              const StatusIcon = status.Icon;
               const time = d.timestamp
                 ? new Date(d.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
                 : "";
+              const pnlNum = d.pnl != null ? (typeof d.pnl === "string" ? parseFloat(d.pnl) : d.pnl) : null;
               return (
                 <div key={d.id} className="px-4 py-2 flex items-start gap-2.5 text-xs" data-testid={`decision-row-${d.id}`}>
-                  {isEntry ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 shrink-0 text-emerald-400" />
-                  ) : (
-                    <Ban className="w-3.5 h-3.5 mt-0.5 shrink-0 text-muted-foreground" />
-                  )}
+                  <StatusIcon className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${status.kind === "skip" ? "text-muted-foreground" : status.color}`} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className={`font-semibold ${isEntry ? "text-emerald-400" : "text-foreground/80"}`}>
-                        {isEntry ? "ENTERED TRADE" : "SKIPPED"}
+                      <span className={`font-semibold ${status.color}`} data-testid={`decision-status-${d.id}`}>
+                        {status.label}
                       </span>
-                      {d.side && (
+                      {d.side && status.kind !== "skip" && (
                         <Badge variant="outline" className="text-[10px] px-1 py-0 h-4 border-border/60">{String(d.side).toUpperCase()}</Badge>
+                      )}
+                      {pnlNum != null && (status.kind === "win" || status.kind === "loss") && (
+                        <span className={`text-[10px] font-mono ${pnlNum >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                          {pnlNum >= 0 ? "+" : ""}${pnlNum.toFixed(2)}
+                        </span>
                       )}
                       {d.regime && (
                         <span className="text-[10px] text-muted-foreground">{d.regime}</span>
@@ -125,14 +168,9 @@ export function AiDecisionStream() {
                       )}
                       <span className="text-[10px] text-muted-foreground ml-auto">{time}</span>
                     </div>
-                    {!isEntry && d.block_reason && (
+                    {status.detail && (
                       <div className="text-muted-foreground mt-0.5" data-testid={`decision-reason-${d.id}`}>
-                        {reasonText(d.block_reason)}
-                      </div>
-                    )}
-                    {isEntry && (
-                      <div className="text-muted-foreground mt-0.5">
-                        Entry conditions met — order placed.{d.notes ? ` ${d.notes}` : ""}
+                        {status.detail}{status.kind !== "skip" && d.notes ? ` ${d.notes}` : ""}
                       </div>
                     )}
                   </div>
