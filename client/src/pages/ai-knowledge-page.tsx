@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -15,7 +16,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Brain, RefreshCw, GraduationCap, Newspaper, LineChart, Clock, Undo2 } from "lucide-react";
+import { Brain, RefreshCw, GraduationCap, Newspaper, LineChart, Clock, Undo2, ChevronDown, ChevronUp } from "lucide-react";
 
 type LearnedKnowledge = {
   id: number;
@@ -78,6 +79,10 @@ export default function AIKnowledgePage() {
       toast({ title: "Could not restore", description: err.message || "Restore failed", variant: "destructive" });
     },
   });
+
+  const [expanded, setExpanded] = useState<Record<number, boolean>>({});
+  const toggleExpanded = (id: number) =>
+    setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
 
   const latest = data?.latest;
   const history = (data?.history || []).filter((h) => h.id !== latest?.id);
@@ -170,6 +175,25 @@ export default function AIKnowledgePage() {
                     <span className="text-xs text-muted-foreground">
                       {h.ideaCount} ideas · {h.outcomeCount} results
                     </span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => toggleExpanded(h.id)}
+                      data-testid={`button-toggle-content-${h.id}`}
+                      aria-expanded={!!expanded[h.id]}
+                    >
+                      {expanded[h.id] ? (
+                        <>
+                          <ChevronUp className="w-3 h-3 mr-1.5" />
+                          Hide full text
+                        </>
+                      ) : (
+                        <>
+                          <ChevronDown className="w-3 h-3 mr-1.5" />
+                          Read full text
+                        </>
+                      )}
+                    </Button>
                     <AlertDialog>
                       <AlertDialogTrigger asChild>
                         <Button
@@ -209,6 +233,16 @@ export default function AIKnowledgePage() {
                 </div>
                 {h.summary && <p className="text-sm text-muted-foreground mt-1">{h.summary}</p>}
               </CardHeader>
+              {expanded[h.id] && (
+                <CardContent>
+                  <pre
+                    className="whitespace-pre-wrap break-words text-sm leading-relaxed font-sans max-h-96 overflow-y-auto"
+                    data-testid={`text-history-content-${h.id}`}
+                  >
+                    {h.content}
+                  </pre>
+                </CardContent>
+              )}
             </Card>
           ))}
         </div>
