@@ -161,6 +161,40 @@ const V11_LIVE_TUNE: Record<string, any> = {
   maxConsecutiveLosses: 3,
 };
 
+// V12 LEARNING MODE — deliberately permissive so the live demo bot trades far more
+// often and the AI accumulates a real dataset (wins AND losses) to learn from.
+// Rationale (from the decision log): 57% of skips were "regime_no_trade" and the
+// entry window/session were too narrow. We open up regime, session, signal and
+// throughput — but KEEP risk honest so results stay realistic, not "blatant gambles":
+//   - HARD LIMITS untouched (leverage=10, maxDrawdownPct=25, startingBalance>=3000) — enforced below.
+//   - Reward:risk kept at 4:1 (never below 3:1) per user requirement.
+//   - Per-trade risk LOWERED to 2% so the daily-loss backstop doesn't halt the bot
+//     after a single swing — this yields MORE trades, not fewer, with cleaner data.
+const V12_LEARNING_MODE: Record<string, any> = {
+  // Regime: stop sitting out — shrink the midpoint dead zone, accept gentler trends/ranges
+  midpointBandPct: 0.02,
+  expansionThreshold: 1.02,
+  compressionThreshold: 0.020,
+  minRangeATR: 1.0,
+  maxTrendATRRatio: 8.0,
+  // Signal: more sensitive rejection trigger
+  wickRatio: 0.20,
+  // Timing: trade nearly 24h, no entry-window restriction
+  sessionMode: "Asian+London+NewYork",
+  entryWindowBars: 0,
+  // News: minimal blackout so active sessions aren't skipped
+  newsBeforeMin: 15,
+  newsAfterMin: 15,
+  // Gaps: don't veto on gaps
+  gapFilterEnabled: false,
+  // Throughput + honest risk: many trades, small consistent stake
+  rewardRatio: 4,
+  riskPerTradePct: 2,
+  reducedRiskPerTradePct: 1,
+  maxTradesPerDay: 12,
+  maxConsecutiveLosses: 10,
+};
+
 export async function getLockedParams(): Promise<Record<string, any>> {
   if (cachedParams) return { ...cachedParams };
   const dbParams = await storage.getLockedParams();
@@ -264,6 +298,20 @@ export async function getLockedParams(): Promise<Record<string, any>> {
         });
       } catch (e) {}
     }
+    if (!dbParams._v12Applied) {
+      for (const [key, val] of Object.entries(V12_LEARNING_MODE)) {
+        merged[key] = val;
+      }
+      merged._v12Applied = true;
+      needsSave = true;
+      try {
+        await storage.logStrategyChange({
+          action: "params_changed",
+          description: "V12 Learning Mode: opened up entries to build a real trade dataset for the AI. midpointBandPct 0.05→0.02, expansionThreshold 1.06→1.02, compressionThreshold 0.008→0.020, minRangeATR 1.5→1.0, maxTrendATRRatio 5→8, wickRatio 0.30→0.20, sessionMode London→Asian+London+NewYork, entryWindowBars→0 (unrestricted), news blackout 30/90→15/15, gapFilter off, maxTradesPerDay 5→12, maxConsecutiveLosses 3→10. Risk kept honest: riskPerTradePct 10→2 (cleaner data, daily-loss backstop no longer halts after one swing), rewardRatio held at 4:1. HARD LIMITS unchanged (leverage 10, maxDD 25, balance 3000).",
+          configSnapshot: V12_LEARNING_MODE,
+        });
+      } catch (e) {}
+    }
     merged.leverage = 10;
     merged.maxDrawdownPct = 25;
     if (!merged.startingBalance || merged.startingBalance < 3000) merged.startingBalance = 3000;
@@ -272,7 +320,7 @@ export async function getLockedParams(): Promise<Record<string, any>> {
       await storage.setLockedParams(cachedParams);
     }
   } else {
-    cachedParams = { ...DEFAULT_LOCKED_PARAMS, _v2Applied: true, _v3Applied: true, _v4Applied: true, _v5Applied: true, _v6Applied: true, _v7Applied: true, _v8Applied: true, _v9Applied: true, _v10Applied: true, _v11Applied: true, ...V11_LIVE_TUNE };
+    cachedParams = { ...DEFAULT_LOCKED_PARAMS, _v2Applied: true, _v3Applied: true, _v4Applied: true, _v5Applied: true, _v6Applied: true, _v7Applied: true, _v8Applied: true, _v9Applied: true, _v10Applied: true, _v11Applied: true, _v12Applied: true, ...V11_LIVE_TUNE, ...V12_LEARNING_MODE };
     cachedParams.leverage = 10;
     cachedParams.maxDrawdownPct = 25;
     cachedParams.startingBalance = 3000;

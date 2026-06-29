@@ -2,7 +2,18 @@
 
 > Current production strategy plus full version history and resolved issues. See [`replit.md`](../replit.md) for the high-level overview and the current active strategy summary.
 
-## Active Strategy — V9 Champion (current production baseline)
+## Active Strategy — V12 Learning Mode (current production baseline, June 2026)
+**Purpose**: deliberately permissive config so the live demo bot trades far more often and the AI builds a real dataset (wins AND losses) to learn from. The backtest-derived champions (V9–V11) were too selective to trade in the current market, so we relaxed the gates to collect data, then will use that data to design a bespoke strategy.
+
+Deltas applied over V11 (auto-applies via `_v12Applied` flag in `locked-params.ts`; logged to `param_changelog`):
+- **Regime opened up**: `midpointBandPct` 0.05→**0.02** (shrinks the "no-trade" midpoint dead zone — was 57% of all skips), `expansionThreshold` 1.06→**1.02**, `compressionThreshold` 0.008→**0.020**, `minRangeATR` 1.5→**1.0**, `maxTrendATRRatio` 5→**8**.
+- **Signal more sensitive**: `wickRatio` 0.30→**0.20**.
+- **Timing wide open**: `sessionMode` London→**Asian+London+NewYork** (~24h), `entryWindowBars`→**0** (no window restriction), news blackout 30/90→**15/15 min**, `gapFilterEnabled`→**false**.
+- **Throughput up, risk kept honest**: `maxTradesPerDay` 5→**12**, `maxConsecutiveLosses` 3→**10**, `riskPerTradePct` 10→**2** (`reducedRiskPerTradePct`→1). Smaller per-trade stake means the 8% daily-loss backstop no longer halts the bot after one swing → MORE trades with cleaner, comparable data, not blatant gambles.
+- **Kept**: `rewardRatio` **4:1** (user requirement — min 3:1, 4:1 preferred). **HARD LIMITS unchanged**: leverage 10, maxDrawdownPct 25, startingBalance 3000 (enforced in `getLockedParams`/`updateLockedParams`).
+- **Reversible**: revert by adding a `_v13` tune block (same pattern) or via Settings.
+
+## Superseded — V9 Champion (prior backtest baseline)
 Result: **~13,308% return, 26 trades, 61.5% WR, 18.55% DD** in backtest. Key params:
 - `entryWindowBars=0` (no window restriction)
 - `atrRiskScaleFactor=0.65`

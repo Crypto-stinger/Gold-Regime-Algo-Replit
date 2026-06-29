@@ -1,3 +1,2 @@
-- [Spot-stream/spread deadlock](spot-stream-deadlock.md) — "bot never trades" prime suspect: missing spot data must not block trades; candle-only execution needs a real entryPrice, not a synthetic fallback.
-- [Restart-safe scheduling](restart-safe-scheduling.md) — prod restarts every 1-2h; time-of-day jobs need idempotent reconcile + DB-level dedup, not exact-minute triggers; keep grading/follow-up independent of generation.
-- [Today's Plan live tracking](trade-plan-tracking.md) — Dashboard plan card persists only AI levels; live/planned status computed on read for restart-safety.
+- [Strategy tune propagation](strategy-tune-propagation.md) — how locked-params version flags push strategy changes to the live PROD bot (separate DB), not via SQL.
+- [locked_params storage shape](locked-params.md) — table is key/value JSONB (key='current'), loaded lazily; entryWindowBars<=0 means UNRESTRICTED.
