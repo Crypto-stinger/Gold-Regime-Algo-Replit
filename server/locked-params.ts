@@ -195,6 +195,19 @@ const V12_LEARNING_MODE: Record<string, any> = {
   maxConsecutiveLosses: 10,
 };
 
+// V13 RESTORE LEARNING TIMING — an AI-optimized strategy ("AI Optimized R/DD 729.0")
+// was applied on top of V12 and silently re-enabled peak-hours-only entries plus a
+// 2% daily-loss cap, overriding the relaxed V12 Learning Mode timing the bot was meant
+// to run. This restores ONLY the timing/backstop the user asked for — peak hours OFF
+// (entries gated solely by sessionMode = Asian+London+NewYork, which already avoids
+// closed/weekend markets via the outside_session + rollover checks) and the daily-loss
+// cap back to 8%. All other applied-strategy params are intentionally left untouched.
+const V13_RESTORE_LEARNING_TIMING: Record<string, any> = {
+  peakHoursEnabled: false,
+  peakHoursUTC: [],
+  maxDailyLossPct: 8,
+};
+
 export async function getLockedParams(): Promise<Record<string, any>> {
   if (cachedParams) return { ...cachedParams };
   const dbParams = await storage.getLockedParams();
@@ -312,6 +325,20 @@ export async function getLockedParams(): Promise<Record<string, any>> {
         });
       } catch (e) {}
     }
+    if (!dbParams._v13Applied) {
+      for (const [key, val] of Object.entries(V13_RESTORE_LEARNING_TIMING)) {
+        merged[key] = val;
+      }
+      merged._v13Applied = true;
+      needsSave = true;
+      try {
+        await storage.logStrategyChange({
+          action: "params_changed",
+          description: "V13 Restore Learning Timing: an applied AI-optimized strategy ('AI Optimized R/DD 729.0') had silently re-enabled peak-hours-only entries (peakHoursEnabled true, hours 07-09/13-15 UTC) and tightened the daily-loss cap to 2%, overriding V12 Learning Mode. Restored peakHoursEnabled→false, peakHoursUTC→[] (entries gated only by sessionMode Asian+London+NewYork, which already avoids closed/weekend markets), maxDailyLossPct 2→8. All other applied-strategy params left untouched. HARD LIMITS unchanged (leverage 10, maxDD 25, balance 3000).",
+          configSnapshot: V13_RESTORE_LEARNING_TIMING,
+        });
+      } catch (e) {}
+    }
     merged.leverage = 10;
     merged.maxDrawdownPct = 25;
     if (!merged.startingBalance || merged.startingBalance < 3000) merged.startingBalance = 3000;
@@ -320,7 +347,7 @@ export async function getLockedParams(): Promise<Record<string, any>> {
       await storage.setLockedParams(cachedParams);
     }
   } else {
-    cachedParams = { ...DEFAULT_LOCKED_PARAMS, _v2Applied: true, _v3Applied: true, _v4Applied: true, _v5Applied: true, _v6Applied: true, _v7Applied: true, _v8Applied: true, _v9Applied: true, _v10Applied: true, _v11Applied: true, _v12Applied: true, ...V11_LIVE_TUNE, ...V12_LEARNING_MODE };
+    cachedParams = { ...DEFAULT_LOCKED_PARAMS, _v2Applied: true, _v3Applied: true, _v4Applied: true, _v5Applied: true, _v6Applied: true, _v7Applied: true, _v8Applied: true, _v9Applied: true, _v10Applied: true, _v11Applied: true, _v12Applied: true, _v13Applied: true, ...V11_LIVE_TUNE, ...V12_LEARNING_MODE, ...V13_RESTORE_LEARNING_TIMING };
     cachedParams.leverage = 10;
     cachedParams.maxDrawdownPct = 25;
     cachedParams.startingBalance = 3000;
