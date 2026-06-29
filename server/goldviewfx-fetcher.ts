@@ -220,11 +220,16 @@ const ANALYST_SOURCES: AnalystSource[] = [
 // logged and skipped (non-fatal), so a dead author never breaks a fetch run.
 const LEARNING_SOURCES: AnalystSource[] = [
   {
-    source: "fxprofessor",
-    label: "FXProfessor (Macro + Gold)",
+    // Replaced FXProfessor (June 2026): its profile/search pages loaded fine
+    // (HTTP 200) but yielded 0 XAUUSD chart links across every production fetch
+    // cycle — it doesn't publish scrape-able gold ideas via this path, so it sat
+    // permanently at 0 ideas. KlejdiCuni is a reputable named gold analyst whose
+    // ideas-search page reliably returns attributed XAUUSD ideas with full content.
+    source: "klejdicuni",
+    label: "KlejdiCuni (Gold Structure / SMC)",
     searchUrls: [
-      "https://www.tradingview.com/u/FXProfessor/#published-ideas",
-      "https://www.tradingview.com/ideas/search/fxprofessor/?sort=recent",
+      "https://www.tradingview.com/u/KlejdiCuni/#published-ideas",
+      "https://www.tradingview.com/ideas/search/klejdicuni/?sort=recent",
     ],
   },
   {
