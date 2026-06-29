@@ -1,5 +1,1 @@
-- [Strategy tune propagation](strategy-tune-propagation.md) — how locked-params version flags push strategy changes to the live PROD bot (separate DB), not via SQL.
-- [locked_params storage shape](locked-params.md) — table is key/value JSONB (key='current'), loaded lazily; entryWindowBars<=0 means UNRESTRICTED.
-- [Bot report-card scoring](report-card-scoring.md) — self-score rewards durable perf + low DD; AI must never chase it via more risk; purely additive, never overrides HARD LIMITS.
-- [cTrader SL/TP precision](ctrader-order-precision.md) — "invalid precision" rejects: relative SL/TP must be a multiple of 10^(5-digits) (=1000 for XAUUSD), not bare round(dist*100000).
-- [Applied strategy overrides V12](applied-strategy-overrides.md) — applying an AI-optimized strategy persists peakHoursEnabled/maxDailyLossPct etc in prod DB; V12 flags don't reset them. Check prod locked_params before assuming V12 is live.
+- [Reconcile orphan trades](reconcile-orphan-trades.md) — broker is source of truth; reconcile must CLOSE stale DB-open rows the broker lacks, not only insert.

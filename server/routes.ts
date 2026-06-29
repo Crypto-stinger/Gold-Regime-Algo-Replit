@@ -1252,9 +1252,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         }
       } catch { /* ignore broker errors, fall back to DB */ }
 
-      if (!openTrade) {
+      // Only fall back to the DB when the broker is unavailable. When the broker IS
+      // connected and reported no positions above, it is authoritative — there is no
+      // live trade, so we must not resurrect a stale "open" DB row as a phantom trade.
+      if (!openTrade && !activeCTraderAPI?.isConnected) {
         const trades = await storage.listLiveTrades(20);
-        const dbOpen = trades.find((t: any) => t.status === "open");
+        const dbOpen = trades.find((t: any) => t.status === "open" && Number(t.entry_price) > 1);
         if (dbOpen) {
           openTrade = {
             side: String(dbOpen.side ?? "").toUpperCase(),
@@ -1272,7 +1275,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       let phase: string | null = null;
       let tracked: any = null;
 
-      if (openTrade && openTrade.entryPrice) {
+      if (openTrade && Number.isFinite(openTrade.entryPrice) && openTrade.entryPrice > 1) {
         mode = "live";
         const side = openTrade.side === "SELL" ? "SELL" : "BUY";
         // Progress from entry toward target (0..1), and toward stop (0..1).

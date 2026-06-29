@@ -1244,6 +1244,9 @@ export class DatabaseStorage implements IStorage {
     pnl?: number;
     status?: string;
     notes?: string;
+    stopLoss?: number;
+    takeProfit?: number;
+    entryPrice?: number;
   }): Promise<void> {
     await priceTableReady;
     const sets: string[] = [];
@@ -1254,9 +1257,20 @@ export class DatabaseStorage implements IStorage {
     if (updates.pnl !== undefined) { sets.push(`pnl = $${idx++}`); vals.push(updates.pnl); }
     if (updates.status !== undefined) { sets.push(`status = $${idx++}`); vals.push(updates.status); }
     if (updates.notes !== undefined) { sets.push(`notes = $${idx++}`); vals.push(updates.notes); }
+    if (updates.stopLoss !== undefined) { sets.push(`stop_loss = $${idx++}`); vals.push(updates.stopLoss); }
+    if (updates.takeProfit !== undefined) { sets.push(`take_profit = $${idx++}`); vals.push(updates.takeProfit); }
+    if (updates.entryPrice !== undefined) { sets.push(`entry_price = $${idx++}`); vals.push(updates.entryPrice); }
     if (sets.length === 0) return;
     vals.push(id);
     await queryWithRetry(`UPDATE live_trades SET ${sets.join(", ")} WHERE id = $${idx}`, vals);
+  }
+
+  async listOpenLiveTrades(): Promise<any[]> {
+    await priceTableReady;
+    const { rows } = await queryWithRetry(
+      `SELECT * FROM live_trades WHERE status = 'open' ORDER BY opened_at DESC`
+    );
+    return rows;
   }
 
   async closeLiveTradeByPositionId(positionId: string, updates: {

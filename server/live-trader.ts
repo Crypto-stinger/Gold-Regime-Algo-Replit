@@ -130,6 +130,7 @@ export class LiveTrader extends EventEmitter {
   private peak = 0;
   private logs: TradeLog[] = [];
   private barCheckInterval: NodeJS.Timeout | null = null;
+  private dbReconcileInterval: NodeJS.Timeout | null = null;
   private priceHistory: { time: number; price: number }[] = [];
   private static readonly MAX_PRICE_HISTORY = 200;
 
@@ -519,8 +520,14 @@ export class LiveTrader extends EventEmitter {
 
       await this.api.reconcilePositions();
       this.log("info", `Reconciled ${this.api.currentPositions.length} open positions`);
+      await this.reconcileDbOpenTrades();
 
       this.barCheckInterval = setInterval(() => this.checkForNewBar(), 60000);
+      // Periodic safety sweep so stale "open" rows can't accumulate during long
+      // uptime even if a close event is missed and no restart occurs (every 10 min).
+      this.dbReconcileInterval = setInterval(() => {
+        if (this.api?.isConnected) this.reconcileDbOpenTrades();
+      }, 10 * 60 * 1000);
 
       this.startupTime = Date.now();
       this.liveBarCount = 0;
@@ -544,6 +551,10 @@ export class LiveTrader extends EventEmitter {
     if (this.barCheckInterval) {
       clearInterval(this.barCheckInterval);
       this.barCheckInterval = null;
+    }
+    if (this.dbReconcileInterval) {
+      clearInterval(this.dbReconcileInterval);
+      this.dbReconcileInterval = null;
     }
     this.api.removeAllListeners("spot");
     this.api.removeAllListeners("execution");
@@ -740,6 +751,65 @@ export class LiveTrader extends EventEmitter {
           this.lastLiveTradeId = null;
         }).catch(err => console.error("[LiveTrade] update error:", err.message));
       }
+    }
+  }
+
+  // Reconcile DB "open" live_trades against the broker's authoritative position list.
+  // The broker is the source of truth: any row marked open that the broker no longer
+  // holds is a stale orphan (its close event was missed, e.g. across a restart) and is
+  // closed here. Rows the broker still holds get missing SL/TP/entry backfilled.
+  // A grace window protects freshly-placed orders whose fill may not have reconciled yet.
+  private async reconcileDbOpenTrades(): Promise<void> {
+    try {
+      const brokerPositions = this.api.currentPositions || [];
+      const brokerById = new Map<string, any>(
+        brokerPositions.map((p: any) => [String(p.positionId), p])
+      );
+      const dbOpen = await storage.listOpenLiveTrades();
+      if (dbOpen.length === 0) return;
+
+      const GRACE_MS = 5 * 60 * 1000;
+      let closed = 0;
+      let backfilled = 0;
+
+      for (const t of dbOpen) {
+        const openedMs = t.opened_at ? new Date(t.opened_at).getTime() : 0;
+        const ageMs = Date.now() - openedMs;
+        if (ageMs >= 0 && ageMs < GRACE_MS) continue; // too fresh — may still be reconciling
+
+        const posId = t.ctrader_position_id != null ? String(t.ctrader_position_id) : null;
+        const bp = posId ? brokerById.get(posId) : null;
+
+        if (!bp) {
+          // Broker has no such position → stale orphan. Close it. Leave exit_price/pnl
+          // null so it does not pollute win/loss or P&L stats (those filter on pnl).
+          await storage.updateLiveTrade(t.id, {
+            closedAt: new Date().toISOString(),
+            status: "closed",
+            notes: `${t.notes ? t.notes + " | " : ""}auto-reconciled: no matching broker position`,
+          });
+          closed++;
+          this.log("info", `Reconcile: closed stale open trade #${t.id} (pos=${posId ?? "none"}) — not present on broker`);
+        } else {
+          // Broker still holds it — backfill anything missing/corrupt from broker truth.
+          const updates: { stopLoss?: number; takeProfit?: number; entryPrice?: number } = {};
+          if (t.stop_loss == null && bp.stopLoss != null && isFinite(bp.stopLoss)) updates.stopLoss = bp.stopLoss;
+          if (t.take_profit == null && bp.takeProfit != null && isFinite(bp.takeProfit)) updates.takeProfit = bp.takeProfit;
+          const entryNum = Number(t.entry_price);
+          if ((!isFinite(entryNum) || entryNum <= 1) && bp.entryPrice > 1) updates.entryPrice = bp.entryPrice;
+          if (Object.keys(updates).length > 0) {
+            await storage.updateLiveTrade(t.id, updates);
+            backfilled++;
+            this.log("info", `Reconcile: backfilled trade #${t.id} from broker (${Object.keys(updates).join(", ")})`);
+          }
+        }
+      }
+
+      if (closed > 0 || backfilled > 0) {
+        this.log("info", `Reconcile sweep complete: ${closed} stale trade(s) closed, ${backfilled} backfilled.`);
+      }
+    } catch (err: any) {
+      this.log("warning", `reconcileDbOpenTrades failed: ${err.message}`);
     }
   }
 
