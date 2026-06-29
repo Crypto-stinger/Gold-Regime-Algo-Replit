@@ -1,2 +1,3 @@
 - [Reconcile orphan trades](reconcile-orphan-trades.md) — broker is source of truth; reconcile must CLOSE stale DB-open rows the broker lacks, not only insert.
 - [cTrader digits vs spot scale](ctrader-digits-vs-spotscale.md) — spot decode scale (5) and SL/TP price precision (2) are DIFFERENT; conflating them causes "invalid precision" order rejections.
+- [Async execution idempotency](async-execution-idempotency.md) — at-most-once per-position guards in async cTrader onExecution must be a sync Set check+add BEFORE the first await.

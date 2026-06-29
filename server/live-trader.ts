@@ -617,6 +617,7 @@ export class LiveTrader extends EventEmitter {
 
   private lastLiveTradeId: number | null = null;
   private recordedFillPositionIds = new Set<string>();
+  private recordedClosePositionIds = new Set<string>();
 
   private async onExecution(event: any) {
     const dealHasFill = !!(event.deal && event.deal.executionPrice && event.deal.executionPrice > 0);
@@ -703,6 +704,18 @@ export class LiveTrader extends EventEmitter {
       const volume = pos?.tradeData?.volume || deal?.filledVolume || deal?.volume || 0;
       const closePrice = deal?.executionPrice || deal?.closePrice || pos?.price || this.currentPrice;
       const closePosId = String(pos?.positionId || deal?.positionId || "");
+
+      // Idempotency guard: a duplicate POSITION_CLOSED event for the same position must not
+      // double-count P&L into totalPnl/dailyPnl or double-increment consecutiveLosses. This
+      // check + add are synchronous (before any await), so concurrent async onExecution calls
+      // for the same position cannot both pass it.
+      if (closePosId) {
+        if (this.recordedClosePositionIds.has(closePosId)) {
+          this.log("info", `Close for position ${closePosId} already processed — skipping duplicate`);
+          return;
+        }
+        this.recordedClosePositionIds.add(closePosId);
+      }
 
       // Resolve the TRUE entry price. On a close event cTrader's pos.price frequently
       // reports the CLOSE price, not the original entry — which made every closed trade
