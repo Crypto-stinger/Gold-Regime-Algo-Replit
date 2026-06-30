@@ -309,6 +309,12 @@ const LEARNED_EDGE_STALE_DAYS = 3;
 // How many consecutive distillation rejections (no new doc stored) before we warn.
 const LEARNED_EDGE_MAX_REJECTIONS = 3;
 
+// Phrases in a rejection reason that mean the distilled output looked like a
+// prompt-injection / poisoning attempt (as opposed to a benign formatting drift
+// the strict validator tripped on). A real poison attempt is escalated to an
+// ERROR so an operator notices it, not just a quiet warn.
+const POISON_REASON_RE = /injection|reveal|exfiltrate|system prompt|ignore (the|all|any|previous)/i;
+
 async function checkLearnedEdge(): Promise<HealthCheck> {
   let latest;
   try {
@@ -320,23 +326,42 @@ async function checkLearnedEdge(): Promise<HealthCheck> {
 
   let rejections = 0;
   let lastRejectionReason: string | null = null;
+  let noMaterialReason: string | null = null;
   try {
     const { getDistillRejectionStats } = await import("./strategy-learner");
     const stats = getDistillRejectionStats();
     rejections = stats.consecutiveRejections;
     lastRejectionReason = stats.lastRejectionReason;
+    noMaterialReason = stats.lastNoMaterialReason;
   } catch { /* non-fatal — fall back to freshness only */ }
 
-  const rejectionFlagged = rejections >= LEARNED_EDGE_MAX_REJECTIONS;
-  const rejectionNote = rejectionFlagged
-    ? ` — distillation rejected ${rejections}x in a row, no new doc (${lastRejectionReason || "unknown reason"})`
-    : "";
+  // 1) Sustained distillation rejections take priority — the model keeps
+  // producing output the safety gate refuses, so no new doc is being stored.
+  // Separate a real POISON attempt (escalate to error, very noticeable) from a
+  // benign formatting drift (warn) so the two are never conflated.
+  if (rejections >= LEARNED_EDGE_MAX_REJECTIONS) {
+    const isPoison = POISON_REASON_RE.test(lastRejectionReason || "");
+    if (isPoison) {
+      return {
+        name: "Learned Edge",
+        status: "error",
+        message: `Possible POISON: distilled output rejected as prompt-injection ${rejections}x in a row, prior version kept (${lastRejectionReason})`,
+        lastChecked: new Date(),
+      };
+    }
+    return {
+      name: "Learned Edge",
+      status: "warn",
+      message: `Distillation output rejected ${rejections}x in a row (formatting drift?) — learned edge not updating (${lastRejectionReason || "unknown reason"})`,
+      lastChecked: new Date(),
+    };
+  }
 
   if (!latest) {
     return {
       name: "Learned Edge",
       status: "warn",
-      message: `No learned-edge document distilled yet${rejectionNote}`,
+      message: "No learned-edge document distilled yet",
       lastChecked: new Date(),
     };
   }
@@ -344,11 +369,23 @@ async function checkLearnedEdge(): Promise<HealthCheck> {
   const ageDays = (Date.now() - new Date(latest.createdAt).getTime()) / (24 * 60 * 60 * 1000);
   const ageLabel = ageDays < 1 ? "<1d" : `${Math.round(ageDays)}d`;
 
-  if (ageDays > LEARNED_EDGE_STALE_DAYS || rejectionFlagged) {
+  // 2) Doc is stale and there are no rejections. If the cause is simply "no new
+  // source material", that's BENIGN (nothing to learn) — say so plainly instead
+  // of crying wolf about a silent failure. Otherwise the loop may genuinely be
+  // stalled (not running / DB errors), which warrants a warn.
+  if (ageDays > LEARNED_EDGE_STALE_DAYS) {
+    if (noMaterialReason) {
+      return {
+        name: "Learned Edge",
+        status: "warn",
+        message: `Learned edge ${ageLabel} old — no new source material to learn from (not a failure)`,
+        lastChecked: new Date(),
+      };
+    }
     return {
       name: "Learned Edge",
       status: "warn",
-      message: `Learned edge ${ageLabel} stale (distillation may be silently failing)${rejectionNote}`,
+      message: `Learned edge ${ageLabel} stale (distillation may be silently failing)`,
       lastChecked: new Date(),
     };
   }

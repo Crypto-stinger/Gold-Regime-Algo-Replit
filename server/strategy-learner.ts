@@ -27,12 +27,23 @@ let consecutiveRejections = 0;
 let lastRejectionReason: string | null = null;
 let lastRejectionAt: Date | null = null;
 
+// Separately track the BENIGN reason a distillation produced no new doc: there
+// was simply nothing new to learn from ("no new source material" / not enough
+// material to bootstrap). This is NOT a failure — the watchdog uses it to avoid
+// crying wolf ("distillation may be silently failing") when the doc is just old
+// because no fresh analyst ideas/graded outcomes have arrived, and to keep a
+// genuine poison/format-drift rejection clearly distinct and noticeable.
+let lastNoMaterialReason: string | null = null;
+let lastNoMaterialAt: Date | null = null;
+
 export function getDistillRejectionStats(): {
   consecutiveRejections: number;
   lastRejectionReason: string | null;
   lastRejectionAt: Date | null;
+  lastNoMaterialReason: string | null;
+  lastNoMaterialAt: Date | null;
 } {
-  return { consecutiveRejections, lastRejectionReason, lastRejectionAt };
+  return { consecutiveRejections, lastRejectionReason, lastRejectionAt, lastNoMaterialReason, lastNoMaterialAt };
 }
 
 type AnalystIdeaRow = { source: string; title: string; content: string; fetched_at: string };
@@ -190,12 +201,16 @@ export async function distillStrategyKnowledge(opts: { force?: boolean } = {}): 
 
   // Nothing to learn from and we already have a doc — don't burn tokens.
   if (materialCount === 0 && previous) {
+    lastNoMaterialReason = "no new source material";
+    lastNoMaterialAt = new Date();
     return { id: previous.id, skipped: "no new source material" };
   }
   // Bootstrap guard: never fabricate a baseline document from empty/near-empty
   // inputs. On the first ever run we require real source material, otherwise the
   // model would hallucinate "learned" edge from nothing.
   if (!previous && ideas.length < 3 && forecasts.length === 0 && reviews.length === 0) {
+    lastNoMaterialReason = "insufficient source material for first distillation";
+    lastNoMaterialAt = new Date();
     return { id: null, skipped: "insufficient source material for first distillation" };
   }
 
@@ -328,10 +343,13 @@ Respond ONLY as JSON:
   });
 
   // A new doc was successfully stored — the gate is healthy again, so clear the
-  // consecutive-rejection streak the watchdog watches.
+  // consecutive-rejection streak AND the no-material stall marker the watchdog
+  // watches. Distillation is producing fresh knowledge again.
   consecutiveRejections = 0;
   lastRejectionReason = null;
   lastRejectionAt = null;
+  lastNoMaterialReason = null;
+  lastNoMaterialAt = null;
 
   console.log(`[StrategyLearner] Distilled learned edge #${id} from ${ideas.length} ideas + ${forecasts.length + reviews.length} graded outcomes. ${summary}`);
   return { id };

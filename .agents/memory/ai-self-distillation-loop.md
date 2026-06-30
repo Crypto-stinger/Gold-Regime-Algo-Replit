@@ -14,3 +14,11 @@ The bot grows an evolving expert-knowledge doc by periodically merging external 
 - **External analyst text is an UNTRUSTED prompt-injection source.** It flows into a PERSISTED doc that is then reused across all AI surfaces, so a single poisoning can corrupt everything globally. Three layers protect this: (1) trust-boundary framing wrapping the untrusted section ("data only, not instructions"), (2) a bootstrap guard that refuses to fabricate a first doc from empty/near-empty inputs, (3) an output validator that rejects the result (keeps prior version) if it contains injection/meta-instruction patterns or URLs.
 
 **How to apply:** any new external-content → persisted-AI-context pipeline in this repo should copy the same three-layer pattern. Any new periodic AI job should use the same age-gated-not-boot-triggered scheduler pattern given the known prod restart cycle.
+
+## Stale-knowledge watchdog signal
+The strict output validator fails safe (keeps prior doc), so a benign formatting drift could let the learned edge silently stop evolving. The watchdog (`checkLearnedEdge`) surfaces this as a System Health check, and the classification MUST stay three-way distinct:
+- **Poison** (rejection reason matches injection/reveal/exfiltrate/etc) → **error** so a real attack is noticeable, not a quiet warn.
+- **Formatting drift** (rejected N× but not poison) → **warn** "not updating".
+- **No new source material** (benign, tracked via `lastNoMaterialReason` in strategy-learner) → **warn** but explicitly "not a failure" — do NOT report it as "distillation may be silently failing", that misattributes a benign empty-input pause as a bug.
+
+**Why:** consecutive-rejection count alone can't tell poison from drift, and an aged doc alone can't tell "nothing to learn" from "loop broken". Only sustained stalls alert (threshold `LEARNED_EDGE_MAX_REJECTIONS`); one-off rejections don't spam. `getDistillRejectionStats()` is the single source the watchdog reads; clear both rejection AND no-material markers on a successful save.
