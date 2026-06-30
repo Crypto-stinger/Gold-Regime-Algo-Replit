@@ -33,6 +33,10 @@ args = "Start application"
 task = "workflow.run"
 args = "test-learned-edge"
 
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "test-swing-label"
+
 [[workflows.workflow]]
 name = "Start application"
 author = "agent"
@@ -49,6 +53,17 @@ author = "agent"
 [[workflows.workflow.tasks]]
 task = "shell.exec"
 args = "npx tsx server/__tests__/learned-edge.test.ts"
+
+[workflows.workflow.metadata]
+isValidation = true
+
+[[workflows.workflow]]
+name = "test-swing-label"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "npx tsx server/__tests__/swing-label.test.ts"
 
 [workflows.workflow.metadata]
 isValidation = true
