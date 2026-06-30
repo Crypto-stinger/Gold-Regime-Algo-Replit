@@ -15,8 +15,16 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Brain, RefreshCw, GraduationCap, Newspaper, LineChart, Clock, Undo2, ChevronDown, ChevronUp } from "lucide-react";
+import { Brain, RefreshCw, GraduationCap, Newspaper, LineChart, Clock, Undo2, ChevronDown, ChevronUp, GitCompare } from "lucide-react";
 
 type LearnedKnowledge = {
   id: number;
@@ -27,6 +35,8 @@ type LearnedKnowledge = {
   createdAt: string;
 };
 
+type DiffLine = { type: "added" | "removed" | "unchanged"; text: string };
+
 function formatWhen(d: string): string {
   return new Date(d).toLocaleString(undefined, {
     day: "numeric",
@@ -35,6 +45,114 @@ function formatWhen(d: string): string {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function diffLines(oldText: string, newText: string): DiffLine[] {
+  const a = oldText.split("\n");
+  const b = newText.split("\n");
+  const n = a.length;
+  const m = b.length;
+
+  const lcs: number[][] = Array.from({ length: n + 1 }, () =>
+    new Array(m + 1).fill(0),
+  );
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      lcs[i][j] =
+        a[i] === b[j]
+          ? lcs[i + 1][j + 1] + 1
+          : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+    }
+  }
+
+  const result: DiffLine[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) {
+      result.push({ type: "unchanged", text: a[i] });
+      i++;
+      j++;
+    } else if (lcs[i + 1][j] >= lcs[i][j + 1]) {
+      result.push({ type: "removed", text: a[i] });
+      i++;
+    } else {
+      result.push({ type: "added", text: b[j] });
+      j++;
+    }
+  }
+  while (i < n) {
+    result.push({ type: "removed", text: a[i] });
+    i++;
+  }
+  while (j < m) {
+    result.push({ type: "added", text: b[j] });
+    j++;
+  }
+  return result;
+}
+
+function DiffView({ oldText, newText }: { oldText: string; newText: string }) {
+  const lines = diffLines(oldText, newText);
+  const added = lines.filter((l) => l.type === "added").length;
+  const removed = lines.filter((l) => l.type === "removed").length;
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-3 text-xs">
+        <span className="text-green-600 dark:text-green-400" data-testid="text-diff-added-count">
+          +{added} added
+        </span>
+        <span className="text-red-600 dark:text-red-400" data-testid="text-diff-removed-count">
+          −{removed} removed
+        </span>
+      </div>
+      {added === 0 && removed === 0 ? (
+        <p className="text-sm text-muted-foreground py-6 text-center" data-testid="text-diff-identical">
+          These two versions are identical.
+        </p>
+      ) : (
+        <div
+          className="rounded-md border bg-muted/30 font-mono text-xs leading-relaxed max-h-[60vh] overflow-y-auto"
+          data-testid="diff-content"
+        >
+          {lines.map((line, idx) => {
+            const base = "flex gap-2 px-3 py-0.5 whitespace-pre-wrap break-words";
+            if (line.type === "added") {
+              return (
+                <div
+                  key={idx}
+                  className={`${base} bg-green-500/10 text-green-700 dark:text-green-300`}
+                  data-testid={`diff-line-added-${idx}`}
+                >
+                  <span className="select-none opacity-60">+</span>
+                  <span>{line.text || " "}</span>
+                </div>
+              );
+            }
+            if (line.type === "removed") {
+              return (
+                <div
+                  key={idx}
+                  className={`${base} bg-red-500/10 text-red-700 dark:text-red-300`}
+                  data-testid={`diff-line-removed-${idx}`}
+                >
+                  <span className="select-none opacity-60">−</span>
+                  <span>{line.text || " "}</span>
+                </div>
+              );
+            }
+            return (
+              <div key={idx} className={`${base} text-muted-foreground`}>
+                <span className="select-none opacity-40"> </span>
+                <span>{line.text || " "}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function AIKnowledgePage() {
@@ -194,6 +312,36 @@ export default function AIKnowledgePage() {
                         </>
                       )}
                     </Button>
+                    {latest && (
+                      <Dialog>
+                        <DialogTrigger asChild>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            data-testid={`button-compare-${h.id}`}
+                          >
+                            <GitCompare className="w-3 h-3 mr-1.5" />
+                            Compare to current
+                          </Button>
+                        </DialogTrigger>
+                        <DialogContent
+                          className="max-w-3xl"
+                          data-testid={`dialog-compare-${h.id}`}
+                        >
+                          <DialogHeader>
+                            <DialogTitle>What changed since this version</DialogTitle>
+                            <DialogDescription>
+                              Comparing the version from{" "}
+                              <span className="font-medium text-foreground">{formatWhen(h.createdAt)}</span>{" "}
+                              to the current version from{" "}
+                              <span className="font-medium text-foreground">{formatWhen(latest.createdAt)}</span>.
+                              Green lines were added; red lines were removed.
+                            </DialogDescription>
+                          </DialogHeader>
+                          <DiffView oldText={h.content} newText={latest.content} />
+                        </DialogContent>
+                      </Dialog>
+                    )}
                     <AlertDialog>
                       <AlertDialogTrigger asChild>
                         <Button
