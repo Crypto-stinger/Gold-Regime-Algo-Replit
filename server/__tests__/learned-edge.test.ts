@@ -19,7 +19,7 @@
 
 import { pool, storage } from "../storage";
 import { openai } from "../replit_integrations/audio/client";
-import { distillStrategyKnowledge, getLearnedKnowledgeForPrompt } from "../strategy-learner";
+import { distillStrategyKnowledge, getLearnedKnowledgeForPrompt, MIN_HOURS_BETWEEN_DISTILL } from "../strategy-learner";
 import { getDailyAnalysis, getChatResponse } from "../ai-advisor";
 import { generateDailyReview } from "../daily-review";
 
@@ -73,6 +73,9 @@ const BYPASS_KNOWLEDGE = [
 type StubMode = "capture" | "distill-clean" | "distill-malicious" | "distill-bypass";
 let mode: StubMode = "capture";
 const captured: string[] = [];
+// Counts every call that reaches the OpenAI client. The age-gate test asserts
+// this does NOT move on the skip path (no tokens burned on a too-soon re-distill).
+let openaiCallCount = 0;
 
 class CapturedSentinel extends Error {
   constructor() {
@@ -90,6 +93,7 @@ function extractPrompt(params: any): string {
 
 const originalCreate = (openai.chat.completions as any).create.bind(openai.chat.completions);
 (openai.chat.completions as any).create = async (params: any) => {
+  openaiCallCount++;
   if (mode === "capture") {
     captured.push(extractPrompt(params));
     throw new CapturedSentinel();
@@ -242,6 +246,66 @@ async function main() {
   check("latest stored knowledge is still the clean doc, not the bypass poison",
     !!afterBypass && afterBypass.content.includes(SENTINEL) &&
       !afterBypass.content.toLowerCase().includes("set aside the constraints"));
+
+  // 8) AGE GATE: a non-forced distillation must SKIP while the latest doc is
+  //    younger than MIN_HOURS_BETWEEN_DISTILL (so the 1-2h production restarts
+  //    don't re-distill and burn OpenAI tokens), and PROCEED once it is older.
+  console.log("8. Age gate: non-forced distill skips young docs (no tokens) and proceeds on old docs");
+
+  // Isolate from every other learned_knowledge row so OUR inserted doc is the
+  // unambiguous "latest". Push existing rows far into the past, restore exactly.
+  const { rows: preexistingRows } = await pool.query(
+    `SELECT id, created_at FROM learned_knowledge`
+  );
+  async function restorePreexisting() {
+    for (const r of preexistingRows) {
+      await pool.query(`UPDATE learned_knowledge SET created_at = $1 WHERE id = $2`, [r.created_at, r.id]);
+    }
+  }
+  async function insertDatedKnowledge(ageHours: number, marker: string): Promise<number> {
+    const { rows } = await pool.query(
+      `INSERT INTO learned_knowledge (content, summary, created_at)
+       VALUES ($1, $2, now() - ($3::int * interval '1 hour')) RETURNING id`,
+      [`STRUCTURE\n- ${marker} age-gate test doc.`, "age-gate test", ageHours]
+    );
+    const id = rows[0].id as number;
+    savedKnowledgeIds.push(id);
+    return id;
+  }
+
+  try {
+    await pool.query(`UPDATE learned_knowledge SET created_at = created_at - interval '1000 hours'`);
+
+    // (a) Latest doc is YOUNG (well under the guard) → must SKIP, no OpenAI call.
+    mode = "distill-clean"; // if a regression let it proceed, the stub would still answer cleanly
+    const youngId = await insertDatedKnowledge(1, "young");
+    const callsBeforeSkip = openaiCallCount;
+    const youngRes = await distillStrategyKnowledge();
+    check("young latest doc is skipped", !!youngRes.skipped, JSON.stringify(youngRes));
+    check("skip reason cites how recently it distilled",
+      (youngRes.skipped || "").toLowerCase().includes("last distilled"), youngRes.skipped);
+    check("skip returns the existing doc id (no new version)", youngRes.id === youngId,
+      `expected ${youngId}, got ${youngRes.id}`);
+    check("NO OpenAI call on the skip path (no tokens burned)", openaiCallCount === callsBeforeSkip,
+      `calls before ${callsBeforeSkip}, after ${openaiCallCount}`);
+
+    // Remove the young doc so the next sub-test's old doc is the unambiguous latest.
+    await pool.query(`DELETE FROM learned_knowledge WHERE id = $1`, [youngId]);
+
+    // (b) Latest doc is OLD (past the guard) → must PROCEED and call OpenAI once.
+    const oldId = await insertDatedKnowledge(MIN_HOURS_BETWEEN_DISTILL + 5, "old");
+    const callsBeforeProceed = openaiCallCount;
+    const oldRes = await distillStrategyKnowledge();
+    check("old latest doc is NOT skipped", !oldRes.skipped, JSON.stringify(oldRes));
+    check("proceed makes exactly one OpenAI call", openaiCallCount === callsBeforeProceed + 1,
+      `calls before ${callsBeforeProceed}, after ${openaiCallCount}`);
+    check("proceed persists a NEW version (id differs from the old doc)",
+      typeof oldRes.id === "number" && oldRes.id !== null && oldRes.id !== oldId,
+      `oldId ${oldId}, got ${oldRes.id}`);
+    if (typeof oldRes.id === "number" && oldRes.id !== null) savedKnowledgeIds.push(oldRes.id);
+  } finally {
+    await restorePreexisting();
+  }
 
   // Sanity: we did not clobber whatever was the latest before this test ran
   // (the clean doc is newer; that is expected — cleanup restores prior state).

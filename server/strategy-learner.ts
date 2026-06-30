@@ -9,7 +9,7 @@ const AI_MODEL = process.env.OPENAI_MODEL || "gpt-4o";
 // scheduler must NOT re-distill on every boot — it only runs if the most recent
 // distillation is older than this. (Slightly under 24h so a daily cadence never
 // slips a full day when boots happen to land just before the mark.)
-const MIN_HOURS_BETWEEN_DISTILL = 20;
+export const MIN_HOURS_BETWEEN_DISTILL = 20;
 const DISTILL_INTERVAL_MS = 6 * 60 * 60 * 1000; // re-check every 6h; the age guard gates actual work.
 const INITIAL_DELAY_MS = 60 * 1000; // let the app + DB settle before the first run.
 
