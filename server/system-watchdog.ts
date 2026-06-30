@@ -262,6 +262,45 @@ async function autoFix() {
   pendingErrors = [];
 }
 
+async function checkAnalystSources(): Promise<HealthCheck> {
+  let health;
+  try {
+    const { getAnalystSourceHealth } = await import("./goldviewfx-fetcher");
+    health = await getAnalystSourceHealth();
+  } catch (err: any) {
+    return { name: "Analyst Sources", status: "warn", message: `Staleness check failed: ${err.message}`, lastChecked: new Date() };
+  }
+
+  const describe = (h: typeof health[number]) =>
+    h.neverProduced ? `${h.label} (never produced)` : `${h.label} (${h.daysSinceLastIdea}d silent)`;
+
+  const consensusProblems = health.filter((h) => h.tier === "consensus" && (h.stale || h.neverProduced));
+  const learningProblems = health.filter((h) => h.tier === "learning" && (h.stale || h.neverProduced));
+
+  // Consensus sources drive trade direction, so a silent one is an error;
+  // learning-only sources only widen the AI's knowledge, so they warn.
+  if (consensusProblems.length > 0) {
+    const extra = learningProblems.length > 0 ? ` + ${learningProblems.length} learning source(s) silent` : "";
+    return {
+      name: "Analyst Sources",
+      status: "error",
+      message: `Consensus source(s) gone silent: ${consensusProblems.map(describe).join(", ")}${extra}`,
+      lastChecked: new Date(),
+    };
+  }
+
+  if (learningProblems.length > 0) {
+    return {
+      name: "Analyst Sources",
+      status: "warn",
+      message: `Learning source(s) gone silent: ${learningProblems.map(describe).join(", ")}`,
+      lastChecked: new Date(),
+    };
+  }
+
+  return { name: "Analyst Sources", status: "ok", message: `All ${health.length} sources producing`, lastChecked: new Date() };
+}
+
 async function runWatchdogCycle() {
   try {
     processStderrBuffer();
@@ -272,6 +311,7 @@ async function runWatchdogCycle() {
       checkDataFreshness(),
       checkMemoryUsage(),
       checkRecentErrors(),
+      checkAnalystSources(),
     ]);
 
     state.checks = checks;

@@ -12,6 +12,14 @@ const RELIABILITY_FLAT_PCT = 0.1; // |move| < 0.1% of price = flat, not scored
 const RELIABILITY_WINDOW_DAYS = 60; // how far back we look for gradeable ideas
 const RELIABILITY_MAX_IDEAS = 400; // safety cap on rows scanned
 
+// --- Source staleness (a working source that quietly stops producing) ---
+// A source "goes silent" when its newest ingested idea ages past a threshold.
+// Consensus sources drive trade direction, so they're flagged sooner & louder
+// than learning-only sources. With a 6h fetch interval (4 runs/day) a healthy
+// gold analyst should yield a fresh idea well within these windows.
+const CONSENSUS_STALE_DAYS = 4;
+const LEARNING_STALE_DAYS = 7;
+
 /**
  * Classify a piece of analyst text as a bullish / bearish / neutral directional
  * lean. Shared by the 4-source consensus route and the source-reliability
@@ -469,6 +477,132 @@ interface SourceDiversityRow {
   gradedIdeas: number;
   accuracyPct: number | null;
   weight: number;
+  daysSinceLastIdea: number | null; // null = never produced anything
+  stale: boolean; // was producing, now gone quiet past the tier threshold
+  neverProduced: boolean; // no idea ever ingested from this source
+}
+
+type SourceTier = "consensus" | "learning";
+
+interface SourceMeta {
+  source: string;
+  label: string;
+  tier: SourceTier;
+}
+
+function sourceMeta(): SourceMeta[] {
+  return [
+    ...ANALYST_SOURCES.map((s) => ({ source: s.source, label: s.label, tier: "consensus" as const })),
+    ...LEARNING_SOURCES.map((s) => ({ source: s.source, label: s.label, tier: "learning" as const })),
+  ];
+}
+
+function staleThresholdDays(tier: SourceTier): number {
+  return tier === "consensus" ? CONSENSUS_STALE_DAYS : LEARNING_STALE_DAYS;
+}
+
+/**
+ * Decide whether a source has quietly stopped producing. Distinguishes two
+ * failure modes the operator cares about:
+ *   - neverProduced: not a single idea has ever been ingested (a brand-new or
+ *     fundamentally broken source — e.g. the old fxprofessor that returned
+ *     HTTP 200 but 0 scrape-able links).
+ *   - stale: it WAS working but its newest idea is older than the tier window
+ *     (markup changed, author stopped posting gold, etc.).
+ */
+function computeStaleness(
+  tier: SourceTier,
+  ideaCount: number,
+  lastFetchedAt: string | null,
+): { daysSinceLastIdea: number | null; stale: boolean; neverProduced: boolean } {
+  if (ideaCount === 0 || !lastFetchedAt) {
+    return { daysSinceLastIdea: null, stale: false, neverProduced: true };
+  }
+  const days = (Date.now() - new Date(lastFetchedAt).getTime()) / (1000 * 60 * 60 * 24);
+  return {
+    daysSinceLastIdea: Math.floor(days),
+    stale: days > staleThresholdDays(tier),
+    neverProduced: false,
+  };
+}
+
+/**
+ * Per-source idea count + newest-idea timestamp. Shared by the full diversity
+ * audit and the lightweight watchdog staleness check so both read the same
+ * truth without re-running reliability grading.
+ */
+async function loadSourceCounts(): Promise<Record<string, { count: number; last: string | null }>> {
+  const counts: Record<string, { count: number; last: string | null }> = {};
+  try {
+    const { rows } = await pool.query(
+      `SELECT source, COUNT(*)::int AS cnt, MAX(fetched_at) AS last
+       FROM analyst_ideas GROUP BY source`
+    );
+    for (const r of rows as any[]) {
+      counts[r.source] = { count: Number(r.cnt) || 0, last: r.last ? new Date(r.last).toISOString() : null };
+    }
+  } catch (err: any) {
+    console.error("[analyst:diversity] Failed to load source counts:", err.message);
+  }
+  return counts;
+}
+
+export interface AnalystSourceHealth {
+  source: string;
+  label: string;
+  tier: SourceTier;
+  ideaCount: number;
+  daysSinceLastIdea: number | null;
+  stale: boolean;
+  neverProduced: boolean;
+  thresholdDays: number;
+}
+
+/**
+ * Lightweight staleness sweep for the watchdog: no reliability grading, just
+ * "is each source still producing fresh ideas?". Emits a single grouped warning
+ * log (consensus problems called out separately and more loudly) so the issue
+ * surfaces in logs even if nothing reads the returned array.
+ */
+export async function getAnalystSourceHealth(): Promise<AnalystSourceHealth[]> {
+  const counts = await loadSourceCounts();
+  const health: AnalystSourceHealth[] = sourceMeta().map((m) => {
+    const c = counts[m.source];
+    const ideaCount = c?.count ?? 0;
+    const s = computeStaleness(m.tier, ideaCount, c?.last ?? null);
+    return {
+      source: m.source,
+      label: m.label,
+      tier: m.tier,
+      ideaCount,
+      daysSinceLastIdea: s.daysSinceLastIdea,
+      stale: s.stale,
+      neverProduced: s.neverProduced,
+      thresholdDays: staleThresholdDays(m.tier),
+    };
+  });
+
+  const describe = (h: AnalystSourceHealth) =>
+    h.neverProduced
+      ? `${h.label} [${h.source}] never produced an idea`
+      : `${h.label} [${h.source}] silent ${h.daysSinceLastIdea}d (> ${h.thresholdDays}d)`;
+
+  const consensusProblems = health.filter((h) => h.tier === "consensus" && (h.stale || h.neverProduced));
+  const learningProblems = health.filter((h) => h.tier === "learning" && (h.stale || h.neverProduced));
+
+  if (consensusProblems.length > 0) {
+    // console.error → stderr, so the watchdog's interceptor catches it too.
+    console.error(
+      `[analyst:diversity] CONSENSUS SOURCE(S) GONE SILENT (drives trade direction): ${consensusProblems.map(describe).join("; ")}`
+    );
+  }
+  if (learningProblems.length > 0) {
+    console.warn(
+      `[analyst:diversity] learning source(s) gone silent: ${learningProblems.map(describe).join("; ")}`
+    );
+  }
+
+  return health;
 }
 
 /**
@@ -483,37 +617,31 @@ export async function getAnalystSourceDiversity(): Promise<{
   activeSources: number;
   consensusCount: number;
   learningCount: number;
+  staleCount: number;
+  neverProducedCount: number;
 }> {
-  const meta: { source: string; label: string; tier: "consensus" | "learning" }[] = [
-    ...ANALYST_SOURCES.map((s) => ({ source: s.source, label: s.label, tier: "consensus" as const })),
-    ...LEARNING_SOURCES.map((s) => ({ source: s.source, label: s.label, tier: "learning" as const })),
-  ];
-  const counts: Record<string, { count: number; last: string | null }> = {};
-  try {
-    const { rows } = await pool.query(
-      `SELECT source, COUNT(*)::int AS cnt, MAX(fetched_at) AS last
-       FROM analyst_ideas GROUP BY source`
-    );
-    for (const r of rows as any[]) {
-      counts[r.source] = { count: Number(r.cnt) || 0, last: r.last ? new Date(r.last).toISOString() : null };
-    }
-  } catch (err: any) {
-    console.error("[analyst:diversity] Failed to load source counts:", err.message);
-  }
+  const meta = sourceMeta();
+  const counts = await loadSourceCounts();
 
   const reliability = await getSourceReliability();
 
   const sources: SourceDiversityRow[] = meta.map((m) => {
     const rel = reliability[m.source];
+    const ideaCount = counts[m.source]?.count ?? 0;
+    const lastFetchedAt = counts[m.source]?.last ?? null;
+    const staleness = computeStaleness(m.tier, ideaCount, lastFetchedAt);
     return {
       source: m.source,
       label: m.label,
       tier: m.tier,
-      ideaCount: counts[m.source]?.count ?? 0,
-      lastFetchedAt: counts[m.source]?.last ?? null,
+      ideaCount,
+      lastFetchedAt,
       gradedIdeas: rel?.graded ?? 0,
       accuracyPct: rel?.accuracyPct ?? null,
       weight: rel?.weight ?? 1,
+      daysSinceLastIdea: staleness.daysSinceLastIdea,
+      stale: staleness.stale,
+      neverProduced: staleness.neverProduced,
     };
   });
 
@@ -525,6 +653,8 @@ export async function getAnalystSourceDiversity(): Promise<{
     activeSources,
     consensusCount: ANALYST_SOURCES.length,
     learningCount: LEARNING_SOURCES.length,
+    staleCount: sources.filter((s) => s.stale).length,
+    neverProducedCount: sources.filter((s) => s.neverProduced).length,
   };
 }
 

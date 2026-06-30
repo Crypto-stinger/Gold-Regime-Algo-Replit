@@ -134,11 +134,13 @@ export function MarketAnalysisPanel({ onClose }: { onClose: () => void }) {
   });
 
   const { data: sourceDiversity } = useQuery<{
-    sources: { source: string; label: string; tier: "consensus" | "learning"; ideaCount: number; lastFetchedAt: string | null; gradedIdeas: number; accuracyPct: number | null; weight: number }[];
+    sources: { source: string; label: string; tier: "consensus" | "learning"; ideaCount: number; lastFetchedAt: string | null; gradedIdeas: number; accuracyPct: number | null; weight: number; daysSinceLastIdea: number | null; stale: boolean; neverProduced: boolean }[];
     totalIdeas: number;
     activeSources: number;
     consensusCount: number;
     learningCount: number;
+    staleCount: number;
+    neverProducedCount: number;
   }>({
     queryKey: ["/api/analyst-source-diversity"],
   });
@@ -600,14 +602,17 @@ export function MarketAnalysisPanel({ onClose }: { onClose: () => void }) {
                               variant="outline"
                               data-testid={`badge-source-${s.source}`}
                               className={`text-[10px] ${
-                                s.ideaCount > 0
+                                s.stale || s.neverProduced
+                                  ? "border-rose-500/50 text-rose-500"
+                                  : s.ideaCount > 0
                                   ? s.tier === "consensus"
                                     ? "border-amber-500/40 text-amber-500"
                                     : "border-sky-500/40 text-sky-500"
                                   : "border-muted text-muted-foreground opacity-60"
                               }`}
-                              title={`${s.tier === "consensus" ? "Consensus voter" : "Learning-only"} · ${s.ideaCount} ideas${s.lastFetchedAt ? ` · last ${new Date(s.lastFetchedAt).toLocaleDateString()}` : " · none yet"} · ${relText}`}
+                              title={`${s.tier === "consensus" ? "Consensus voter" : "Learning-only"} · ${s.ideaCount} ideas${s.lastFetchedAt ? ` · last ${new Date(s.lastFetchedAt).toLocaleDateString()}` : " · none yet"}${s.neverProduced ? " · ⚠ never produced an idea" : s.stale ? ` · ⚠ silent ${s.daysSinceLastIdea}d` : ""} · ${relText}`}
                             >
+                              {(s.stale || s.neverProduced) && <span className="mr-0.5" data-testid={`status-source-stale-${s.source}`}>⚠</span>}
                               {s.label.replace(/\s*\(.*\)$/, "")} ({s.ideaCount})
                               {s.gradedIdeas > 0 && (
                                 <span
