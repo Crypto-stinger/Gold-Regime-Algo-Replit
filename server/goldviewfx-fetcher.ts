@@ -43,6 +43,7 @@ interface AnalystIdea {
   content: string;
   chartUrl: string | null;
   videoUrl: string | null;
+  publishedAt?: string;
 }
 
 async function safeFetch(url: string): Promise<string | null> {
@@ -144,6 +145,52 @@ function extractVideoUrl(html: string): string | null {
   return null;
 }
 
+/**
+ * Best-effort extraction of an idea's real publish timestamp from its detail
+ * page. TradingView markup varies, so we try several sources in order of
+ * reliability: JSON-LD "datePublished", a <time datetime="..."> attribute, then
+ * og/article meta tags. Returns an ISO string when found & parseable, else
+ * undefined — publish time is frequently absent, so callers must tolerate that.
+ */
+function extractPublishedAt(html: string): string | undefined {
+  const normalize = (raw: string | undefined | null): string | undefined => {
+    if (!raw) return undefined;
+    const s = raw.trim();
+    if (!s) return undefined;
+    const t = Date.parse(s);
+    if (Number.isNaN(t)) return undefined;
+    return new Date(t).toISOString();
+  };
+
+  const jsonLdPattern = /<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/gi;
+  let jsonMatch;
+  while ((jsonMatch = jsonLdPattern.exec(html)) !== null) {
+    try {
+      const data = JSON.parse(jsonMatch[1]);
+      const candidates = Array.isArray(data) ? data : [data];
+      for (const d of candidates) {
+        const dp = d?.datePublished || d?.dateCreated || d?.uploadDate;
+        const norm = normalize(typeof dp === "string" ? dp : undefined);
+        if (norm) return norm;
+      }
+    } catch { /* skip */ }
+  }
+
+  const timeAttr = html.match(/<time[^>]*\sdatetime="([^"]+)"/i);
+  const fromTime = normalize(timeAttr?.[1]);
+  if (fromTime) return fromTime;
+
+  const articlePublished = html.match(/<meta[^>]*property="article:published_time"[^>]*content="([^"]*)"[^>]*/i);
+  const fromArticle = normalize(articlePublished?.[1]);
+  if (fromArticle) return fromArticle;
+
+  const ogPublished = html.match(/<meta[^>]*property="og:(?:updated_time|published_time)"[^>]*content="([^"]*)"[^>]*/i);
+  const fromOg = normalize(ogPublished?.[1]);
+  if (fromOg) return fromOg;
+
+  return undefined;
+}
+
 function extractTitleFromPage(html: string): string {
   const ogTitle = html.match(/<meta[^>]*property="og:title"[^>]*content="([^"]*)"[^>]*/i);
   if (ogTitle?.[1]) return ogTitle[1];
@@ -181,6 +228,7 @@ async function fetchIdeaDetails(url: string): Promise<AnalystIdea | null> {
   const content = extractContentFromIdeaPage(html);
   const chartUrl = extractChartImage(html);
   const videoUrl = extractVideoUrl(html);
+  const publishedAt = extractPublishedAt(html);
 
   if (content.length < 50) return null;
 
@@ -190,6 +238,7 @@ async function fetchIdeaDetails(url: string): Promise<AnalystIdea | null> {
     content,
     chartUrl,
     videoUrl,
+    publishedAt,
   };
 }
 
@@ -334,10 +383,10 @@ async function fetchIdeasForSource(src: AnalystSource): Promise<number> {
   for (const idea of ideas) {
     try {
       await pool.query(
-        `INSERT INTO analyst_ideas (source, title, url, content, chart_url, video_url)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         ON CONFLICT (url) DO UPDATE SET content = EXCLUDED.content, chart_url = COALESCE(EXCLUDED.chart_url, analyst_ideas.chart_url), video_url = COALESCE(EXCLUDED.video_url, analyst_ideas.video_url), fetched_at = NOW()`,
-        [src.source, idea.title, idea.url, idea.content, idea.chartUrl, idea.videoUrl]
+        `INSERT INTO analyst_ideas (source, title, url, content, chart_url, video_url, published_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (url) DO UPDATE SET content = EXCLUDED.content, chart_url = COALESCE(EXCLUDED.chart_url, analyst_ideas.chart_url), video_url = COALESCE(EXCLUDED.video_url, analyst_ideas.video_url), published_at = COALESCE(analyst_ideas.published_at, EXCLUDED.published_at), fetched_at = NOW()`,
+        [src.source, idea.title, idea.url, idea.content, idea.chartUrl, idea.videoUrl, idea.publishedAt ?? null]
       );
       saved++;
     } catch (err: any) {
@@ -387,7 +436,21 @@ export interface SourceReliability {
  * extreme on one lucky/unlucky call. Returns an entry for every current source
  * (weight 1, accuracy null) when it has no gradeable history yet.
  */
-export async function getSourceReliability(): Promise<Record<string, SourceReliability>> {
+// Reliability shifts slowly (graded against a 60-day window of ideas), but this
+// runs on every dashboard load (via getAnalystSourceDiversity) and every
+// distillation — each call loads ~7300 1h candles and rescores hundreds of
+// ideas. Cache the last successful full computation for RELIABILITY_CACHE_TTL_MS
+// so repeat callers in that window reuse it. We only ever store a SUCCESSFUL
+// computation (one that actually had price history + graded ideas), never an
+// empty/error fallback, so a transient failure can't get pinned in cache.
+const RELIABILITY_CACHE_TTL_MS = 60 * 60 * 1000;
+let reliabilityCache: { at: number; data: Record<string, SourceReliability> } | null = null;
+
+export async function getSourceReliability(forceRefresh = false): Promise<Record<string, SourceReliability>> {
+  if (!forceRefresh && reliabilityCache && Date.now() - reliabilityCache.at < RELIABILITY_CACHE_TTL_MS) {
+    return reliabilityCache.data;
+  }
+
   const result: Record<string, SourceReliability> = {};
   for (const s of ALL_FETCH_SOURCES) {
     result[s.source] = { graded: 0, correct: 0, accuracyPct: null, weight: 1 };
@@ -428,9 +491,11 @@ export async function getSourceReliability(): Promise<Record<string, SourceRelia
   let ideas: any[] = [];
   try {
     const { rows } = await pool.query(
-      `SELECT source, title, content, fetched_at FROM analyst_ideas
-       WHERE fetched_at >= NOW() - INTERVAL '${RELIABILITY_WINDOW_DAYS} days'
-       ORDER BY fetched_at DESC LIMIT ${RELIABILITY_MAX_IDEAS}`
+      `SELECT source, title, content, published_at, fetched_at,
+              COALESCE(NULLIF(published_at, '')::timestamptz, fetched_at) AS called_at
+       FROM analyst_ideas
+       WHERE COALESCE(NULLIF(published_at, '')::timestamptz, fetched_at) >= NOW() - INTERVAL '${RELIABILITY_WINDOW_DAYS} days'
+       ORDER BY called_at DESC LIMIT ${RELIABILITY_MAX_IDEAS}`
     );
     ideas = rows;
   } catch (err: any) {
@@ -444,7 +509,14 @@ export async function getSourceReliability(): Promise<Record<string, SourceRelia
     if (!r) continue; // retired source no longer tracked
     const dir = classifyDirection(`${idea.title} ${idea.content}`);
     if (dir === "neutral") continue;
-    const entryTs = new Date(idea.fetched_at).getTime();
+    // Grade from the idea's real publish time when we captured it (more accurate
+    // entry price) and only fall back to scrape time (fetched_at) when publish
+    // time is absent or unparseable.
+    let entryTs = new Date(idea.fetched_at).getTime();
+    if (idea.published_at) {
+      const pubTs = new Date(idea.published_at).getTime();
+      if (!Number.isNaN(pubTs)) entryTs = pubTs;
+    }
     const exitTs = entryTs + lookaheadMs;
     if (exitTs > lastTime + TOLERANCE_MS) continue; // not enough future price yet
     const entry = nearestClose(entryTs);
@@ -465,6 +537,10 @@ export async function getSourceReliability(): Promise<Record<string, SourceRelia
       r.weight = Math.round((0.5 + smoothed) * 100) / 100; // ~0.5 … ~1.5
     }
   }
+  // Only reached on a full, successful computation (price history loaded + ideas
+  // queried without error). Cache it so dashboard loads & distillations within
+  // the TTL skip the ~7300-candle reload and rescore.
+  reliabilityCache = { at: Date.now(), data: result };
   return result;
 }
 

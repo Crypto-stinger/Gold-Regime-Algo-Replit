@@ -250,13 +250,12 @@ export async function runAutoTune(
       const userPrompt = await buildIterationPrompt(iterations, currentConfig, targetReturnPct, maxAllowedDD);
 
       const response = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: process.env.OPENAI_MODEL_MINI || "gpt-5-mini",
         messages: [
           { role: "system", content: TUNER_SYSTEM_PROMPT },
           { role: "user", content: userPrompt },
         ],
-        temperature: 0.2,
-        max_tokens: 2000,
+        max_completion_tokens: 4000,
         response_format: { type: "json_object" },
       });
 

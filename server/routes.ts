@@ -4,7 +4,7 @@ import { storage, pool } from "./storage";
 import { runBacktest } from "./backtest";
 import { openai as replit_openai } from "./replit_integrations/audio/client";
 const openai = replit_openai;
-const AI_MODEL = process.env.OPENAI_MODEL || "gpt-4o";
+const AI_MODEL = process.env.OPENAI_MODEL || "gpt-5";
 import { runRSIBacktest } from "./rsi-backtest";
 import { backtestConfigSchema } from "../shared/schema";
 import { fetchXAUUSD, fetchLowerTimeframes, fetchAllTimeframes, fetchEconomicEvents, fetchAsianMarkets, getCachedData, getDataStatus, hasApiKeys, loadCachedDataFromDB, getDbPriceStatus, ensureDataReady, getLatestGVZ, getGVZPercentileForValue, fetchGVZData, getLatestCOT, fetchCOTData, getLatestSGE, fetchSGEData, getSGEData } from "./data-fetcher";
@@ -2293,8 +2293,7 @@ Respond with ONLY a JSON array of 8 objects (DO NOT include leverage — it is f
               const aiRes = await openai.chat.completions.create({
                 model: AI_MODEL,
                 messages: [{ role: "user", content: prompt }],
-                temperature: 0.8,
-                max_tokens: 4000,
+                max_completion_tokens: 8000,
               });
 
               const raw = aiRes.choices[0]?.message?.content || "[]";

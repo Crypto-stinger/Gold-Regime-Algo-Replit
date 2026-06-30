@@ -7,7 +7,7 @@ import { getLearnedKnowledgeForPrompt } from "./strategy-learner";
 import type { DailyReview, DailyReviewAdjustment } from "./storage";
 
 const openai = replit_openai;
-const AI_MODEL = process.env.OPENAI_MODEL || "gpt-4o";
+const AI_MODEL = process.env.OPENAI_MODEL || "gpt-5";
 
 // Daily review runs once per UTC weekday after the trading day has effectively
 // closed (NY close 20:00 UTC + rollover 21-22 UTC = no-trade window). 21:30 UTC
@@ -221,8 +221,7 @@ If proposing no change, set "adjustment" to null and fill "noChangeReason".`;
   const response = await openai.chat.completions.create({
     model: AI_MODEL,
     messages: [{ role: "user", content: prompt }],
-    temperature: 0.3,
-    max_tokens: 2000,
+    max_completion_tokens: 4000,
     response_format: { type: "json_object" },
   });
 

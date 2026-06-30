@@ -305,6 +305,7 @@ const priceTableReady = (async () => {
   `);
   await pool.query(`ALTER TABLE analyst_ideas ADD COLUMN IF NOT EXISTS chart_url TEXT`);
   await pool.query(`ALTER TABLE analyst_ideas ADD COLUMN IF NOT EXISTS video_url TEXT`);
+  await pool.query(`ALTER TABLE analyst_ideas ADD COLUMN IF NOT EXISTS published_at TEXT`);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS market_observations (
       id SERIAL PRIMARY KEY,

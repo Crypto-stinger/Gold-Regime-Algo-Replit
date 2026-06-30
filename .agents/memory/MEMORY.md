@@ -4,5 +4,6 @@
 - [Live-trade P&L backfill](live-trade-pnl-backfill.md) — dashboard totals sum live_trades.pnl; fake seeds + NULL-pnl orphan closes corrupt it; recover real pnl from cTrader getDealHistory per positionId.
 - [AI self-distillation loop](ai-self-distillation-loop.md) — Learned Edge doc: age-gated (not boot-triggered) scheduler + 3-layer prompt-injection defense on persisted external analyst text.
 - [AI durable knowledge](ai-durable-knowledge.md) — chat file upload is ephemeral; persist reference docs via curated constant in server/knowledge.ts injected into chat + daily-review prompts.
+- [gpt-5 OpenAI params](gpt5-openai-params.md) — gpt-5* reject temperature/max_tokens (400); use max_completion_tokens with reasoning headroom or output silently comes back empty.
 - [Profit protection persistence](profit-protection-persistence.md) — partial TP/BE/ATR-trail: persist tp1_done+partial_pnl to DB BEFORE mutating in-memory P&L; DB is source of truth across the 1-2h restarts.
 - [TradingView source health](tradingview-source-health.md) — an analyst source can return HTTP 200 but 0 XAUUSD links = silently dead; verify per-source counts in prod, swap with a reputable named handle.

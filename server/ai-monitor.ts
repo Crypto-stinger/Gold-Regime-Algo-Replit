@@ -9,7 +9,7 @@ import { getWatchdogStatus } from "./system-watchdog";
 import type { LiveTrader } from "./live-trader";
 
 const openai = replit_openai;
-const AI_MODEL = process.env.OPENAI_MODEL || "gpt-4o";
+const AI_MODEL = process.env.OPENAI_MODEL || "gpt-5";
 
 let monitorInterval: NodeJS.Timeout | null = null;
 let startupTimeout: NodeJS.Timeout | null = null;
@@ -253,8 +253,7 @@ RULES:
       model: AI_MODEL,
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
-      temperature: 0.3,
-      max_tokens: 1000,
+      max_completion_tokens: 3000,
     });
 
     const content = response.choices[0]?.message?.content;

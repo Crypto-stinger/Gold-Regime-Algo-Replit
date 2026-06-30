@@ -3,7 +3,7 @@ import { storage, pool } from "./storage";
 import { getSourceReliability } from "./goldviewfx-fetcher";
 
 const openai = replit_openai;
-const AI_MODEL = process.env.OPENAI_MODEL || "gpt-4o";
+const AI_MODEL = process.env.OPENAI_MODEL || "gpt-5";
 
 // Distillation runs once per day. Production restarts every 1-2h, so the
 // scheduler must NOT re-distill on every boot — it only runs if the most recent
@@ -16,6 +16,24 @@ const INITIAL_DELAY_MS = 60 * 1000; // let the app + DB settle before the first 
 // How many high-signal lines the curated knowledge doc is capped at. Keeps it a
 // tight, durable reference rather than an ever-growing dump.
 const MAX_KNOWLEDGE_LINES = 28;
+
+// Observability: track how many times in a row the model produced output that
+// was REJECTED by the safety gate (or came back empty) with no new doc stored.
+// Benign formatting drift can make the strict validator keep rejecting, which
+// would let the learned-edge doc silently go stale — the watchdog reads this
+// counter to surface that situation. Only post-model-call failures count here;
+// the "too soon"/"no new material" skips never call the model and are ignored.
+let consecutiveRejections = 0;
+let lastRejectionReason: string | null = null;
+let lastRejectionAt: Date | null = null;
+
+export function getDistillRejectionStats(): {
+  consecutiveRejections: number;
+  lastRejectionReason: string | null;
+  lastRejectionAt: Date | null;
+} {
+  return { consecutiveRejections, lastRejectionReason, lastRejectionAt };
+}
 
 type AnalystIdeaRow = { source: string; title: string; content: string; fetched_at: string };
 
@@ -271,8 +289,7 @@ Respond ONLY as JSON:
   const response = await openai.chat.completions.create({
     model: AI_MODEL,
     messages: [{ role: "user", content: prompt }],
-    temperature: 0.3,
-    max_tokens: 2000,
+    max_completion_tokens: 4000,
     response_format: { type: "json_object" },
   });
 
@@ -283,6 +300,9 @@ Respond ONLY as JSON:
   const knowledge = String(parsed.knowledge || "").trim();
   if (knowledge.length < 50) {
     console.error("[StrategyLearner] Distillation returned no usable knowledge — keeping previous version.");
+    consecutiveRejections++;
+    lastRejectionReason = "empty distillation result";
+    lastRejectionAt = new Date();
     return { id: previous?.id ?? null, skipped: "empty distillation result" };
   }
 
@@ -293,6 +313,9 @@ Respond ONLY as JSON:
   const verdict = validateLearnedEdgeOutput(knowledge);
   if (!verdict.ok) {
     console.error(`[StrategyLearner] Distilled output flagged (${verdict.reason}) — keeping previous version.`);
+    consecutiveRejections++;
+    lastRejectionReason = verdict.reason;
+    lastRejectionAt = new Date();
     return { id: previous?.id ?? null, skipped: verdict.reason };
   }
 
@@ -303,6 +326,12 @@ Respond ONLY as JSON:
     ideaCount: ideas.length,
     outcomeCount: forecasts.length + reviews.length,
   });
+
+  // A new doc was successfully stored — the gate is healthy again, so clear the
+  // consecutive-rejection streak the watchdog watches.
+  consecutiveRejections = 0;
+  lastRejectionReason = null;
+  lastRejectionAt = null;
 
   console.log(`[StrategyLearner] Distilled learned edge #${id} from ${ideas.length} ideas + ${forecasts.length + reviews.length} graded outcomes. ${summary}`);
   return { id };

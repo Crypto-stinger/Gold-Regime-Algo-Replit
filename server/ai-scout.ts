@@ -247,11 +247,10 @@ If decision is "no_trade", reasoning is still required (why nothing actionable).
 
   try {
     const res = await openai.chat.completions.create({
-      model: "gpt-4o",
+      model: process.env.OPENAI_MODEL || "gpt-5",
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
-      temperature: 0.4,
-      max_tokens: 700,
+      max_completion_tokens: 3000,
     });
     const content = res.choices[0]?.message?.content || "{}";
     const parsed = JSON.parse(content);

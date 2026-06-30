@@ -301,6 +301,61 @@ async function checkAnalystSources(): Promise<HealthCheck> {
   return { name: "Analyst Sources", status: "ok", message: `All ${health.length} sources producing`, lastChecked: new Date() };
 }
 
+// The learned-edge doc is re-distilled at most ~once/20h. A doc older than this
+// means distillation has been silently failing/skipping for days — likely the
+// strict safety gate rejecting benign formatting drift — so the AI is quietly
+// running on stale learned knowledge.
+const LEARNED_EDGE_STALE_DAYS = 3;
+// How many consecutive distillation rejections (no new doc stored) before we warn.
+const LEARNED_EDGE_MAX_REJECTIONS = 3;
+
+async function checkLearnedEdge(): Promise<HealthCheck> {
+  let latest;
+  try {
+    const { storage } = await import("./storage");
+    latest = await storage.getLatestLearnedKnowledge();
+  } catch (err: any) {
+    return { name: "Learned Edge", status: "warn", message: `Freshness check failed: ${err.message}`, lastChecked: new Date() };
+  }
+
+  let rejections = 0;
+  let lastRejectionReason: string | null = null;
+  try {
+    const { getDistillRejectionStats } = await import("./strategy-learner");
+    const stats = getDistillRejectionStats();
+    rejections = stats.consecutiveRejections;
+    lastRejectionReason = stats.lastRejectionReason;
+  } catch { /* non-fatal — fall back to freshness only */ }
+
+  const rejectionFlagged = rejections >= LEARNED_EDGE_MAX_REJECTIONS;
+  const rejectionNote = rejectionFlagged
+    ? ` — distillation rejected ${rejections}x in a row, no new doc (${lastRejectionReason || "unknown reason"})`
+    : "";
+
+  if (!latest) {
+    return {
+      name: "Learned Edge",
+      status: "warn",
+      message: `No learned-edge document distilled yet${rejectionNote}`,
+      lastChecked: new Date(),
+    };
+  }
+
+  const ageDays = (Date.now() - new Date(latest.createdAt).getTime()) / (24 * 60 * 60 * 1000);
+  const ageLabel = ageDays < 1 ? "<1d" : `${Math.round(ageDays)}d`;
+
+  if (ageDays > LEARNED_EDGE_STALE_DAYS || rejectionFlagged) {
+    return {
+      name: "Learned Edge",
+      status: "warn",
+      message: `Learned edge ${ageLabel} stale (distillation may be silently failing)${rejectionNote}`,
+      lastChecked: new Date(),
+    };
+  }
+
+  return { name: "Learned Edge", status: "ok", message: `Latest doc ${ageLabel} old`, lastChecked: new Date() };
+}
+
 async function runWatchdogCycle() {
   try {
     processStderrBuffer();
@@ -312,6 +367,7 @@ async function runWatchdogCycle() {
       checkMemoryUsage(),
       checkRecentErrors(),
       checkAnalystSources(),
+      checkLearnedEdge(),
     ]);
 
     state.checks = checks;

@@ -14,11 +14,44 @@ import crypto from "crypto";
 
 const openai = replit_openai;
 
-const AI_MODEL = process.env.OPENAI_MODEL || "gpt-4o";
+const AI_MODEL = process.env.OPENAI_MODEL || "gpt-5";
 console.log(`[AI] Using model: ${AI_MODEL} (Replit integration)`);
 
 export function getAIModelInfo() {
   return { model: AI_MODEL, source: "replit_integration" };
+}
+
+// --- Swing-vs-day-trade labeling guard -------------------------------------
+// manualPlan.entryIdea MUST be prefixed with one of these labels so the human
+// power-user can instantly tell a swing base-case from a situational day trade.
+// This is otherwise only enforced via the prompt; the exported constants +
+// helper below let a regression test fail loudly if a prompt edit or model
+// swap ever drops the labeling requirement.
+export const SWING_LABEL = "SWING:";
+export const SITUATIONAL_DAY_TRADE_LABEL = "SITUATIONAL DAY TRADE:";
+
+// The exact instruction injected into the daily-analysis prompt for the
+// manualPlan.entryIdea field. Kept as an exported constant so the prompt
+// builder references it and a test can assert both labels survive future edits.
+export const MANUAL_PLAN_ENTRY_IDEA_INSTRUCTION = `<SWING-FIRST trade idea: start with '${SWING_LABEL}' for the base case (HTF zone/structure level + the liquidity target it's hunting + entry, SL beyond invalidation, TP at the next liquidity pool). If instead you judge a situational day trade is the better call right now, start with '${SITUATIONAL_DAY_TRADE_LABEL}' and give the explicit reason it overrides the swing view, with its tighter invalidation.>`;
+
+// True ONLY if the entry idea starts with a recognized swing/day-trade label.
+export function isProperlyLabeledEntryIdea(s: string): boolean {
+  if (typeof s !== "string") return false;
+  const t = s.trimStart();
+  return t.startsWith(SWING_LABEL) || t.startsWith(SITUATIONAL_DAY_TRADE_LABEL);
+}
+
+// Conservative normalization: if the model ever returns an unlabeled idea,
+// default it to a situational day trade (clearly logged). This runs AFTER the
+// model call on the parsed result — it does NOT alter the model request.
+export function normalizeEntryIdea(s: string): string {
+  const idea = typeof s === "string" ? s : "";
+  if (isProperlyLabeledEntryIdea(idea)) return idea;
+  console.warn(
+    `[AI] manualPlan.entryIdea missing swing/day-trade label — defaulting to '${SITUATIONAL_DAY_TRADE_LABEL}'. Original: ${JSON.stringify(idea)}`
+  );
+  return `${SITUATIONAL_DAY_TRADE_LABEL} ${idea}`.trim();
 }
 
 export type HistoricalRunSummary = {
@@ -620,7 +653,7 @@ Return ONLY valid JSON matching this exact structure:
   },
   "manualPlan": {
     "bias": "<BULLISH|BEARISH|NEUTRAL — the higher-timeframe swing bias>",
-    "entryIdea": "<SWING-FIRST trade idea: start with 'SWING:' for the base case (HTF zone/structure level + the liquidity target it's hunting + entry, SL beyond invalidation, TP at the next liquidity pool). If instead you judge a situational day trade is the better call right now, start with 'SITUATIONAL DAY TRADE:' and give the explicit reason it overrides the swing view, with its tighter invalidation.>",
+    "entryIdea": "${MANUAL_PLAN_ENTRY_IDEA_INSTRUCTION}",
     "keyLevelsToWatch": ["<level1: description (note liquidity above/below)>", "<level2: description>"],
     "bestTimeToTrade": "<recommended session and hours UTC>",
     "riskManagement": "<position sizing and risk advice>",
@@ -633,8 +666,7 @@ Return ONLY valid JSON matching this exact structure:
   const response = await openai.chat.completions.create({
     model: AI_MODEL,
     messages: [{ role: "user", content: prompt }],
-    temperature: 0.3,
-    max_tokens: 3000,
+    max_completion_tokens: 6000,
     response_format: { type: "json_object" },
   });
 
@@ -729,14 +761,19 @@ Return ONLY valid JSON matching this exact structure:
       reasoning: "Insufficient data for automated plan.",
       warnings: [],
     },
-    manualPlan: parsed.manualPlan ?? {
-      bias: "NEUTRAL",
-      entryIdea: "Wait for clearer setup.",
-      keyLevelsToWatch: [],
-      bestTimeToTrade: "London session (08:00-12:00 UTC)",
-      riskManagement: "Risk 1-2% per trade maximum.",
-      alternativeScenario: "Stand aside if conditions are unclear.",
-    },
+    manualPlan: parsed.manualPlan
+      ? {
+          ...parsed.manualPlan,
+          entryIdea: normalizeEntryIdea(parsed.manualPlan.entryIdea),
+        }
+      : {
+          bias: "NEUTRAL",
+          entryIdea: `${SITUATIONAL_DAY_TRADE_LABEL} Wait for clearer setup.`,
+          keyLevelsToWatch: [],
+          bestTimeToTrade: "London session (08:00-12:00 UTC)",
+          riskManagement: "Risk 1-2% per trade maximum.",
+          alternativeScenario: "Stand aside if conditions are unclear.",
+        },
     confidence: parsed.confidence ?? 5,
     summary: parsed.summary ?? "Analysis could not be completed.",
   };
@@ -1758,8 +1795,7 @@ export async function getChatResponse(
     const response = await callOpenAIWithRetry({
       model: AI_MODEL,
       messages,
-      temperature: 0.15,
-      max_tokens: 4096,
+      max_completion_tokens: 8192,
       tools: [BACKTEST_TOOL_DEFINITION, SAVE_STRATEGY_TOOL_DEFINITION, LIST_STRATEGIES_TOOL_DEFINITION, GET_MARKET_SNAPSHOT_TOOL_DEFINITION, PROPOSE_LOCKED_PARAMS_TOOL_DEFINITION, APPLY_LOCKED_PARAMS_TOOL_DEFINITION, EXECUTE_TRADE_TOOL_DEFINITION],
       tool_choice: forceStop ? "none" : (forceContinue ? { type: "function", function: { name: "run_backtest" } } : "auto"),
     });
@@ -2394,8 +2430,7 @@ export async function getAdvisorAnalysis(req: AdvisorRequest): Promise<AdvisorRe
       { role: "system", content: systemPrompt },
       { role: "user", content: userPrompt },
     ],
-    temperature: 0.1,
-    max_tokens: 3000,
+    max_completion_tokens: 6000,
     response_format: { type: "json_object" },
   });
 
