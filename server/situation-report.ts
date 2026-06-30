@@ -149,9 +149,22 @@ export async function gradeOpenReport(openType: ReportType, sessionLabel: string
 
   const accuracy = Math.round(biasScore + rangeScore);
 
+  // --- Confidence calibration: was the morning conviction earned? ---
+  const conf = (open as any).confidence != null ? Number((open as any).confidence) : null;
+  let calibration = "";
+  if (conf != null && isFinite(conf)) {
+    const confPct = Math.round(conf * 10);
+    const biasCorrect = biasScore >= 50;
+    if (biasCorrect) {
+      calibration = ` Confidence was ${confPct}% and the call was correct${conf >= 7 ? " — high conviction paid off." : conf <= 4 ? " — a cautious call that still worked out." : "."}`;
+    } else {
+      calibration = ` Confidence was ${confPct}% but the call was wrong${conf >= 7 ? " — overconfident; identify the driver that was missed." : " — low conviction, as the doubt suggested."}`;
+    }
+  }
+
   const notes = `Predicted ${bias} ${predLow != null && predHigh != null ? `range $${predLow.toFixed(2)}-$${predHigh.toFixed(2)}` : "(no range)"} from $${openPrice.toFixed(2)}. ` +
     `Actual: high $${actual.high.toFixed(2)}, low $${actual.low.toFixed(2)}, close $${actual.close.toFixed(2)} (${changePct >= 0 ? "+" : ""}${changePct.toFixed(2)}%). ` +
-    `Bias ${biasVerdict}; ${rangeVerdict}.`;
+    `Bias ${biasVerdict}; ${rangeVerdict}.` + calibration;
 
   await storage.updateSituationReportGrade(open.id, {
     actualHigh: actual.high,

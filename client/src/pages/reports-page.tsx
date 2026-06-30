@@ -23,6 +23,11 @@ import {
   Target,
   CheckCircle2,
   AlertCircle,
+  Users,
+  Newspaper,
+  Lightbulb,
+  Clock,
+  Gauge,
 } from "lucide-react";
 
 type SituationReport = {
@@ -90,6 +95,29 @@ function formatDate(iso: string): string {
   });
 }
 
+function formatEventTime(iso: string): string {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return iso;
+  return d.toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+function reliabilityLabel(weight: number): { text: string; cls: string } {
+  if (weight >= 1.15) return { text: "strong", cls: "text-green-500" };
+  if (weight >= 0.95) return { text: "average", cls: "text-amber-400" };
+  return { text: "weak", cls: "text-red-500" };
+}
+
+function impactBadge(impact: string): string {
+  const i = (impact || "").toLowerCase();
+  if (i === "high") return "border-red-500/40 text-red-400";
+  if (i === "medium") return "border-amber-500/40 text-amber-400";
+  return "border-border text-muted-foreground";
+}
+
+function ageStr(hours: number): string {
+  return hours < 24 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
+}
+
 function ReportCard({ r }: { r: SituationReport }) {
   const [open, setOpen] = useState(false);
   const price = num(r.price);
@@ -127,7 +155,9 @@ function ReportCard({ r }: { r: SituationReport }) {
                     {(r.bias || "NEUTRAL").toUpperCase()}
                   </span>
                   {conf != null && (
-                    <span className="text-xs text-muted-foreground">Confidence {conf}/10</span>
+                    <span className="flex items-center gap-1 text-xs font-medium text-primary" data-testid={`text-confidence-${r.id}`}>
+                      <Gauge className="w-3.5 h-3.5" />{Math.round(conf * 10)}% confidence
+                    </span>
                   )}
                 </div>
               </div>
@@ -148,45 +178,111 @@ function ReportCard({ r }: { r: SituationReport }) {
 
         <CollapsibleContent>
           <CardContent className="space-y-4 pt-0 text-sm">
-            {(low != null || high != null) && (
-              <div className="flex items-center gap-2 p-2 rounded-md bg-muted/40">
-                <Target className="w-4 h-4 text-primary shrink-0" />
-                <span className="text-xs">
-                  Predicted range: <strong>${low?.toFixed(2) ?? "?"} – ${high?.toFixed(2) ?? "?"}</strong>
+            {/* Headline: confidence + predicted range */}
+            <div className="flex items-center gap-4 flex-wrap p-2 rounded-md bg-muted/40">
+              {conf != null && (
+                <span className="flex items-center gap-1.5 text-sm font-semibold">
+                  <Gauge className="w-4 h-4 text-primary" />{Math.round(conf * 10)}% confidence
                 </span>
-              </div>
-            )}
-
-            {r.grade_notes && (
-              <div className="p-3 rounded-md border border-border bg-card">
-                <div className="text-xs font-semibold mb-1 flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-primary" /> Self-Grade
-                </div>
-                <p className="text-xs text-muted-foreground leading-relaxed" data-testid={`text-grade-${r.id}`}>
-                  {r.grade_notes}
-                </p>
-              </div>
-            )}
+              )}
+              {(low != null || high != null) && (
+                <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Target className="w-3.5 h-3.5 text-primary" />
+                  Predicted range <strong className="text-foreground">${low?.toFixed(0) ?? "?"}–${high?.toFixed(0) ?? "?"}</strong>
+                </span>
+              )}
+            </div>
 
             {report.summary && (
-              <div>
-                <div className="text-xs font-semibold mb-1">Summary</div>
-                <p className="text-xs text-muted-foreground leading-relaxed">{report.summary}</p>
-              </div>
+              <p className="text-xs text-muted-foreground leading-relaxed">{report.summary}</p>
             )}
 
-            {mo.regimeReason && (
+            {/* Experts' opinions + their track record */}
+            {Array.isArray(report.experts) && report.experts.length > 0 && (
               <div>
-                <div className="text-xs font-semibold mb-1">
-                  Regime: {mo.regime} · {mo.volatility} volatility · {mo.trend}
+                <div className="text-xs font-semibold mb-2 flex items-center gap-1">
+                  <Users className="w-3.5 h-3.5 text-primary" /> Experts' Opinions
                 </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">{mo.regimeReason}</p>
+                <div className="space-y-2">
+                  {report.experts.map((e: any, i: number) => {
+                    const rel = reliabilityLabel(Number(e.weight) || 1);
+                    return (
+                      <div key={i} className="p-2 rounded-md bg-muted/40" data-testid={`expert-${r.id}-${i}`}>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {biasIcon(e.bias)}
+                          <span className="text-xs font-medium">{e.source}</span>
+                          <span className="text-[11px] text-muted-foreground">{(e.bias || "neutral").toUpperCase()}</span>
+                          <span className={`text-[11px] ml-auto ${rel.cls}`}>
+                            reliability {rel.text} ({(Number(e.weight) || 1).toFixed(2)}×{e.accuracyPct != null ? `, ${e.accuracyPct}% over ${e.gradedIdeas} calls` : ", no track record yet"})
+                          </span>
+                        </div>
+                        {e.ideaTitle && (
+                          <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed">
+                            “{e.ideaTitle}”{e.ideaAgeHours != null ? ` · ${ageStr(e.ideaAgeHours)}` : ""}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
 
+            {/* Today's market-moving news */}
+            {((Array.isArray(report.todaysEvents) && report.todaysEvents.length > 0) || report.newsEvents?.tradingImplication) && (
+              <div>
+                <div className="text-xs font-semibold mb-2 flex items-center gap-1">
+                  <Newspaper className="w-3.5 h-3.5 text-primary" /> Today's Market-Moving News
+                </div>
+                {Array.isArray(report.todaysEvents) && report.todaysEvents.length > 0 ? (
+                  <div className="space-y-1 mb-2">
+                    {report.todaysEvents.map((ev: any, i: number) => (
+                      <div key={i} className="flex items-center gap-2 text-[11px]" data-testid={`news-${r.id}-${i}`}>
+                        <Clock className="w-3 h-3 text-muted-foreground shrink-0" />
+                        <span className="text-muted-foreground w-28 shrink-0">{formatEventTime(ev.time)}</span>
+                        <span className="flex-1">{ev.event}{ev.country ? ` (${ev.country})` : ""}</span>
+                        <Badge variant="outline" className={`text-[10px] ${impactBadge(ev.impact)}`}>{(ev.impact || "").toUpperCase()}</Badge>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-muted-foreground mb-2">No high-impact events scheduled in the next 24h.</p>
+                )}
+                {report.newsEvents?.tradingImplication && (
+                  <p className="text-xs text-muted-foreground leading-relaxed">{report.newsEvents.tradingImplication}</p>
+                )}
+              </div>
+            )}
+
+            {/* The AI's plan for the day (swing-first human plan) */}
+            {(manual.entryIdea || manual.bias) && (
+              <div className="p-3 rounded-md border border-primary/30 bg-primary/5">
+                <div className="text-xs font-semibold mb-1 flex items-center gap-1">
+                  <Lightbulb className="w-3.5 h-3.5 text-primary" /> AI Plan for the Day · {manual.bias}
+                </div>
+                {manual.entryIdea && (
+                  <p className="text-xs text-muted-foreground leading-relaxed mb-2">{manual.entryIdea}</p>
+                )}
+                {Array.isArray(manual.keyLevelsToWatch) && manual.keyLevelsToWatch.length > 0 && (
+                  <div className="mb-2">
+                    <div className="text-[11px] font-medium mb-0.5">Key levels to watch</div>
+                    <ul className="list-disc list-inside text-[11px] text-muted-foreground">
+                      {manual.keyLevelsToWatch.map((l: string, i: number) => <li key={i}>{l}</li>)}
+                    </ul>
+                  </div>
+                )}
+                <div className="grid sm:grid-cols-2 gap-1.5 text-[11px] text-muted-foreground">
+                  {manual.bestTimeToTrade && <div><span className="font-medium text-foreground">Best time:</span> {manual.bestTimeToTrade}</div>}
+                  {manual.riskManagement && <div><span className="font-medium text-foreground">Risk:</span> {manual.riskManagement}</div>}
+                  {manual.alternativeScenario && <div className="sm:col-span-2"><span className="font-medium text-foreground">If it fails:</span> {manual.alternativeScenario}</div>}
+                </div>
+              </div>
+            )}
+
+            {/* What the automated bot is doing */}
             {auto.reasoning && (
               <div className="p-3 rounded-md border border-border bg-card">
-                <div className="text-xs font-semibold mb-1">Automated Plan · {auto.direction} ({auto.status})</div>
+                <div className="text-xs font-semibold mb-1">Automated Bot Plan · {auto.direction} ({auto.status})</div>
                 <div className="grid grid-cols-3 gap-2 text-[11px] text-muted-foreground mb-1">
                   <span>Entry: {auto.entryZone}</span>
                   <span>SL: {auto.stopLoss}</span>
@@ -196,15 +292,32 @@ function ReportCard({ r }: { r: SituationReport }) {
               </div>
             )}
 
-            {manual.entryIdea && (
+            {/* Market context */}
+            {mo.regimeReason && (
+              <div>
+                <div className="text-xs font-semibold mb-1">
+                  Regime: {mo.regime} · {mo.volatility} volatility · {mo.trend}
+                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed">{mo.regimeReason}</p>
+              </div>
+            )}
+
+            {report.asianMarkets?.goldImpact && (
+              <div>
+                <div className="text-xs font-semibold mb-1">Asian Session · {report.asianMarkets.sentiment}</div>
+                <p className="text-xs text-muted-foreground leading-relaxed">{report.asianMarkets.goldImpact}</p>
+              </div>
+            )}
+
+            {/* End-of-day reflection (only present once the close has graded the open) */}
+            {r.grade_notes && (
               <div className="p-3 rounded-md border border-border bg-card">
-                <div className="text-xs font-semibold mb-1">Manual Trade Idea · {manual.bias}</div>
-                <p className="text-xs text-muted-foreground leading-relaxed mb-1">{manual.entryIdea}</p>
-                {Array.isArray(manual.keyLevelsToWatch) && manual.keyLevelsToWatch.length > 0 && (
-                  <ul className="list-disc list-inside text-[11px] text-muted-foreground">
-                    {manual.keyLevelsToWatch.map((l: string, i: number) => <li key={i}>{l}</li>)}
-                  </ul>
-                )}
+                <div className="text-xs font-semibold mb-1 flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-primary" /> End-of-Day Reflection
+                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed" data-testid={`text-grade-${r.id}`}>
+                  {r.grade_notes}
+                </p>
               </div>
             )}
           </CardContent>

@@ -759,6 +759,59 @@ export async function getLatestAnalystIdeas(countPerSource: number = 3): Promise
   }
 }
 
+export type ExpertSnapshot = {
+  source: string; // human-readable label
+  bias: "bullish" | "bearish" | "neutral";
+  weight: number; // reliability weight ~0.5..1.5 (1 = neutral/unproven)
+  accuracyPct: number | null;
+  gradedIdeas: number;
+  ideaTitle: string | null;
+  ideaAgeHours: number | null;
+};
+
+/**
+ * Per-consensus-source snapshot for the daily report: each tracked expert's
+ * latest directional lean (classified from their most recent idea) paired with
+ * their track-record reliability weight. Grounded in real DB data — NOT LLM
+ * prose — so the report shows who is saying what and how trustworthy they've
+ * been. Reliability is cached (1h TTL) so this stays cheap on every report.
+ */
+export async function getExpertSnapshot(): Promise<ExpertSnapshot[]> {
+  const reliability = await getSourceReliability();
+  const out: ExpertSnapshot[] = [];
+  for (const src of ANALYST_SOURCES) {
+    let ideaTitle: string | null = null;
+    let ideaAgeHours: number | null = null;
+    let bias: "bullish" | "bearish" | "neutral" = "neutral";
+    try {
+      const { rows } = await pool.query(
+        `SELECT title, content, fetched_at FROM analyst_ideas WHERE source = $1 ORDER BY fetched_at DESC LIMIT 1`,
+        [src.source]
+      );
+      if (rows.length > 0) {
+        const row = rows[0];
+        ideaTitle = row.title ?? null;
+        bias = classifyDirection(`${row.title ?? ""} ${row.content ?? ""}`);
+        const ts = new Date(row.fetched_at).getTime();
+        if (!Number.isNaN(ts)) ideaAgeHours = Math.round((Date.now() - ts) / 3600000);
+      }
+    } catch (err: any) {
+      console.error(`[analyst:expert-snapshot] ${src.source} query failed:`, err.message);
+    }
+    const rel = reliability[src.source];
+    out.push({
+      source: src.label,
+      bias,
+      weight: rel?.weight ?? 1,
+      accuracyPct: rel?.accuracyPct ?? null,
+      gradedIdeas: rel?.graded ?? 0,
+      ideaTitle,
+      ideaAgeHours,
+    });
+  }
+  return out;
+}
+
 let fetchInterval: ReturnType<typeof setInterval> | null = null;
 
 export function startGoldviewfxScheduler() {

@@ -524,6 +524,23 @@ export type DailyAnalysisResponse = {
     riskManagement: string;
     alternativeScenario: string;
   };
+  // Grounded extras for the rich daily report (built from real data, not the LLM):
+  experts?: {
+    source: string;
+    bias: string;
+    weight: number;
+    accuracyPct: number | null;
+    gradedIdeas: number;
+    ideaTitle: string | null;
+    ideaAgeHours: number | null;
+  }[];
+  todaysEvents?: {
+    event: string;
+    country: string;
+    impact: string;
+    time: string;
+    hoursAway: number;
+  }[];
   confidence: number;
   summary: string;
 };
@@ -570,7 +587,7 @@ export function sanitizeAnalysisStrings(obj: any): void {
 export async function getDailyAnalysis(): Promise<DailyAnalysisResponse> {
   const cached = getCachedData();
   const snapshot = await getMarketSnapshot();
-  const { getLatestAnalystIdeas } = await import("./goldviewfx-fetcher");
+  const { getLatestAnalystIdeas, getExpertSnapshot } = await import("./goldviewfx-fetcher");
   const analystContent = await getLatestAnalystIdeas(5);
   const lockedParams = await (await import("./locked-params")).getLockedParams();
   const learnings = await storage.getLearnings(undefined, 0);
@@ -722,6 +739,33 @@ Return ONLY valid JSON matching this exact structure:
     }
   }
 
+  // --- Grounded experts: each tracked source's latest lean + reliability weight ---
+  let experts: DailyAnalysisResponse["experts"] = [];
+  try {
+    experts = await getExpertSnapshot();
+  } catch (err: any) {
+    console.error("[ai-advisor] expert snapshot failed:", err.message);
+  }
+
+  // --- Grounded news: real economic events from ~6h ago through the next 24h ---
+  const nowMs = Date.now();
+  const eventHorizonMs = nowMs + 24 * 60 * 60 * 1000;
+  const todaysEvents = (cached.events || [])
+    .filter((e) => {
+      const t = new Date(e.timestamp).getTime();
+      return !Number.isNaN(t) && t >= nowMs - 6 * 60 * 60 * 1000 && t <= eventHorizonMs;
+    })
+    .filter((e) => (e.impact || "").toLowerCase() !== "low")
+    .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
+    .slice(0, 10)
+    .map((e) => ({
+      event: e.event,
+      country: e.country,
+      impact: e.impact,
+      time: e.timestamp,
+      hoursAway: Math.round(((new Date(e.timestamp).getTime() - nowMs) / 3600000) * 10) / 10,
+    }));
+
   return {
     timestamp: new Date().toISOString(),
     marketOverview: {
@@ -774,7 +818,9 @@ Return ONLY valid JSON matching this exact structure:
           riskManagement: "Risk 1-2% per trade maximum.",
           alternativeScenario: "Stand aside if conditions are unclear.",
         },
-    confidence: parsed.confidence ?? 5,
+    experts,
+    todaysEvents,
+    confidence: Math.min(10, Math.max(1, Math.round(parsed.confidence ?? 5))),
     summary: parsed.summary ?? "Analysis could not be completed.",
   };
 }

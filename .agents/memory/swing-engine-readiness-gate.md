@@ -15,12 +15,13 @@ explicitly forbidden.
 a meaningful count of trades with non-NULL, non-zero realized P&L (actual broker
 fills that won or lost). If they're absent, defer — make no engine changes.
 
-**Why:** As of June 30, 2026 the production `live_trades` table held 18 rows over
-~1 month but **0 real wins, 0 real losses, $0 realized P&L**. 16 of 18 were
-phantom closes (`pnl IS NULL`, notes `"auto-reconciled: no matching broker
-position"` — the broker never actually held the position); the other 2 had
-`pnl = 0.00`. So there was literally no evidence to design or validate a swing
-model on. User chose to defer and keep V12 Learning Mode running.
+**Why:** When this was last assessed, the production `live_trades` table was
+dominated by phantom closes (`pnl IS NULL`, notes `"auto-reconciled: no matching
+broker position"` — the broker never actually held the position), with the
+remainder at `pnl = 0.00`: effectively **0 real wins, 0 real losses, $0 realized
+P&L**. There was no evidence to design or validate a swing model on, so the user
+chose to defer and keep V12 Learning Mode running. Re-run the readiness query to
+get the current count — do not trust this snapshot as still-true.
 
 **Deeper blocker:** The dataset is not just *young* — it is *not capturing
 outcomes at all*. Almost every bot trade reconciles to "no matching broker
