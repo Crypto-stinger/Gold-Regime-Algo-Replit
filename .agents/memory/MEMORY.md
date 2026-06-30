@@ -7,3 +7,4 @@
 - [gpt-5 OpenAI params](gpt5-openai-params.md) — gpt-5* reject temperature/max_tokens (400); use max_completion_tokens with reasoning headroom or output silently comes back empty.
 - [Profit protection persistence](profit-protection-persistence.md) — partial TP/BE/ATR-trail: persist tp1_done+partial_pnl to DB BEFORE mutating in-memory P&L; DB is source of truth across the 1-2h restarts.
 - [TradingView source health](tradingview-source-health.md) — an analyst source can return HTTP 200 but 0 XAUUSD links = silently dead; verify per-source counts in prod, swap with a reputable named handle.
+- [Swing-engine readiness gate](swing-engine-readiness-gate.md) — live swing redesign is gated on real win/loss P&L; live_trades is phantom-reconcile dominated (0 real outcomes), so defer until fill-capture is fixed.
