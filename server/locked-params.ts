@@ -632,7 +632,7 @@ export async function getLockedParams(): Promise<Record<string, any>> {
       await storage.setLockedParams(cachedParams);
     }
   } else {
-    cachedParams = { ...DEFAULT_LOCKED_PARAMS, _v2Applied: true, _v3Applied: true, _v4Applied: true, _v5Applied: true, _v6Applied: true, _v7Applied: true, _v8Applied: true, _v9Applied: true, _v10Applied: true, _v11Applied: true, _v12Applied: true, _v13Applied: true, _v14Applied: true, _v15Applied: true, _v15_1Applied: true, _v16Applied: true, ...V11_LIVE_TUNE, ...V12_LEARNING_MODE, ...V13_PROFIT_PROTECTION, ...V14_RELEARN, ...V15_FTMO_2STEP_SWING, ...V16_SR_BOUNCE };
+    cachedParams = { ...DEFAULT_LOCKED_PARAMS, _v2Applied: true, _v3Applied: true, _v4Applied: true, _v5Applied: true, _v6Applied: true, _v7Applied: true, _v8Applied: true, _v9Applied: true, _v10Applied: true, _v11Applied: true, _v12Applied: true, _v13Applied: true, _v14Applied: true, _v15Applied: true, _v15_1Applied: true, _v16Applied: true, _v17NewsOverrideApplied: true, ...V11_LIVE_TUNE, ...V12_LEARNING_MODE, ...V13_PROFIT_PROTECTION, ...V14_RELEARN, ...V15_FTMO_2STEP_SWING, ...V16_SR_BOUNCE, ...V17_STAGED_NEWS_OVERRIDE };
     cachedParams.leverage = HARD_LIMITS.leverage;
     cachedParams.maxDrawdownPct = HARD_LIMITS.maxDrawdownPct;
     cachedParams.startingBalance = HARD_LIMITS.startingBalance;
