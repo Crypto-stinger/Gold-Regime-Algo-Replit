@@ -1,0 +1,601 @@
+{
+  "generatedAt": "2026-08-29T10:57:28.139Z",
+  "window": {
+    "startDate": "2026-01-01",
+    "endDate": "2026-08-29"
+  },
+  "dataCoverage": {
+    "m15First": "2026-07-05T16:45:00.000Z",
+    "m15Last": "2026-08-29T17:30:00.000Z",
+    "m15Count": 5284,
+    "h1Count": 5070,
+    "h4Count": 1263,
+    "dailyCount": 503
+  },
+  "shockDetection": {
+    "lookbackBars": 6,
+    "minMovePoints": 30,
+    "minMoveAtr": 2,
+    "mergeMinutes": 180
+  },
+  "shocks": [
+    {
+      "timestamp": "2026-07-06T10:30:00.000Z",
+      "detectedAt": "2026-07-06T12:00:00.000Z",
+      "direction": "bearish",
+      "movePoints": 33.06,
+      "moveAtr": 3.68,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-07-07T19:30:00.000Z",
+      "detectedAt": "2026-07-07T21:00:00.000Z",
+      "direction": "bullish",
+      "movePoints": 35.37,
+      "moveAtr": 4.33,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-07-08T02:30:00.000Z",
+      "detectedAt": "2026-07-08T04:00:00.000Z",
+      "direction": "bearish",
+      "movePoints": 40.13,
+      "moveAtr": 4.4,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-07-08T17:00:00.000Z",
+      "detectedAt": "2026-07-08T18:30:00.000Z",
+      "direction": "bearish",
+      "movePoints": 71.19,
+      "moveAtr": 6.3,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-07-09T00:45:00.000Z",
+      "detectedAt": "2026-07-09T02:15:00.000Z",
+      "direction": "bullish",
+      "movePoints": 39.13,
+      "moveAtr": 3.53,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-07-09T13:45:00.000Z",
+      "detectedAt": "2026-07-09T15:15:00.000Z",
+      "direction": "bullish",
+      "movePoints": 38.46,
+      "moveAtr": 4.15,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-07-13T06:00:00.000Z",
+      "detectedAt": "2026-07-13T07:30:00.000Z",
+      "direction": "bearish",
+      "movePoints": 32.53,
+      "moveAtr": 10.32,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-07-13T22:00:00.000Z",
+      "detectedAt": "2026-07-13T23:30:00.000Z",
+      "direction": "bearish",
+      "movePoints": 57.65,
+      "moveAtr": 4.9,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-07-14T20:00:00.000Z",
+      "detectedAt": "2026-07-14T21:30:00.000Z",
+      "direction": "bullish",
+      "movePoints": 71.26,
+      "moveAtr": 6.02,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-07-15T20:15:00.000Z",
+      "detectedAt": "2026-07-15T21:45:00.000Z",
+      "direction": "bullish",
+      "movePoints": 39.31,
+      "moveAtr": 5.07,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-07-16T01:45:00.000Z",
+      "detectedAt": "2026-07-16T03:15:00.000Z",
+      "direction": "bullish",
+      "movePoints": 39.3,
+      "moveAtr": 4.36,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-07-16T20:30:00.000Z",
+      "detectedAt": "2026-07-16T22:00:00.000Z",
+      "direction": "bearish",
+      "movePoints": 41.97,
+      "moveAtr": 4.16,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-07-22T08:30:00.000Z",
+      "detectedAt": "2026-07-22T10:00:00.000Z",
+      "direction": "bullish",
+      "movePoints": 38.93,
+      "moveAtr": 6,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-07-22T21:45:00.000Z",
+      "detectedAt": "2026-07-22T23:15:00.000Z",
+      "direction": "bullish",
+      "movePoints": 31.49,
+      "moveAtr": 3.56,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-07-23T15:00:00.000Z",
+      "detectedAt": "2026-07-23T16:30:00.000Z",
+      "direction": "bearish",
+      "movePoints": 30.83,
+      "moveAtr": 3.85,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-07-23T20:30:00.000Z",
+      "detectedAt": "2026-07-23T22:00:00.000Z",
+      "direction": "bearish",
+      "movePoints": 34.45,
+      "moveAtr": 3.85,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-07-27T06:15:00.000Z",
+      "detectedAt": "2026-07-27T07:45:00.000Z",
+      "direction": "bullish",
+      "movePoints": 34.8,
+      "moveAtr": 4.7,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-07-28T17:15:00.000Z",
+      "detectedAt": "2026-07-28T18:45:00.000Z",
+      "direction": "bearish",
+      "movePoints": 30.63,
+      "moveAtr": 4.97,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-07-30T01:30:00.000Z",
+      "detectedAt": "2026-07-30T03:00:00.000Z",
+      "direction": "bullish",
+      "movePoints": 64.54,
+      "moveAtr": 5.53,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-07-30T10:45:00.000Z",
+      "detectedAt": "2026-07-30T12:15:00.000Z",
+      "direction": "bearish",
+      "movePoints": 32.06,
+      "moveAtr": 3.26,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-07-30T16:45:00.000Z",
+      "detectedAt": "2026-07-30T18:15:00.000Z",
+      "direction": "bullish",
+      "movePoints": 31.92,
+      "moveAtr": 3.37,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-07-30T22:00:00.000Z",
+      "detectedAt": "2026-07-30T23:30:00.000Z",
+      "direction": "bullish",
+      "movePoints": 33.48,
+      "moveAtr": 2.73,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-03T05:30:00.000Z",
+      "detectedAt": "2026-08-03T07:00:00.000Z",
+      "direction": "bullish",
+      "movePoints": 34.35,
+      "moveAtr": 6.54,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-05T10:15:00.000Z",
+      "detectedAt": "2026-08-05T11:45:00.000Z",
+      "direction": "bullish",
+      "movePoints": 48.12,
+      "moveAtr": 6.15,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-05T14:15:00.000Z",
+      "detectedAt": "2026-08-05T15:45:00.000Z",
+      "direction": "bullish",
+      "movePoints": 39.2,
+      "moveAtr": 4.46,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-05T19:30:00.000Z",
+      "detectedAt": "2026-08-05T21:00:00.000Z",
+      "direction": "bullish",
+      "movePoints": 44.25,
+      "moveAtr": 5.31,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-05T22:45:00.000Z",
+      "detectedAt": "2026-08-06T00:15:00.000Z",
+      "direction": "bullish",
+      "movePoints": 54.38,
+      "moveAtr": 4.36,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-06T07:00:00.000Z",
+      "detectedAt": "2026-08-06T08:30:00.000Z",
+      "direction": "bullish",
+      "movePoints": 34.94,
+      "moveAtr": 4.76,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-06T11:00:00.000Z",
+      "detectedAt": "2026-08-06T12:30:00.000Z",
+      "direction": "bearish",
+      "movePoints": 34.58,
+      "moveAtr": 3.04,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-06T23:45:00.000Z",
+      "detectedAt": "2026-08-07T01:15:00.000Z",
+      "direction": "bearish",
+      "movePoints": 42.09,
+      "moveAtr": 3.55,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-07T14:15:00.000Z",
+      "detectedAt": "2026-08-07T15:45:00.000Z",
+      "direction": "bullish",
+      "movePoints": 32.61,
+      "moveAtr": 3.85,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-07T20:00:00.000Z",
+      "detectedAt": "2026-08-07T21:30:00.000Z",
+      "direction": "bullish",
+      "movePoints": 46.01,
+      "moveAtr": 3.68,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-10T22:45:00.000Z",
+      "detectedAt": "2026-08-11T00:15:00.000Z",
+      "direction": "bullish",
+      "movePoints": 30.61,
+      "moveAtr": 3.86,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-11T02:45:00.000Z",
+      "detectedAt": "2026-08-11T04:15:00.000Z",
+      "direction": "bullish",
+      "movePoints": 30.9,
+      "moveAtr": 4.18,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-11T13:15:00.000Z",
+      "detectedAt": "2026-08-11T14:45:00.000Z",
+      "direction": "bearish",
+      "movePoints": 40.57,
+      "moveAtr": 4.31,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-13T08:00:00.000Z",
+      "detectedAt": "2026-08-13T09:30:00.000Z",
+      "direction": "bullish",
+      "movePoints": 33.77,
+      "moveAtr": 4.51,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-14T08:45:00.000Z",
+      "detectedAt": "2026-08-14T10:15:00.000Z",
+      "direction": "bearish",
+      "movePoints": 39,
+      "moveAtr": 4.74,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-17T08:30:00.000Z",
+      "detectedAt": "2026-08-17T10:00:00.000Z",
+      "direction": "bullish",
+      "movePoints": 40.51,
+      "moveAtr": 7.55,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-17T22:30:00.000Z",
+      "detectedAt": "2026-08-18T00:00:00.000Z",
+      "direction": "bullish",
+      "movePoints": 34.62,
+      "moveAtr": 4.07,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-18T10:00:00.000Z",
+      "detectedAt": "2026-08-18T11:30:00.000Z",
+      "direction": "bearish",
+      "movePoints": 34.76,
+      "moveAtr": 5.08,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-18T22:30:00.000Z",
+      "detectedAt": "2026-08-19T00:00:00.000Z",
+      "direction": "bearish",
+      "movePoints": 39.25,
+      "moveAtr": 3.92,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-19T20:30:00.000Z",
+      "detectedAt": "2026-08-19T22:00:00.000Z",
+      "direction": "bullish",
+      "movePoints": 97.81,
+      "moveAtr": 7.37,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-20T03:15:00.000Z",
+      "detectedAt": "2026-08-20T04:45:00.000Z",
+      "direction": "bullish",
+      "movePoints": 35.04,
+      "moveAtr": 3.61,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-20T22:45:00.000Z",
+      "detectedAt": "2026-08-21T00:15:00.000Z",
+      "direction": "bullish",
+      "movePoints": 53.43,
+      "moveAtr": 4.47,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-21T16:30:00.000Z",
+      "detectedAt": "2026-08-21T18:00:00.000Z",
+      "direction": "bullish",
+      "movePoints": 32.8,
+      "moveAtr": 3.76,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-24T09:30:00.000Z",
+      "detectedAt": "2026-08-24T11:00:00.000Z",
+      "direction": "bullish",
+      "movePoints": 42.31,
+      "moveAtr": 3.37,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-24T23:15:00.000Z",
+      "detectedAt": "2026-08-25T00:45:00.000Z",
+      "direction": "bearish",
+      "movePoints": 31.49,
+      "moveAtr": 2.37,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-25T09:30:00.000Z",
+      "detectedAt": "2026-08-25T11:00:00.000Z",
+      "direction": "bearish",
+      "movePoints": 54.56,
+      "moveAtr": 4.71,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-25T22:45:00.000Z",
+      "detectedAt": "2026-08-26T00:15:00.000Z",
+      "direction": "bullish",
+      "movePoints": 31.43,
+      "moveAtr": 3.16,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-26T08:00:00.000Z",
+      "detectedAt": "2026-08-26T09:30:00.000Z",
+      "direction": "bearish",
+      "movePoints": 31.26,
+      "moveAtr": 4.73,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-26T22:45:00.000Z",
+      "detectedAt": "2026-08-27T00:15:00.000Z",
+      "direction": "bearish",
+      "movePoints": 34.04,
+      "moveAtr": 3.04,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-27T09:45:00.000Z",
+      "detectedAt": "2026-08-27T11:15:00.000Z",
+      "direction": "bullish",
+      "movePoints": 31.08,
+      "moveAtr": 3.66,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-27T23:15:00.000Z",
+      "detectedAt": "2026-08-28T00:45:00.000Z",
+      "direction": "bullish",
+      "movePoints": 32.03,
+      "moveAtr": 3.3,
+      "lookbackBars": 6
+    },
+    {
+      "timestamp": "2026-08-28T14:45:00.000Z",
+      "detectedAt": "2026-08-28T16:15:00.000Z",
+      "direction": "bullish",
+      "movePoints": 30.83,
+      "moveAtr": 3.59,
+      "lookbackBars": 6
+    }
+  ],
+  "scenarios": [
+    {
+      "label": "No shock filter",
+      "stats": {
+        "trades": 34,
+        "winRate": 52.9,
+        "netPnl": 1447.59,
+        "profitFactor": 1.28,
+        "maxDrawdownPct": 1.88,
+        "maxConsecLosses": 0
+      },
+      "diagnostics": {
+        "blockedBySession": 1439,
+        "blockedByNews": 0,
+        "blockedByGap": 0,
+        "blockedByMidpointBand": 0,
+        "blockedByRetestDistance": 0,
+        "blockedByWickRatio": 0,
+        "blockedByCompression": 0,
+        "blockedByExpansion": 0,
+        "blockedByEntryWindow": 0,
+        "blockedByMaxTradesPerDay": 527,
+        "blockedByMaxDrawdown": 0,
+        "blockedByDailyLossLimit": 0,
+        "blockedByConsecutiveLossLimit": 16,
+        "reducedSizeAfterLossCount": 15,
+        "atrScaledRiskCount": 0,
+        "secondTradeReducedRiskCount": 0,
+        "buyCandidates": 23,
+        "sellCandidates": 12,
+        "acceptedBuyTrades": 22,
+        "acceptedSellTrades": 12,
+        "blockedByNarrowRange": 0,
+        "blockedByExtremeATR": 0,
+        "blockedByPeakHours": 0,
+        "blockedByAvoidHours": 0,
+        "blockedByVolumeProfile": 0,
+        "srProfitTargetHalts": 209,
+        "srLevelCooldownSkips": 4,
+        "blockedByAuctionConfirmation": 0,
+        "auctionReducedRiskCount": 12,
+        "auctionFullRiskCount": 23,
+        "auctionAverageScore": 63.5
+      },
+      "blockedReasons": {},
+      "tradesInShockWindow": 6
+    },
+    {
+      "label": "Blanket shock block",
+      "stats": {
+        "trades": 32,
+        "winRate": 59.4,
+        "netPnl": 1583.14,
+        "profitFactor": 1.37,
+        "maxDrawdownPct": 1.38,
+        "maxConsecLosses": 0
+      },
+      "diagnostics": {
+        "blockedBySession": 1439,
+        "blockedByNews": 11,
+        "blockedByGap": 0,
+        "blockedByMidpointBand": 0,
+        "blockedByRetestDistance": 0,
+        "blockedByWickRatio": 0,
+        "blockedByCompression": 0,
+        "blockedByExpansion": 0,
+        "blockedByEntryWindow": 0,
+        "blockedByMaxTradesPerDay": 429,
+        "blockedByMaxDrawdown": 0,
+        "blockedByDailyLossLimit": 0,
+        "blockedByConsecutiveLossLimit": 8,
+        "reducedSizeAfterLossCount": 13,
+        "atrScaledRiskCount": 0,
+        "secondTradeReducedRiskCount": 0,
+        "buyCandidates": 32,
+        "sellCandidates": 12,
+        "acceptedBuyTrades": 22,
+        "acceptedSellTrades": 10,
+        "blockedByNarrowRange": 0,
+        "blockedByExtremeATR": 0,
+        "blockedByPeakHours": 0,
+        "blockedByAvoidHours": 0,
+        "blockedByVolumeProfile": 0,
+        "srProfitTargetHalts": 163,
+        "srLevelCooldownSkips": 12,
+        "blockedByAuctionConfirmation": 0,
+        "auctionReducedRiskCount": 15,
+        "auctionFullRiskCount": 29,
+        "auctionAverageScore": 62.9
+      },
+      "blockedReasons": {
+        "news_price_shock_blanket": 11
+      },
+      "tradesInShockWindow": 0
+    },
+    {
+      "label": "Staged confirmed override",
+      "stats": {
+        "trades": 33,
+        "winRate": 60.6,
+        "netPnl": 3377.77,
+        "profitFactor": 1.78,
+        "maxDrawdownPct": 1.38,
+        "maxConsecLosses": 0
+      },
+      "diagnostics": {
+        "blockedBySession": 1439,
+        "blockedByNews": 6,
+        "blockedByGap": 0,
+        "blockedByMidpointBand": 0,
+        "blockedByRetestDistance": 0,
+        "blockedByWickRatio": 0,
+        "blockedByCompression": 0,
+        "blockedByExpansion": 0,
+        "blockedByEntryWindow": 0,
+        "blockedByMaxTradesPerDay": 414,
+        "blockedByMaxDrawdown": 0,
+        "blockedByDailyLossLimit": 0,
+        "blockedByConsecutiveLossLimit": 8,
+        "reducedSizeAfterLossCount": 13,
+        "atrScaledRiskCount": 0,
+        "secondTradeReducedRiskCount": 0,
+        "buyCandidates": 28,
+        "sellCandidates": 12,
+        "acceptedBuyTrades": 23,
+        "acceptedSellTrades": 10,
+        "blockedByNarrowRange": 0,
+        "blockedByExtremeATR": 0,
+        "blockedByPeakHours": 0,
+        "blockedByAvoidHours": 0,
+        "blockedByVolumeProfile": 0,
+        "srProfitTargetHalts": 301,
+        "srLevelCooldownSkips": 12,
+        "blockedByAuctionConfirmation": 0,
+        "auctionReducedRiskCount": 13,
+        "auctionFullRiskCount": 27,
+        "auctionAverageScore": 63.7
+      },
+      "blockedReasons": {
+        "news_post_event_conditional": 4,
+        "news_pre_event": 1,
+        "news_hard_reaction": 1
+      },
+      "tradesInShockWindow": 3
+    }
+  ]
+}

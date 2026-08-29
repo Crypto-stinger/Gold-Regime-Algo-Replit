@@ -49,6 +49,9 @@ export type SRResearchEntryContext = {
   twoBarsAgo: Candle;
   atr: number;
   signal: SRSignal;
+  auction?: ReturnType<typeof scoreAuctionConfirmation>;
+  auctionRiskMultiplier?: number;
+  entryPrice?: number;
 };
 
 export type SRBacktestResearchOptions = {
@@ -614,25 +617,6 @@ export async function runSRBacktest(
 
     if (!signal) { regimeCounts.no_trade++; continue; }
 
-    // Research-only context filters run after the normal signal has formed and
-    // before an order would be opened. This lets an offline study retain every
-    // V16 rail and compare a gamma condition without wiring it into V16/live.
-    const researchContext: SRResearchEntryContext = {
-      timestamp: ts,
-      candle,
-      previousCandle: prev,
-      twoBarsAgo: prev2,
-      atr,
-      signal,
-    };
-    const researchBlockReason = researchOptions?.entryBlocker?.(researchContext);
-    if (researchBlockReason) {
-      if (researchBlockReason.startsWith("news")) diagnostics.blockedByNews++;
-      researchOptions?.onEntryBlocked?.(researchContext, researchBlockReason);
-      regimeCounts.no_trade++;
-      continue;
-    }
-
     // Overnight entry blackout: a valid signal fired but we're in the dead
     // low-liquidity window — skip the NEW entry (open trades above are still
     // managed every bar regardless of the hour).
@@ -674,6 +658,28 @@ export async function runSRBacktest(
       } else {
         diagnostics.auctionFullRiskCount!++;
       }
+    }
+
+    // Research-only context filters run after normal signal + auction scoring
+    // and before an order would be opened. This lets offline studies compare
+    // context policies (news, gamma, etc.) without wiring them into V16/live.
+    const researchContext: SRResearchEntryContext = {
+      timestamp: ts,
+      candle,
+      previousCandle: prev,
+      twoBarsAgo: prev2,
+      atr,
+      signal,
+      auction,
+      auctionRiskMultiplier,
+      entryPrice: entry,
+    };
+    const researchBlockReason = researchOptions?.entryBlocker?.(researchContext);
+    if (researchBlockReason) {
+      if (researchBlockReason.startsWith("news")) diagnostics.blockedByNews++;
+      researchOptions?.onEntryBlocked?.(researchContext, researchBlockReason);
+      regimeCounts.no_trade++;
+      continue;
     }
 
     let stop: number;
