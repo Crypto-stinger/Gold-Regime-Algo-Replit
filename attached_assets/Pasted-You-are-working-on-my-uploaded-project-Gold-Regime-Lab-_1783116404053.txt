@@ -1,0 +1,514 @@
+You are working on my uploaded project: **Gold Regime Lab**.
+
+Your job is to fix the errors found during inspection. Do not redesign the app. Do not rename the project. Do not remove features unless they are clearly broken and you first isolate them safely. Do not make cosmetic changes unless required to fix the errors.
+
+The priority is to make the project pass TypeScript checking, build safely, and avoid runtime crashes from optional AI/cTrader features.
+
+Important rule: **The project must not be considered fixed until these commands pass:**
+
+```bash
+npm ci --no-audit --no-fund
+npm run check
+npm run build
+```
+
+If tests are available or added, also run them and report the result.
+
+---
+
+# 1. Make production build fail if TypeScript fails
+
+Currently the production build can pass even when TypeScript errors exist. This is unsafe.
+
+Update `package.json` so the build command runs the TypeScript check first.
+
+Change the scripts so they include this behaviour:
+
+```json
+"check": "tsc",
+"build": "npm run check && tsx script/build.ts"
+```
+
+Do not remove the existing dev/start/db scripts unless there is a duplicate or broken script that must be corrected.
+
+---
+
+# 2. Fix toast type error
+
+File:
+
+```text
+client/src/hooks/use-toast.ts
+```
+
+There is a TypeScript error involving `ReactNode` not being assignable to the native `title` type.
+
+Fix the `ToasterToast` type by omitting the native `title` field before adding the custom React title.
+
+Use this pattern:
+
+```ts
+type ToasterToast = Omit<ToastProps, "title"> & {
+  id: string
+  title?: React.ReactNode
+  description?: React.ReactNode
+  action?: ToastActionElement
+}
+```
+
+Make sure the toast hook still behaves the same after the type fix.
+
+---
+
+# 3. Fix missing `returnDDRatio` in the backtest page
+
+File:
+
+```text
+client/src/pages/backtest-page.tsx
+```
+
+The UI refers to:
+
+```ts
+stats.returnDDRatio
+```
+
+But `BacktestStats` does not include this field.
+
+Preferred fix: do not add a stale derived field unless it is already calculated elsewhere. Instead, calculate the return/drawdown ratio safely in the UI.
+
+Use this kind of logic:
+
+```tsx
+const returnDDRatio =
+  stats && Number(stats.maxDrawdownPct) > 0
+    ? (Number(stats.returnPct) / Number(stats.maxDrawdownPct)).toFixed(2)
+    : "N/A";
+```
+
+Then display `returnDDRatio`.
+
+Make sure this does not crash when stats are missing, null, undefined, or contain zero drawdown.
+
+---
+
+# 4. Add missing PDFKit types
+
+The project uses `pdfkit`, but the TypeScript declarations are missing.
+
+Install the missing type package:
+
+```bash
+npm install --save-dev @types/pdfkit
+```
+
+Then make sure `server/pdf-export.ts` passes TypeScript checking.
+
+---
+
+# 5. Fix unsafe Express route parameter parsing
+
+Files likely affected:
+
+```text
+server/replit_integrations/audio/routes.ts
+server/replit_integrations/chat/routes.ts
+```
+
+There are TypeScript errors because route params may be typed as:
+
+```ts
+string | string[] | undefined
+```
+
+Do not use unsafe casts everywhere.
+
+Add small helper functions, either locally or in a shared server utility file:
+
+```ts
+function getParamAsString(value: string | string[] | undefined): string | null {
+  if (Array.isArray(value)) return value[0] ?? null;
+  return value ?? null;
+}
+
+function getParamAsNumber(value: string | string[] | undefined): number | null {
+  const raw = getParamAsString(value);
+  if (!raw) return null;
+
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+```
+
+Use those helpers wherever `parseInt(req.params.id)` or similar unsafe param parsing is causing TypeScript errors.
+
+If an ID is invalid, return a proper HTTP 400 JSON response.
+
+Example:
+
+```ts
+const id = getParamAsNumber(req.params.id);
+
+if (id === null) {
+  return res.status(400).json({ error: "Invalid id" });
+}
+```
+
+---
+
+# 6. Fix `p-retry` AbortError import
+
+File:
+
+```text
+server/replit_integrations/batch/utils.ts
+```
+
+Current code appears to use:
+
+```ts
+pRetry.AbortError
+```
+
+This is wrong for the current package typing.
+
+Change the import to:
+
+```ts
+import pRetry, { AbortError } from "p-retry";
+```
+
+Then replace:
+
+```ts
+throw new pRetry.AbortError(...)
+```
+
+with:
+
+```ts
+throw new AbortError(
+  error instanceof Error ? error : new Error(String(error))
+);
+```
+
+Keep the existing retry behaviour otherwise unchanged.
+
+---
+
+# 7. Repair or safely isolate broken Replit chat storage
+
+File:
+
+```text
+server/replit_integrations/chat/storage.ts
+```
+
+There are errors similar to:
+
+```text
+Cannot find module '../../db'
+Module '"@shared/schema"' has no exported member 'conversations'
+Module '"@shared/schema"' has no exported member 'messages'
+```
+
+This indicates that the chat storage module expects database exports that do not exist.
+
+Fix this properly using one of these approaches:
+
+## Preferred approach if chat storage is required
+
+Add real Drizzle schema tables to `shared/schema.ts`:
+
+```ts
+export const conversations = pgTable("conversations", {
+  id: serial("id").primaryKey(),
+  title: text("title").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const messages = pgTable("messages", {
+  id: serial("id").primaryKey(),
+  conversationId: integer("conversation_id")
+    .references(() => conversations.id)
+    .notNull(),
+  role: text("role").notNull(),
+  content: text("content").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+```
+
+Then make `chat/storage.ts` use the actual database connection pattern already used in the rest of the app.
+
+Do not invent a second database layer if the project already has one in `server/storage.ts`.
+
+## Alternative approach if chat storage is not currently used
+
+If this Replit chat storage module is unused, isolate it so it does not break TypeScript checking or app startup.
+
+Do not delete it blindly. Move it behind a disabled integration boundary or update exports so unused/broken code is not imported by the main server.
+
+Whichever approach you choose, `npm run check` must pass.
+
+---
+
+# 8. Make OpenAI clients lazy and optional
+
+Files likely affected:
+
+```text
+server/replit_integrations/audio/client.ts
+server/replit_integrations/image/client.ts
+```
+
+The OpenAI client must not be created at import time if the API key is missing. That causes tests and unrelated app features to crash.
+
+Replace eager client creation with a lazy getter.
+
+Use this pattern:
+
+```ts
+import OpenAI from "openai";
+
+let openaiClient: OpenAI | null = null;
+
+export function getOpenAIClient(): OpenAI {
+  const apiKey =
+    process.env.AI_INTEGRATIONS_OPENAI_API_KEY ||
+    process.env.OPENAI_API_KEY;
+
+  if (!apiKey) {
+    throw new Error("OpenAI API key is not configured.");
+  }
+
+  if (!openaiClient) {
+    openaiClient = new OpenAI({
+      apiKey,
+      baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
+    });
+  }
+
+  return openaiClient;
+}
+```
+
+Then update audio/image route code to call `getOpenAIClient()` only when the AI feature is actually used.
+
+If the API key is missing, the route should return a clear error such as:
+
+```json
+{
+  "error": "OpenAI API key is not configured."
+}
+```
+
+The entire app must not crash just because an optional AI key is missing.
+
+---
+
+# 9. Guard image-generation responses
+
+Files likely affected:
+
+```text
+server/replit_integrations/image/client.ts
+server/replit_integrations/image/routes.ts
+```
+
+There are TypeScript errors because `response.data` may be undefined.
+
+Add proper guards:
+
+```ts
+const image = response.data?.[0];
+
+if (!image?.b64_json && !image?.url) {
+  throw new Error("Image generation returned no image data.");
+}
+```
+
+Do not assume the API always returns image data.
+
+Make sure the route handles this failure cleanly.
+
+---
+
+# 10. Fix cTrader position typing
+
+File:
+
+```text
+server/routes.ts
+```
+
+There are TypeScript errors because the code uses possible fallback fields:
+
+```ts
+side
+price
+grossUnrealizedPnl
+```
+
+But the `Position` type does not define them.
+
+Create a safe local type for broker position responses:
+
+```ts
+type BrokerPositionLike = {
+  tradeSide?: number | string;
+  side?: number | string;
+  entryPrice?: number | string;
+  price?: number | string;
+  stopLoss?: number | string | null;
+  takeProfit?: number | string | null;
+  volume?: number | string | null;
+  unrealizedPnl?: number | string | null;
+  grossUnrealizedPnl?: number | string | null;
+};
+```
+
+Then cast external broker positions to this local defensive type when reading these fallback fields.
+
+Do not weaken the project’s main `Position` type unless that is genuinely the correct shared type.
+
+---
+
+# 11. Add clean environment validation
+
+The app should clearly distinguish required environment variables from optional feature variables.
+
+At minimum:
+
+Required:
+
+```text
+DATABASE_URL
+```
+
+Optional:
+
+```text
+AI_INTEGRATIONS_OPENAI_API_KEY
+OPENAI_API_KEY
+AI_INTEGRATIONS_OPENAI_BASE_URL
+CTRADER_CLIENT_ID
+CTRADER_CLIENT_SECRET
+CTRADER_ACCESS_TOKEN
+CTRADER_REFRESH_TOKEN
+```
+
+Missing optional variables should disable that feature or return a clear feature-specific error. They must not crash the whole app.
+
+Missing required variables should produce a clear startup error.
+
+---
+
+# 12. Add a proper test script if possible
+
+If the project already contains tests in:
+
+```text
+server/__tests__
+```
+
+Add usable scripts to `package.json`.
+
+For example:
+
+```json
+"test:deal-decode": "tsx server/__tests__/deal-decode.test.ts",
+"test:empty-source": "tsx server/__tests__/empty-source-distill.test.ts",
+"test:learned-edge": "tsx server/__tests__/learned-edge.test.ts",
+"test:swing-label": "tsx server/__tests__/swing-label.test.ts"
+```
+
+If some tests require a real database, OpenAI key, or cTrader credentials, separate them clearly into integration tests and do not make them block basic local checks.
+
+The basic no-secret checks should be:
+
+```bash
+npm run check
+npm run build
+```
+
+---
+
+# 13. Improve backtest safety labelling
+
+Do not change the trading logic unless needed for errors.
+
+But add or improve visible labels so backtest results clearly show whether the data is:
+
+```text
+Real
+Synthetic
+CSV imported
+Demo
+Live
+```
+
+Backtest output should clearly show:
+
+```text
+Data source
+Date range
+Spread model
+Commission model
+Slippage model
+News filter status
+Out-of-sample status, if available
+Max drawdown
+Worst losing streak
+Number of trades
+```
+
+Any extremely high result must be labelled carefully so it cannot be mistaken for guaranteed live performance.
+
+---
+
+# 14. Add or preserve live-trading safety checks
+
+Do not enable live trading casually.
+
+Before any live execution is allowed, the app should clearly show or preserve a safety summary:
+
+```text
+Account type: Demo or Live
+Broker account ID
+Strategy name
+Risk per trade
+Max daily loss
+Max drawdown stop
+Max trades per day
+News blackout status
+Spread/slippage guard status
+Open-position protection status
+AI auto-execution status
+```
+
+Do not make AI auto-execution default to enabled.
+
+---
+
+# 15. Final verification required
+
+After fixing the project, run:
+
+```bash
+npm ci --no-audit --no-fund
+npm run check
+npm run build
+```
+
+Then give me a concise report containing:
+
+1. Files changed.
+2. Errors fixed.
+3. Any remaining warnings.
+4. Any tests/checks run.
+5. Confirmation that `npm run check` passes.
+6. Confirmation that `npm run build` passes.
+7. Any features intentionally disabled because credentials or environment variables are missing.
+
+Do not claim the job is complete unless the commands above pass.

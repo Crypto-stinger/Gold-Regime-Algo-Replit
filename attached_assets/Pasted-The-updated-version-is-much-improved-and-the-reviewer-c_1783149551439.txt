@@ -1,0 +1,140 @@
+The updated version is much improved and the reviewer confirmed:
+
+* Clean `npm ci --no-audit --no-fund` now works outside Replit.
+* No Replit firewall URLs remain in `package-lock.json`.
+* `npm run check` passes with 0 TypeScript errors.
+* `npm run build` passes.
+* `p-retry` AbortError is fixed properly.
+* OpenAI no longer crashes immediately at import time.
+* Broken unused scaffolding has been moved to `attic/`.
+
+However, there are still cleanup issues before this should be treated as final.
+
+Please fix the following without redesigning the app.
+
+1. `npm start` does not boot cleanly outside Replit.
+
+The app currently calls Replit OIDC discovery during startup and fails with:
+
+```text
+TypeError: fetch failed
+getaddrinfo EAI_AGAIN replit.com
+```
+
+This happens because `setupAuth(app)` is called unconditionally and tries to discover:
+
+```text
+https://replit.com/oidc
+```
+
+Please make Replit auth optional or environment-gated.
+
+Use a safe mode such as:
+
+```text
+AUTH_MODE=replit
+AUTH_MODE=disabled
+```
+
+Or only enable Replit auth when the required variables are present:
+
+```text
+REPL_ID
+SESSION_SECRET
+DATABASE_URL
+ISSUER_URL, if required
+```
+
+If Replit auth is disabled, the app should still boot for local build/review purposes and should clearly log:
+
+```text
+[auth] Replit auth disabled for local/test mode
+```
+
+Do not let missing Replit auth crash app startup.
+
+2. `npm test` exits with code 0, but still prints PostgreSQL connection errors.
+
+The unit test currently passes, but background imports still trigger DB connection attempts:
+
+```text
+[DB] Connection check failed...
+Failed to create tables: Error: connect ECONNREFUSED 127.0.0.1:5432
+```
+
+Please make unit tests truly DB-free.
+
+Options:
+
+* Avoid importing modules that initialise DB side effects in unit tests.
+* Add a `NODE_ENV=test` or `SKIP_DB_INIT=true` guard.
+* Ensure table creation, schedulers, and DB startup work do not run during unit tests.
+
+After the fix:
+
+```bash
+npm test
+```
+
+should pass without PostgreSQL connection errors.
+
+3. Make integration test requirements explicit.
+
+`npm run test:integration` failed in the reviewer sandbox because PostgreSQL was not running.
+
+That is acceptable for integration tests, but the script/report should clearly state that integration tests require:
+
+```text
+DATABASE_URL
+running PostgreSQL
+any required test schema/setup
+```
+
+If `DATABASE_URL` is missing or unreachable, fail early with a clear message instead of a long stack trace.
+
+4. Strengthen image response guards.
+
+In `server/replit_integrations/image/client.ts`, avoid silently returning an empty buffer when image generation returns no data.
+
+Instead of:
+
+```ts
+const base64 = response.data?.[0]?.b64_json ?? "";
+return Buffer.from(base64, "base64");
+```
+
+Use a guard:
+
+```ts
+const base64 = response.data?.[0]?.b64_json;
+
+if (!base64) {
+  throw new Error("Image generation returned no image data.");
+}
+
+return Buffer.from(base64, "base64");
+```
+
+Do the same for image edit responses.
+
+5. Re-run and report:
+
+```bash
+rm -rf node_modules
+npm ci --no-audit --no-fund
+npm run check
+npm run build
+npm test
+npm start
+```
+
+For `npm start`, it is acceptable to use a short startup smoke test, but it must confirm the server reaches a listening state without crashing when Replit auth is disabled.
+
+Return a concise report listing:
+
+* files changed
+* commands run
+* exact pass/fail result
+* whether auth was enabled or disabled during local smoke test
+* whether unit tests are now DB-free
+* what is required to run `npm run test:integration`

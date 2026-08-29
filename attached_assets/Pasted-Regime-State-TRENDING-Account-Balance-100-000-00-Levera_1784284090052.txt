@@ -1,0 +1,112 @@
+Regime State
+TRENDING
+Account Balance
+$100,000.00
+Leverage: 1:100
+XAUUSD Bid
+$3996.27
+Spread: 6.0 pts
+Trades Today
+2
+Consec. losses: 0
+Daily P&L
++$0.00
+Account P&L
++$0.00
+$100,000 → $100,000.00
+GVZ (Gold Volatility)
+24.9
+P51
+2026-07-15
+Neutral
+Analyst Consensus (4-Source)
+NO CONSENSUS
+1🟢 / 1🔴 / 2🟡
+Scout will not trade
+GoldViewFX
+neutral
+GOLD 1H CHART ROUTE MAP UPDATE &amp; TRADING PLAN FOR THE WEEK for OANDA:XAUUSD by Goldviewfx
+ProjectSyndicate
+bearish
+Gold Weekly Levels Heavy Tapped Liquidity 4875 USD for OANDA:XAUUSD by ProjectSyndicate
+VasilyTrader
+neutral
+GOLD (XAUUSD): Support &amp; Resistance Analysis for Next Week for TRADENATION:XAUUSD by VasilyTrader
+UnitedSignals
+bullish
+GOLD: Bullish Continuation &amp; Long Signal for TRADENATION:XAUUSD by UnitedSignals
+HMM (Hidden Markov Model)
+Awaiting training data...
+Tier 3
+MRS-GARCH Volatility
+Awaiting training data...
+Tier 4
+Today
++$0.00
+2 trades
+This Week
++$0.00
+2 trades
+This Month
++$0.00
+2 trades
+All Time (Account)
++$0.00
+2 trades
+Open Positions
+1
+SHORT
+XAUUSDVol: 22.00
+@ 3997.86
+SL 4030.78
+TP 3866.75
++$34.32
+Trade History
+2
+0W 0L · 0% WR
++ Add Trade
+Date	Side	Regime	Entry	Exit	P&L	Src
+Jul 17, 11:00 AM	SELL	trend	$3997.86	—	Open	Bot
+Jul 17, 11:00 AM	SELL	trend	$3997.86	—	Open	Bot
+Total P&L:	+$0.00	
+Activity Feed
+17
+11:22:10 [info] Account balance from cTrader: $100000.00 (using actual broker balance, P&L tracked from trades only)
+11:22:10 [info] Live trader starting...
+11:22:10 [info] Loaded locked params from DB
+11:22:11 [info] Refreshed broker balance: $100000.00
+11:22:12 [info] Trade history from DB: 2 today, 2 all time
+11:22:12 [info] Loaded 7946 H1, 1989 H4, 623 Daily bars
+11:22:12 [info] Spot subscription active
+11:22:12 [info] Trendbar subscription active
+11:22:12 [info] First live price received: $3996.15 — reclassifying regime
+11:22:13 [regime] Regime changed: no_trade → trend (BREAKOUT OVERRIDE: price=3996.15 is 1.04 ATRs / 44.5% below range 4022.07-4080.35)
+11:22:14 [info] Seeded price from last cached spot: $3996.15
+11:22:15 [info] Reconciled 1 open positions
+11:22:17 [info] Live trader running with LOCKED parameters:
+11:22:17 [info] Expansion: 1.02 | Compression: 0.016
+11:22:17 [info] ATR Stop: 2.5x | RR: 4:1
+11:22:17 [info] Risk: 0.75% | Lev: 100x
+11:22:17 [info] Session: Asian+London+NewYork | Entry Window: 0 bars
+Risk Monitor
+Drawdown
+0.00 / 10%
+Daily Loss
+0.00 / 5%
+Consec. Losses
+0 / 10
+Session
+Symbol
+XAUUSD
+Bid / Ask
+3996.27 / 3996.33
+Spread
+6.0 pts
+Session
+Asian+London+NewYork
+Last Update
+11:28:01
+
+Locked Params
+
+System Health

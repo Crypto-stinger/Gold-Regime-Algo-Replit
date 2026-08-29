@@ -1,0 +1,36 @@
+## Key Facts
+- **Rule-based ORB backtest (not live evidence):** Zarattini, Barbon & Aziz test US equities (about 7,000 stocks) from 2016–2023. Base: eligible stocks open >$5, 14-day average volume ≥1m, 14-day ATR >$0.50; use the 09:30–09:35 ET candle direction, enter with a stop at its high/low, 10%-of-14-day-ATR stop, flatten 16:00 ET; 1% capital risk/trade, 4x leverage, $0.0035/share commission. Base result was 29% total, 3.2% IRR and 0.48 Sharpe versus 198%, 14.2%, and 0.78 for S&P 500. The same in-sample 2016–23 study reports 1,637% / 2.81 Sharpe only after an added Relative-Volume ≥100% and top-20 selection filter. It does not constitute an independently verified live record; its stated cost model does not establish bid–ask spread, stop-gap, or market-impact realism. [Undated PDF; retrieved 2026-08-23](https://concretumgroup.com/wp-content/uploads/2026/02/A-Profitable-Day-Trading-Strategy-For-The-U.S.-Equity-Market.pdf)
+- The same paper documents a failure/parameter sensitivity relevant to controlled testing: reported 15m, 30m, and 60m filtered ORB Sharpes were 1.43, 0.21, and 0.40 respectively, versus 2.81 for 5m; the authors state the 5m superiority is unclear and warrants investigation. [Undated PDF; retrieved 2026-08-23](https://concretumgroup.com/wp-content/uploads/2026/02/A-Profitable-Day-Trading-Strategy-For-The-U.S.-Equity-Market.pdf)
+- A peer-reviewed ORB paper by Holmberg, Lönnbark & Lundström reports statistically positive returns and a higher success rate for its volatility-threshold ORB, but the accessible record supplies neither full executable rule details nor cost assumptions; it is academic backtest evidence, not live verification. [2013](https://ideas.repec.org/a/eee/finlet/v10y2013i1p27-33.html)
+- A Donchian/Turtle simulation on soybean futures covers 1980–2007, more than 100 contracts and several hundred trades; it reports best-case growth from $5,000 to $187,762.50 and stresses stops/capital preservation. The accessible abstract does not disclose exact channel/exit rules or costs, so it is insufficient as a production specification. [2008-06-30](https://jfi-aof.org/index.php/jfi/article/view/2421)
+- Sullivan, Timmermann & White evaluated a universe of technical rules on 100 years of daily DJIA data using White’s Reality Check to adjust for data snooping. This is strong methodological evidence that selecting the best breakout variant after trying many ranges/filters needs universe-aware multiple-testing control; it does not validate a particular ORB. [1999; web page first published 2002-12-17](https://onlinelibrary.wiley.com/doi/10.1111/0022-1082.00163)
+- YouTube search leads include a claimed “365 Days of Backtests” and a claimed “$20,000 per month” ORB. Snippets omit independently verified broker records, full rules, fill assumptions, and representative sample windows; neither is usable evidence for deployment. [Dates not shown](https://www.youtube.com/watch?v=NTUi-l1enF0) | [dates not shown](https://www.youtube.com/watch?v=hAn0h5Tx_dA)
+
+## Notable Claims Requiring Cross-Reference
+- The 1,637% ORB+relative-volume result is a detailed author-produced historical backtest, but top-20 selection and several filters should be rerun point-in-time with delisted securities, a locked rule set, realistic spread/slippage/stop execution, and a post-2023 holdout.
+- The academic 2013 ORB conclusion conflicts with the lack of accessible reproducibility details; retrieve the full paper before classifying its exact strategy or cost treatment.
+- The YouTube income claim is promotional/single-source. No broker-audited, independently verified live day-trading breakout record was found in this search.
+- A publisher-hosted “daily updated” volatility-breakout model is not equivalent to third-party audit; verify broker statements, complete trade-level export, and reconciliation. [2026-03-13](https://www.crackingmarkets.com/intraday-volatility-breakout/)
+
+## Source Quality Assessment
+- **Tier 1 —** Holmberg, Lönnbark & Lundström, *Assessing the profitability of intraday opening range breakout strategies*, 2013; Finance Research Letters bibliographic/abstract record. Saved: `research/sources/research-breakouts-01-repec.md`.
+- **Tier 1 —** Sullivan, Timmermann & White, *Data-Snooping, Technical Trading Rule Performance, and the Bootstrap*, 1999. Saved: `research/sources/research-breakouts-05-wiley.md`.
+- **Tier 2 —** Zarattini, Barbon & Aziz, *A Profitable Day Trading Strategy for the U.S. Equity Market*, undated PDF retrieved 2026-08-23; detailed but author-affiliated backtest, not independent live audit. Saved: `research/sources/research-breakouts-02-concretum.pdf.md`.
+- **Tier 2 —** Rayome & Jain, *Do Turtles Have Fat Tails?*, 2008-06-30; journal article, but accessible record lacks executable details/costs. Saved: `research/sources/research-breakouts-04-jfi.md`.
+- **Tier 3 —** YouTube ORB videos, dates as noted/not shown; promotional/educational leads only. Saved: `research/sources/research-breakouts-snippets.md`.
+- **Tier 3 —** Cracking Markets *Intraday Volatility Breakout*, 2026-03-13; self-reported model reporting, not an audit. Saved: `research/sources/research-breakouts-snippets.md`.
+
+## Gaps & Unanswered Questions
+- No independently verified, broker-audited live ORB/session/Donchian/volatility-breakout record was identified.
+- Gold-specific (XAUUSD/GC) rules, point-in-time session definition, rollover/contract handling, and sample coverage remain unverified.
+- Need trade-level adverse-selection/spread/slippage and stop-gap modelling, not commission-only costs.
+- Need pre-registered parameters, delisted-universe handling, multiple-testing adjustment, and post-2023 out-of-sample testing.
+
+## Sources
+1. *Assessing the profitability of intraday opening range breakout strategies* — https://ideas.repec.org/a/eee/finlet/v10y2013i1p27-33.html — 2013 — Tier 1 — `research/sources/research-breakouts-01-repec.md`
+2. *A Profitable Day Trading Strategy for the U.S. Equity Market* — https://concretumgroup.com/wp-content/uploads/2026/02/A-Profitable-Day-Trading-Strategy-For-The-U.S.-Equity-Market.pdf — undated/retrieved 2026-08-23 — Tier 2 — `research/sources/research-breakouts-02-concretum.pdf.md`
+3. *Do Turtles Have Fat Tails? Donchian Channels and Turtle Trading: The Case of Soybeans* — https://jfi-aof.org/index.php/jfi/article/view/2421 — 2008-06-30 — Tier 2 — `research/sources/research-breakouts-04-jfi.md`
+4. *Data-Snooping, Technical Trading Rule Performance, and the Bootstrap* — https://onlinelibrary.wiley.com/doi/10.1111/0022-1082.00163 — 1999 — Tier 1 — `research/sources/research-breakouts-05-wiley.md`
+5. *The Best Opening Range Breakout Settings After 365 Days of Backtests* — https://www.youtube.com/watch?v=NTUi-l1enF0 — date not shown — Tier 3 — `research/sources/research-breakouts-snippets.md`
+6. *Exposing the Break/Retest ORB (Results Included)* — https://www.youtube.com/watch?v=hAn0h5Tx_dA — date not shown — Tier 3 — `research/sources/research-breakouts-snippets.md`
+7. *Intraday Volatility Breakout* — https://www.crackingmarkets.com/intraday-volatility-breakout/ — 2026-03-13 — Tier 3 — `research/sources/research-breakouts-snippets.md`

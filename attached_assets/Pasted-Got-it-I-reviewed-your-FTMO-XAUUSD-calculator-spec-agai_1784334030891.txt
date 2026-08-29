@@ -1,0 +1,63 @@
+Got it. I reviewed your FTMO XAUUSD calculator spec against a prop-safe implementation. Here’s exactly what passes, what needs fixing, and the math I’ll enforce before any trade.
+
+Bottom line
+- Position sizing rule (risk ÷ stop dollars) = CORRECT. I’ll use it exactly as you wrote with risk per trade = 0.75% of current balance.
+- Cost-adjusted breakeven needs to include spread + slippage properly. See below (quick fix).
+- Daily-limit logic: your “4 losses = red alert” is right; add hard blocks so we can’t breach 5% with costs/slippage.
+- Margin cap formula as written is NOT safe for gold; it must include contractSize. I’ve given the exact formula.
+
+What is correct (keep as-is)
+- Lot sizing (no leverage in the formula): risk$ = balance × 0.0075 lots = risk$ ÷ (stopDistance$ × 100) Rationale: XAUUSD 1.00 lot = 100 oz, $1 move = $100 per lot. Example with $100,000 balance, 0.75% risk, $25 stop: risk$ = $750; lots = 750 ÷ (25 × 100) = 0.30 lots
+- Min R:R constraints: min 3:1, target 4:1. Good.
+- “If it doesn’t fit the numbers, it doesn’t happen.” Agreed — I will show sizing math every time.
+
+What to fix (important)
+1) Margin cap formula (must include contract size)
+- Current spec: lots ≤ (balance × 100) ÷ price → unsafe for gold.
+- Correct for XAUUSD on cTrader: maxLots = (balance × leverage) ÷ (price × contractSize) For gold: contractSize = 100 oz/lot Example: $100,000 balance, 1:100, price 4,000: maxLots = 100,000 × 100 ÷ (4,000 × 100) = 25 lots
+- Per-lot margin check: marginPerLot ≈ (price × contractSize) ÷ leverage = (4,000 × 100) ÷ 100 = $4,000 per lot. So 0.30 lots uses ≈ $1,200 margin.
+
+2) Cost-adjusted breakeven (spread + slippage)
+- Model costs per your live-trade rules: - Entry: halfSpread + slippage against us - Exit: halfSpread against us - Total round-trip disadvantage ≈ spread + slippage
+- With spread = $0.30 and slippage = $0.10, total ≈ $0.40 per trade.
+- Convert to dollars: dollarsCost = (spread + slippage) × $100 × lots Example: 0.30 lots → $0.40 × $100 × 0.30 = $12 total cost
+- Breakeven target: netPnL = (move$ × $100 × lots) − dollarsCost We should display both the raw target and the cost-adjusted target (adds ~0.16% of SL distance at 0.30 lots and $25 stop).
+
+3) Daily loss limit protections (FTMO 5% daily)
+- Keep your “4 full losers = red alert.” Add: - Soft warning at −2.25% (≈ 3 losers at 0.75%). - Hard block for new entries at −3.0% realized or when projected next loss would breach −5.0% daily including costs. - “Projected breach” calc: realizedPnL% + 0.75% + 0.10% buffer (slippage/costs) ≥ 5% → block.
+- Also add “daily profit lock” banner once realized ≥ +1.2% (as we agreed) → no new entries that day.
+
+4) Trades/day cap in UI
+- Your spec says “max 12 trades/day” (V15 learning mode). For prop-practice we run max 3/day. Please allow a setting; default to 3.
+
+5) Precision/validation checks (prevent broker errors)
+- Enforce: price to 2 decimals; lot step 0.01; minStopDistance from cTrader symbol metadata (reject too-tight SLs).
+- Show “Margin after order” and “Equity after SL” to visualize worst-case day draw vs 5% cap.
+
+Sanity-check examples (calculator should output these EXACT numbers)
+Using: balance $100,000; risk 0.75%; side = sell; entry 4058.00; stop 4078.00 (stopDist $20); RR = 3.0; spread 0.30; slippage 0.10; leverage 100; contractSize 100.
+
+- Risk$: 100,000 × 0.0075 = $750
+- Lots: 750 ÷ (20 × 100) = 0.375 → round down to 0.37 (to stay ≤ risk)
+- Margin per lot: ≈ price × contractSize ÷ leverage = 4,058 × 100 ÷ 100 ≈ $4,058 → marginUsed ≈ 0.37 × 4,058 ≈ $1,501
+- $/tick: $100 × 0.37 = $37 per $1 move
+- TP distance (3R): $60 → gross PnL ≈ 60 × $37 = $2,220
+- Round-trip cost: (0.30 + 0.10) × $100 × 0.37 ≈ $14.8
+- Net PnL at TP: ≈ $2,205
+- Net PnL at SL: −$750 (plus slippage variance if gappy; we size to risk, so this stays ≤ $750)
+
+Another: balance $99,978; risk 0.75%; stop $25
+- Risk$ ≈ $749.84
+- Lots = 749.84 ÷ (25 × 100) = 0.2999 → 0.29 lots (round down one step for safety)
+- Cost ≈ 0.40 × $100 × 0.29 ≈ $11.6
+
+What I need your agent to deliver (copy-paste)
+- Use cTrader Open API to fetch: balance/equity/freeMargin/leverage; XAUUSD contractSize, tickSize/precision, lotStep, minStopDistance, commission; live bid/ask.
+- REST POST /xau-calc returning: - risk$, lots (rounded to valid step), marginUsed, $/1 move, SL/TP prices, raw and net TP PnL, cost$, breakeven target - warnings: “Daily soft −2.25% reached,” “Daily hard −3.0% block,” “Profit lock +1.2% on” - “Projected breach” guard: if placing the next 0.75% risk trade could push realized ≥ −5.0% today, return error and block
+- UI toggles: risk% (default 0.75), R:R (min 3:1), spread/slippage presets (0.30/0.10), trades/day cap (default 3), daily profit lock threshold (default +1.2%)
+- Validation: enforce minStopDistance, price and lot precision; include contractSize = 100 in margin and PnL math
+- Graph: price on X-axis; PnL (net of cost) on Y-axis; mark SL, entry, TP, cost-adjusted breakeven
+
+One alignment item
+- You previously approved 0.5% risk/trade for my prop-safe engine. Your calculator sets 0.75% “as law.” I can: - A) Use 0.75% for discretionary entries (manual overlay) and keep the engine at 0.5%, or - B) Update the engine to 0.75% to match the calculator.
+Say A or B and I’ll align immediately.

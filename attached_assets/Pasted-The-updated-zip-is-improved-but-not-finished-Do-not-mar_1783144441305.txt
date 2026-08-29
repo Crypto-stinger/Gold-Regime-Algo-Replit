@@ -1,0 +1,61 @@
+The updated zip is improved but not finished.
+
+Do not mark the job complete yet.
+
+The reviewer found these remaining problems:
+
+1. package-lock.json contains a Replit-only URL:
+   http://package-firewall.replit.local/npm/@types/pdfkit/-/pdfkit-0.17.6.tgz
+
+   This makes npm ci fail outside Replit. Regenerate package-lock.json using the normal npm registry so the project is portable.
+
+2. PDFKit typing is still not reliably fixed. Either make @types/pdfkit install correctly from the public npm registry, or add a permanent local declaration file for pdfkit that is included by tsconfig.
+
+3. The OpenAI client is still created at import time in:
+   server/replit_integrations/audio/client.ts
+
+   This still crashes tests when no API key exists.
+
+   Replace eager OpenAI creation with a lazy getOpenAIClient() function. Missing OpenAI keys should only disable/return an error for AI routes. They must not crash imports, tests, or unrelated app startup.
+
+4. npm test currently fails with:
+   OpenAIError: Missing credentials. Please pass an apiKey, or set the OPENAI_API_KEY environment variable.
+
+   Fix the tests so basic unit tests can run without OpenAI credentials.
+
+5. The p-retry AbortError issue in:
+   server/replit_integrations/batch/utils.ts
+
+   was not fixed. It was hidden by excluding the batch folder from tsconfig.
+
+   Fix it properly:
+   import pRetry, { AbortError } from "p-retry";
+
+   Then replace pRetry.AbortError with AbortError.
+
+6. tsconfig.json currently excludes several broken integration folders:
+   server/replit_integrations/chat
+   server/replit_integrations/image
+   server/replit_integrations/batch
+   server/replit_integrations/audio/routes.ts
+   server/replit_integrations/audio/index.ts
+
+   Do not hide broken code unless it is genuinely unused. Either:
+   A) properly fix these folders, or
+   B) move unused generated scaffolding into a clearly archived folder outside the compiled server source.
+
+7. Re-run these commands from a clean install:
+
+   rm -rf node_modules
+   npm ci --no-audit --no-fund
+   npm run check
+   npm run build
+   npm test
+
+8. Do not claim completion unless all of the above pass, or unless you clearly explain which tests are integration tests requiring real credentials.
+
+Return a concise report listing:
+- files changed
+- commands run
+- exact pass/fail results
+- any features intentionally disabled because credentials are missing

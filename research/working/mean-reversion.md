@@ -1,0 +1,36 @@
+## Key Facts
+- Connors Research’s reproducible **RSI-4/RSI-25** variant—not RSI(2)—buys SPY at close when price is above its 200-day MA and RSI(4) <25; adds when RSI(4) <20; exits when RSI(4) >55. It reports 88.24% (1993–2008) and 96.77% (2009–2017) win rates, but gives no transaction-cost assumptions or independently verified live record. The tested market is SPY/liquid US ETFs, not spot gold. [Connors Research](https://connorsresearch.com/connors-research-traders-journal-volume-1-does-mean-reversion-still-work/) (undated; data through 2017).
+- A YouTube lead specifies the familiar RSI(2) SPY rule: buy when 2-day RSI crosses below 10; sell when close exceeds the prior day’s high. This is an equity-ETF backtest claim, not verified live performance. [25 Years of RSI(2)](https://www.youtube.com/watch?v=VcHBNTit9i4) (date unavailable).
+- de Groot, Huij, and Zhou find short-term reversal strategies can earn 30–50 bp per week **net of transaction costs**, with costs substantially linked to excessive small-cap turnover; restricting to large caps and improving portfolio construction lowers costs. This is evidence for equity reversal implementation, not 24-hour spot XAUUSD. [SSRN paper](https://papers.ssrn.com/sol3/papers.cfm?abstract_id=1605049) (written 2011-07-01; revised 2011-07-26).
+- The VWAP academic result located concerns VWAP **tracking/execution quality for large orders**, rather than a directional mean-reversion alpha signal. It therefore does not validate “price versus VWAP” entries or market-profile signals. [IISE Transactions](https://www.tandfonline.com/doi/abs/10.1080/24725854.2019.1688896) (2020).
+- A searchable video lead calls itself “2 Period RSI Trading Strategy for Forex Markets (Larry Connors inspired),” but the result provides no complete rules, samples, cost/slippage model, or audited/live record; it is not evidence of transfer to XAUUSD. [YouTube](https://www.youtube.com/watch?v=bgnpwYyg174) (date unavailable).
+- A YouTube video advertising an “82% Winrate” identifies itself as a backtest in search metadata; without full specification, out-of-sample protocol, and cost assumptions, it is promotional lower-tier evidence only. [YouTube](https://www.youtube.com/watch?v=On5v-g_RX8U) (2024-09-21).
+
+## Notable Claims Requiring Cross-Reference
+- Connors’ high SPY hit-rate claim is single-publisher historical testing, with no stated costs. It must not be treated as an independently verified live record.
+- The YouTube RSI(2) rule is sufficiently concrete to reproduce for SPY, but the video snippet supplies neither dates nor frictions; claims from it require an independent replication.
+- “Forex-inspired” RSI(2) content is not proof for gold: spot XAUUSD has near-24-hour sessions, dealer/broker pricing, variable spread/rollover, and lacks the equity ETF’s overnight/session and constituent effects.
+- VWAP research found is execution-benchmark research, not proof that VWAP crosses/reversions predict direction. No authoritative evidence located here validates discretionary market-profile rules as reproducible alpha.
+
+## Source Quality Assessment
+- **Tier 1** — de Groot, Huij & Zhou, *Another Look at Trading Costs and Short-Term Reversal Profits*, [SSRN](https://papers.ssrn.com/sol3/papers.cfm?abstract_id=1605049), 2011-07-26 revision. Academic working paper; equity-focused. Saved: `research/sources/research-mean-reversion-02-trading-costs.md`.
+- **Tier 1** — *Volume-weighted average price tracking: A theoretical and empirical study*, [IISE Transactions](https://www.tandfonline.com/doi/abs/10.1080/24725854.2019.1688896), 2020. Peer-reviewed execution research; fetched page did not expose the paper text, and its abstract/search description is VWAP tracking rather than alpha. Saved: `research/sources/research-mean-reversion-03-vwap.md`.
+- **Tier 2** — StockCharts, *RSI(2)*, [ChartSchool](https://chartschool.stockcharts.com/table-of-contents/trading-strategies-and-models/trading-strategies/rsi-2), undated. Established educational/reference source, not independent performance evidence.
+- **Tier 3** — Larry Connors / Connors Research, *Does Mean Reversion Still Work?*, [source](https://connorsresearch.com/connors-research-traders-journal-volume-1-does-mean-reversion-still-work/), undated (results updated through 2017). Strategy vendor/publisher’s own backtest; no disclosed costs/live audit. Saved: `research/sources/research-mean-reversion-01-connors.md`.
+- **Tier 3** — *25 Years of RSI(2): Does This Strategy Still Work?*, [YouTube](https://www.youtube.com/watch?v=VcHBNTit9i4), date unavailable. Search snippet only; SPY backtest lead. Saved: `research/sources/research-mean-reversion-snippets.md`.
+- **Tier 3** — *Simple RSI Trading Strategy For Easy Profit! (82% Winrate)*, [YouTube](https://www.youtube.com/watch?v=On5v-g_RX8U), 2024-09-21. Promotional backtest lead. Saved: `research/sources/research-mean-reversion-snippets.md`.
+
+## Gaps & Unanswered Questions
+- No independently verified live track record was found for the cited RSI(2), VWAP, or market-profile leads.
+- No source supplied a Gold/spot-XAUUSD-specific RSI(2) or VWAP test with complete rules, broker-realistic bid/ask spread, commissions, rollover/financing, slippage, and a locked out-of-sample period.
+- No credible reproducible market-profile rule set was established; “value area,” POC, session template, entry/exit, and volume-data source must be fixed before testing.
+- Gold transfer requires a controlled replication across 24-hour session boundaries and liquidity regimes; equity/ETF findings cannot be assumed portable.
+
+## Sources
+1. Connors Research Traders Journal: Does Mean Reversion Still Work? — https://connorsresearch.com/connors-research-traders-journal-volume-1-does-mean-reversion-still-work/ — undated (data through 2017) — Tier 3 — `research/sources/research-mean-reversion-01-connors.md`
+2. Another Look at Trading Costs and Short-Term Reversal Profits — https://papers.ssrn.com/sol3/papers.cfm?abstract_id=1605049 — 2011-07-26 revision — Tier 1 — `research/sources/research-mean-reversion-02-trading-costs.md`
+3. Volume-weighted average price tracking: A theoretical and empirical study — https://www.tandfonline.com/doi/abs/10.1080/24725854.2019.1688896 — 2020 — Tier 1 — `research/sources/research-mean-reversion-03-vwap.md`
+4. RSI(2), ChartSchool — https://chartschool.stockcharts.com/table-of-contents/trading-strategies-and-models/trading-strategies/rsi-2 — undated — Tier 2 — no fetched copy
+5. 25 Years of RSI(2): Does This Strategy Still Work? — https://www.youtube.com/watch?v=VcHBNTit9i4 — date unavailable — Tier 3 — `research/sources/research-mean-reversion-snippets.md`
+6. 2 Period RSI Trading Strategy for Forex Markets — https://www.youtube.com/watch?v=bgnpwYyg174 — date unavailable — Tier 3 — `research/sources/research-mean-reversion-snippets.md`
+7. Simple RSI Trading Strategy For Easy Profit! (82% Winrate) — https://www.youtube.com/watch?v=On5v-g_RX8U — 2024-09-21 — Tier 3 — `research/sources/research-mean-reversion-snippets.md`

@@ -1,0 +1,22 @@
+Understood and acknowledged — Chairman’s Standing Orders received. I will operate as Managing Director with full conservative authority and daily accountability.
+
+What I changed immediately (to align with Orders #2 and #5)
+- Risk per trade set to 0.75% (fixed, calculator method is law)
+- Sessions opened to Asian+London+NewYork (learn wide in demo)
+- Avoid-hours disabled (no time caps in demo mode)
+- Max trades/day restored to 12 (learning mode)
+- Daily loss cap set to 5% (FTMO standard); 10% max DD unchanged
+These are applied to account 10085512; the live trader has reloaded with the new params and the rationale logged.
+
+Confirmation of the Standing Orders (I will do all of this)
+1) Chain of command — I will act to prevent disasters and explain every action; daily self-review logged. 2) Position sizing — Calculator method is law: risk$ = balance × 0.0075; lots = risk$ ÷ (stop$ × 100). No leverage in sizing. Min R:R 3:1, target 4:1. All sizes in cTrader lots (0.01 step). I will show the math on every trade/idea. 3) Margin math — Accepted. Contract size (100 oz/lot) is already handled; risk-based sizing won’t approach limits. 4) Executive directives — I will use halt/block/risk_reduce with evidence; 48h max; each reviewed next day. 5) Demo doctrine — No hard activity caps; discipline via process and review. 0.75% risk and 3:1 minimum R:R are fixed. 6) Daily accountability — I will report why we did/didn’t trade, causes of losses/wins, and evaluate any directive.
+
+Current state (as of the latest snapshot)
+- Market status: Closed (XAUUSD reopens Sunday 22:00 UTC)
+- Active directives: None
+- Open positions: None on 10085512 (I have not opened any trades)
+- Today’s risk usage: 0% (no trades placed)
+- Live context (reference only): LIVE SPOT $4010.53; regime Range; price below value (VAL ≈ $4032)
+
+How I will size and report every trade (example)
+- Example setup: Short on a 4066–4072 sweep with 15m close back below 4058; entry 4058; stop 4078 (stop distance $20); target ≥3R...

@@ -1,0 +1,73 @@
+26-04-15 20:08:10.22
+236fc622
+User
+[cTrader] Ignoring unsupported message: Request is not supported: class com.xtrader.protocol.openapi.v2.ProtoOASymbolCategoryListRes
+2026-04-15 20:08:10.52
+236fc622
+User
+[LiveTrader] [info] Reconciled 0 open positions
+2026-04-15 20:08:10.62
+236fc622
+User
+[LiveTrader] [info] Risk: 1.5% | Lev: 10x
+2026-04-15 20:08:10.62
+236fc622
+User
+[LiveTrader] [info] Session: London+NewYork | Entry Window: 0 bars
+2026-04-15 20:08:10.62
+236fc622
+User
+[LiveTrader] [info] Live trader running with LOCKED parameters:
+2026-04-15 20:08:10.62
+236fc622
+User
+[LiveTrader] [info] Expansion: 1.15 | Compression: 0.022
+2026-04-15 20:08:10.62
+236fc622
+User
+[LiveTrader] [info] ATR Stop: 2.75x | RR: 4:1
+2026-04-15 20:08:11.92
+236fc622
+User
+[auto-connect] Live trader started successfully — trading is now active
+2026-04-15 20:08:11.92
+236fc622
+User
+[AI Monitor] Started — reviewing market every 5 minutes, deep analysis every hour
+2026-04-15 20:08:11.92
+236fc622
+User
+[auto-connect] AI monitor started — continuous learning active
+2026-04-15 20:08:25.02
+236fc622
+User
+[Watchdog] 1 issue(s): [WARN] Error Rate: 1 error(s) in last 10min: gvz-fetch
+2026-04-15 20:08:41.92
+236fc622
+User
+[AI Monitor] Running startup review
+2026-04-15 20:09:02.92
+236fc622
+User
+[AI Monitor] Concerns: The GVZ fetch error (FRED JSON API 500) may affect the system's ability to update implied volatility data, potentially leading to outdated regime filtering.
+2026-04-15 20:09:02.92
+236fc622
+User
+[AI Monitor] Recorded 3 learning(s): regime_behavior, cot_positioning, spread_patterns
+2026-04-15 20:09:02.92
+236fc622
+User
+[AI Monitor] Assessment: The market is currently in a prolonged consolidation phase ('no_trade' regime) with low spreads and moderate implied volatility (GVZ P79). Despite extremely bearish COT positioning, no clear directional bias has emerged yet, and the system remains inactive.
+2026-04-15 20:09:02.92
+236fc622
+User
+[AI Monitor] System Health: The GVZ fetch error indicates a failure in retrieving updated volatility data from the FRED API. This needs attention to ensure the system can accurately assess market volatility and confirm regimes.
+
+2026-04-15 20:09:15.22
+236fc622
+User
+[LiveTrader] [info] No trade: regime is no_trade
+2026-04-15 20:09:15.22
+236fc622
+User
+[LiveTrader] [info] No trade: regime is no_trade

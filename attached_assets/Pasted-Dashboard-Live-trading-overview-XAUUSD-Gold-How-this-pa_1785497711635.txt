@@ -1,0 +1,364 @@
+Dashboard
+Live trading overview — XAUUSD Gold
+How this page works
+XAU/USD
+$4054.83
+-2.07 (-0.05%)
+Run Backtest
+Analyze Market
+XAUUSD Market
+OPEN
+Sydney
+10:00 PM–07:00 AM
+Tokyo
+01:00 AM–10:00 AM
+London
+08:00 AM–05:00 PM
+New York
+02:00 PM–11:00 PM
+Account Info
+Switch
+cTrader ID
+47929967
+Login
+10085512
+Balance
+$96,991.56
+Leverage
+1:100(config)
+Bid / Ask
+4054.43 / 4054.53 (10.0c)
+XAUUSD Live
+$4054.83
+-2.07 (-0.051%)
+
+Daily P&L
++$26.75
+1 trade today
+Account P&L
+$-3008.44
+28 all-time trades
+Current Regime
+Trend
+Regime: trend
+Open Positions
+0
+No open trades
+Trades Today
+1
+12 this week
+Monthly P&L
+$-3336.47
+28 trades this month
+Consec. Losses
+0
+Within limits
+Bot Status
+Running
+cTrader connected
+Bot Report Card
+How well the bot is grading itself
+43
+/100
+Grade D · Finding its feet
+2-day win streak
++2 vs before today
+Building momentum — 2 green days back to back.
+
+Profitability
+-3.3% return · 13/40
+Win quality
+32% win rate · 13/25
+Risk control
+3.9% max drawdown (cap 10%) · 12/20
+Consistency
+4/8 green days · 4/15
+28 closed trades
+32.1% win rate
+-3.34% return
+3.89% max DD
+V10 Full Throttle
+Active strategy · 750% return · 88.9% WR · 10% DD (backtest baseline)
+Scout: adaptive
+14 tweaks
+ATR Stop
+2.3
+was 2
+Compression
+0.06
+was 0.008
+Expansion
+1.01
+was 1.06
+Range Bars
+5
+was 6
+Midpoint Band
+0.01
+was 0.08
+Entry Window
+0
+was 2
+Wick Ratio
+0.3
+was 0.35
+Session
+All
+was London
+Risk %
+0.25
+was 10
+Max Daily Loss %
+5
+was 8
+Max Consec. Losses
+2
+was 6
+Max Trades/Day
+10
+was 7
+Leverage
+100
+Max DD %
+10
+R:R
+1.1
+was 4
+Trailing Stop
+OFF
+was ON
+Trail Trigger (R)
+1.5
+GVZ (Gold VIX)
+24.64
+Percentile: 46%
+Analyst Consensus (4-Source)
+NO CONSENSUS
+2🟢 / 0🔴 / 2🟡
+Refresh
+GoldViewFX
+neutral
+ProjectSyndicate
+neutral
+VasilyTrader
+bullish
+UnitedSignals
+bullish
+Recent Bot Activity
+Latest trading bot log entries
+12:30:32 PM[info] [SR] Warming up: 1/2 completed 15-min bars
+12:21:32 PM[info] Session: All | Entry Window: 0 bars
+12:21:32 PM[info] Risk: 0.25% | Lev: 100x
+12:21:32 PM[info] ATR Stop: 2.3x | RR: 1.1:1
+12:21:32 PM[info] Expansion: 1.01 | Compression: 0.06
+12:21:32 PM[info] Live trader running with LOCKED parameters:
+12:21:30 PM[info] Reconciled 0 open positions
+12:21:28 PM[info] Seeded price from last cached spot: $4056.89
+12:21:28 PM[regime] Regime changed: no_trade → trend (price=4056.89, range=4060.27-4119.46, atrH4=28.12, avgAtr=22.62, bbw=0.0131)
+12:21:26 PM[info] First live price received: $4056.89 — reclassifying regime
+12:21:26 PM[info] Trendbar subscription active
+12:21:26 PM[info] Spot subscription active
+12:21:26 PM[info] Loaded 8281 H1, 2079 H4, 635 Daily bars
+12:21:26 PM[info] Trade history from DB: 1 today, 28 all time
+12:21:26 PM[info] Restored P&L from DB: daily=$26.75, total=$-3336.47, balance=$93655.09
+XAUUSD Strategy Chart
+TREND
+H1
+H4
+100
+200
+300
+500
+Levels
+SMA
+
+■ Resistance: $4119.46
+■ Support: $4050.33
+■ Mid: $4084.9
+■ D.EMA50: $4142.98
+— SMA50
+— SMA200
+ATR: $19.06 | SL: $52.42 | TP: $209.67
+Today's Plan
+1m
+15m
+1H
+4H
+1D
+
+No active setup — bot is watching the market live.
+$4055.97
+AI Decision Stream
+LIVE
+
+Why the bot enters or skips each check — updates automatically.
+
+SKIPPED
+no_trade
+$4055.68
+10:15:23 AM
+No valid entry signal (RSI / setup conditions not met)
+SKIPPED
+no_trade
+$4063.48
+10:00:37 AM
+No valid entry signal (RSI / setup conditions not met)
+TRADE LOST
+BUY
+$-4.33
+no_trade
+$4058.95
+09:45:39 AM
+Entry filled and closed at a loss.
+SKIPPED
+no_trade
+$4084.43
+07:30:20 AM
+No valid entry signal (RSI / setup conditions not met)
+SKIPPED
+no_trade
+$4081.26
+07:15:19 AM
+No valid entry signal (RSI / setup conditions not met)
+SKIPPED
+no_trade
+$4074.11
+07:00:21 AM
+No valid entry signal (RSI / setup conditions not met)
+SKIPPED
+no_trade
+$4075.95
+06:45:20 AM
+No valid entry signal (RSI / setup conditions not met)
+SKIPPED
+no_trade
+$4075.77
+04:30:55 AM
+No valid entry signal (RSI / setup conditions not met)
+SKIPPED
+no_trade
+$4082.08
+03:15:53 AM
+No valid entry signal (RSI / setup conditions not met)
+SKIPPED
+no_trade
+$4084.39
+03:00:56 AM
+No valid entry signal (RSI / setup conditions not met)
+SKIPPED
+no_trade
+$4109.37
+Jul 30, 11:45 PM
+Too many losses in a row — pausing to protect capital
+SKIPPED
+no_trade
+$4108.20
+Jul 30, 11:30 PM
+Too many losses in a row — pausing to protect capital
+SKIPPED
+no_trade
+$4107.67
+Jul 30, 11:15 PM
+Too many losses in a row — pausing to protect capital
+SKIPPED
+no_trade
+$4103.78
+Jul 30, 11:00 PM
+Too many losses in a row — pausing to protect capital
+SKIPPED
+no_trade
+$4103.78
+Jul 30, 10:45 PM
+Daily rollover period — broker spreads widen, sitting out
+SKIPPED
+no_trade
+$4103.78
+Jul 30, 10:30 PM
+Daily rollover period — broker spreads widen, sitting out
+SKIPPED
+no_trade
+$4103.78
+Jul 30, 10:15 PM
+Daily rollover period — broker spreads widen, sitting out
+SKIPPED
+no_trade
+$4103.78
+Jul 30, 10:00 PM
+Daily rollover period — broker spreads widen, sitting out
+SKIPPED
+no_trade
+$4103.57
+Jul 30, 09:45 PM
+Too many losses in a row — pausing to protect capital
+SKIPPED
+no_trade
+$4110.22
+Jul 30, 09:30 PM
+Too many losses in a row — pausing to protect capital
+SKIPPED
+no_trade
+$4114.76
+Jul 30, 09:15 PM
+Too many losses in a row — pausing to protect capital
+SKIPPED
+no_trade
+$4110.43
+Jul 30, 09:00 PM
+A position is already open
+SKIPPED
+no_trade
+$4112.27
+Jul 30, 08:45 PM
+A position is already open
+TRADE LOST
+SELL
+$-7.74
+no_trade
+$4113.40
+Jul 30, 08:30 PM
+Entry filled and closed at a loss.
+SKIPPED
+no_trade
+$4104.15
+Jul 30, 08:15 PM
+A position is already open
+SKIPPED
+no_trade
+$4099.65
+Jul 30, 08:00 PM
+A position is already open
+SKIPPED
+no_trade
+$4105.28
+Jul 30, 07:15 PM
+A position is already open
+SKIPPED
+no_trade
+$4105.30
+Jul 30, 06:45 PM
+A position is already open
+SKIPPED
+no_trade
+$4101.91
+Jul 30, 06:30 PM
+A position is already open
+SKIPPED
+no_trade
+$4105.35
+Jul 30, 06:15 PM
+A position is already open
+TradingView Analysis
+Goldviewfx
+Refresh
+GOLD: Bullish Continuation &amp; Long Trade for TRADENATION:XAUUSD by UnitedSignals
+just now
+https://www.tradingview.com/x/2aVcvP4K/ GOLD - Classic bullish formation - Our team expects pullback SUGGESTED TRADE: Swing Trade Long GOLD Entry - 4026.9 Sl - 4019.4 Tp - 4044.0 Our Risk - 1% Start protection of your profits from lower levels Disclosure: I am part of Trade Nation's Influencer program and receive a monthly fee for using their TradingView charts in my analysis. ❤️Please, support our work with like & comment!❤️
+
+GOLD: Bearish Continuation &amp; Short Signal for TRADENATION:XAUUSD by UnitedSignals
+just now
+https://www.tradingview.com/x/ibRagIeB/ GOLD - Classic bearish formation - Our team expects pullback SUGGESTED TRADE: Swing Trade Short GOLD Entry - 4076.4 Sl - 4092.8 Tp - 4048.2 Our Risk - 1% Start protection of your profits from lower levels Disclosure: I am part of Trade Nation's Influencer program and receive a monthly fee for using their TradingView charts in my analysis. ❤️Please, support our work with like & comment!❤️
+
+GOLD (XAUUSD): Bullish Move From Demand Zone for TRADENATION:XAUUSD by VasilyTrader
+just now
+https://www.tradingview.com/x/K5uyW0Pj/ Gold respected a strong intraday demand zone. I see a buying imbalance candle on a 4h time frame. I think that the price will rise and reach 4104 level soon. ❤️Please, support my work with like, thank you!❤️ I am part of Trade Nation's Influencer program and receive a monthly fee for using their TradingView charts in my analysis.
+

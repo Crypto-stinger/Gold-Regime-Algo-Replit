@@ -1,0 +1,26 @@
+All trading parameters — editable by you and the AI advisor. Changes apply to live trading immediately.
+
+How this page works
+Reset
+Save & Apply
+AI Proposals Pending Review
+4
+The AI has proposed parameter changes. Review and approve or reject.
+Removing the peak-hours gate restores trade flow for the learning phase while keeping risk controlled. Baseline with peak-hours ON produced 0 trades over 2026-01-01 → 2026-07-01. With peak-hours OFF (all else identical), the strategy executed 2 trades with +5.83% return, 2.01% DD, 50% WR, PF 3.69 — a clean improvement in opportunity and outcomes. We keep the rollover avoid-hours [21–00] to mitigate execution hazards. This change aligns with your directive to allow trading at will during the learning phase without breaching hard limits.
+peakHoursEnabled: true → false
+Return: 0.0% → 5.8%
+PF: 0.00 → 3.69
+Win: 0.0% → 50.0%
+Approve
+Reject
+Goal: increase daily win consistency and move toward higher compounding without breaching risk limits. Evidence from controlled backtests on 2026-01-01 → 2026-07-01 with realistic costs (spread 0.30, slippage 0.10) shows that limiting entries to the historically best UTC hours [7, 11, 17, 18] and blocking rollover/illiquid hours [21, 22, 23, 0] materially improved edge. Baseline (current locked-style with avoid/peak off): 16.17% return, 6.91% DD, 37.5% WR, PF 2.35 (16 trades). Proposed (same core strategy, 2% risk, best hours only): 22.07% return, 3.94% DD, 50% WR, PF 3.82 (10 trades), Return/DD from 2.34 → 5.60. This aligns with the user’s desire for more green days and faster compounding while keeping max DD well under 25%. No change to the proven core: RR 4:1, ATR stop 2.75x, London+NY sessions, partial at 1.6R with BE and ATR trail preserved. The change is purely time-filtering plus modest risk lift from 1.5% → 2% that the DD profile comfortably supports.
+riskPerTradePct: 1.5 → 2
+avoidHoursEnabled: false → true
+avoidHoursUTC: [9,12,21,22,23,0] → [21,22,23,0]
+peakHoursEnabled: false → true
+peakHoursUTC: [7,8,9,13,14,15] → [7,11,17,18]
+Return: 16.2% → 22.1%
+PF: 2.35 → 3.82
+Win: 37.5% → 50.0%
+Approve
+Reject

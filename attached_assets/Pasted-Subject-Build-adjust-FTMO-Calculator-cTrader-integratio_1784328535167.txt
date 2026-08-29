@@ -1,0 +1,65 @@
+Subject: Build/adjust FTMO Calculator + cTrader integration for XAUUSD (Account 10085512)
+
+Objective
+- Provide a simple, reliable lot-sizing and P/L calculator tailored to XAUUSD that I can call programmatically before every order on cTrader demo account 10085512.
+- Return precise lot size, dollar risk, margin used, SL/TP prices given our risk %, stop distance, and R multiples. Also return a P/L vs price curve for quick visualization.
+- Use cTrader Open API for live account/market metadata so no hard‑coded assumptions drift out of sync.
+
+Scope
+- Platform: cTrader (account 10085512 only; all others out of bounds).
+- Symbol focus: XAUUSD (spot gold).
+- Mode: Demo now; production later with the same interfaces.
+
+1) cTrader Open API connection (read-only)
+- Connect to account 10085512; expose: - Account: balance, equity, freeMargin, usedMargin, leverage, base currency, min lot, lot step. - Symbol (XAUUSD) metadata: contractSize (expect 100 oz/lot), tickSize, tickValue, price precision, minStopDistance, margin requirement per lot (or derive from leverage). - Live market: bid/ask, mid price, spread, commission per lot (if any).
+- Precision we expect (but please fetch programmatically): price to 2 decimals; lot step 0.01; 1.00 lot = 100 oz; $1 move at 1.00 lot = $100; typical spread $0.20–$0.50.
+
+2) Calculator API (REST, JSON)
+- Endpoint: POST /xau-calc
+- Inputs (JSON): - balance: number (e.g., 99978) - riskPct: number (e.g., 0.5 for 0.5%) - side: "buy" | "sell" - entryPrice: number (planned entry) - stopPrice: number - rewardRatio: number (e.g., 3.0) OR takeProfitPrice: number (allow either) - symbol: "XAUUSD" - leverage: number (e.g., 100) - costs: { spread: number, slippage: number, commissionPerLot: number }  // apply half-spread against entry and exit - meta (optional override; else fetch from cTrader): { contractSize, pricePrecision, minLot, lotStep, minStopDistance }
+- Required calculations: - stopDistanceUSD = |entryPrice − stopPrice| - rawLots = (balance × riskPct/100) ÷ (stopDistanceUSD × contractSize × $1/oz at 1 lot [$100 per $1 move]) - recommendedLots = floor(rawLots to lotStep), ensuring ≥ minLot and stopDistance ≥ minStopDistance - dollarRisk = recommendedLots × contractSize × stopDistanceUSD - marginUsed = (entryPrice × contractSize × recommendedLots) ÷ leverage - freeMarginPost = freeMargin − marginUsed (if freeMargin provided) or estimate from balance - pipValue/tick math using tickSize/tickValue - takeProfitPrice if rewardRatio provided: TP = entryPrice ± (rewardRatio × stopDistanceUSD) signed by side - breakeven levels including costs (spread/slippage/commission)
+- Outputs (JSON): - recommendedLots, dollarRisk, stopDistanceUSD, marginUsed, freeMarginPost - entryPrice, stopPrice, takeProfitPrice, rewardRatio - pipValue/tickValue, pricePrecision, lotStep - costAdjustedEntry/Exit and breakeven - rMultipleAtTP, rMultipleAtCustomPrices (optional array) - plot: [{ price, pnl }] over a ±$100 range around entry (1.00 steps), applying costs
+
+Example request
+{ "balance": 99978, "riskPct": 0.5, "side": "sell", "entryPrice": 4058.00, "stopPrice": 4078.00, "rewardRatio": 2.5, "symbol": "XAUUSD", "leverage": 100, "costs": { "spread": 0.30, "slippage": 0.10, "commissionPerLot": 0.0 }
+}
+
+Example response (abbrev)
+{ "recommendedLots": 0.20, "dollarRisk": 500.00, "stopDistanceUSD": 20.00, "marginUsed": 8116.00, "entryPrice": 4058.00, "stopPrice": 4078.00, "takeProfitPrice": 4018.00, "rMultipleAtTP": 2.0, "plot": [{ "price": 4018.0, "pnl": +1000.0 }, { "price": 4078.0, "pnl": -500.0 }, ...]
+}
+
+3) P/L graph UI (optional but helpful)
+- Inputs: same fields as API (prefill from last API call).
+- Chart: P/L vs price over ±$100; mark SL, entry, TP, and breakeven including costs.
+- Show daily profit lock line at +1.2% of balance (e.g., $1,200 on $100k).
+
+4) Rounding and safeguards
+- Always round lots DOWN to the nearest lotStep to stay under risk.
+- Validate stopDistance ≥ minStopDistance; if not, return an error explaining the minimum.
+- Return a warning if freeMarginPost < 3× dollarRisk (buffer).
+- Return a warning if daily realized P&L ≥ +1.2% (profit lock) or if realized drawdown would exceed −1.5% (daily stop).
+
+5) Security and access
+- Require an API key in header X-API-Key; I’ll store it as an environment secret.
+- CORS allowlist our Replit domain.
+- Log every request/response with timestamp and a calcId; persist last 100 entries for audit.
+
+6) Tests (please include)
+- Test A: balance 100000, risk 0.5%, stop $25 → recLots 0.20, dollarRisk ≈ $500.
+- Test B: balance 100000, risk 0.5%, stop $30 → recLots 0.17 (rounded down from 0.166…), dollarRisk ≈ $510.
+- Test C: costs applied: sell with 0.30 spread and 0.10 slippage shifts breakeven correctly by half-spread on entry/exit.
+
+7) Delivery
+- Swagger/OpenAPI JSON for /xau-calc.
+- One-page UI for manual use.
+- Environment variables: CTRADER_ACCOUNT_ID=10085512, CTRADER_API_KEY, CALC_API_KEY.
+- Short README with install/run and field definitions.
+
+Notes on usage philosophy (for our demo phase)
+- We’ll run many calc calls and experiments, but still obey the prop-safe guardrails when placing demo trades (0.5%/trade, daily profit lock +1.2%, daily stop −1.5%). The calculator just ensures we size perfectly; I’ll try variations in entries/exits and management, not in oversizing risk.
+
+End of brief.
+
+If the agent can add one more thing: expose a quick “scenario pack” field so I can save presets (e.g., “Reversal 25$ stop, RR 3.0” → autoloads risk 0.5%, stop 25, RR 3). That speeds up execution.
+
+Once your agent confirms, I’ll start using it on every order and log the calcId with each trade so we can audit sizing vs outcome line-by-line.

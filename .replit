@@ -1,0 +1,206 @@
+modules = ["nodejs-20", "web", "dotnet-8.0", "python-3.11", "postgresql-16"]
+run = "npm run dev"
+hidden = [".config", ".git", "generated-icon.png", "node_modules", "dist"]
+
+[nix]
+channel = "stable-24_05"
+
+[[ports]]
+localPort = 5000
+externalPort = 80
+
+[[ports]]
+localPort = 5055
+externalPort = 3000
+
+[env]
+PORT = "5000"
+
+[deployment]
+deploymentTarget = "vm"
+run = ["npm", "run", "start"]
+build = ["npm", "run", "build"]
+
+[workflows]
+runButton = "Project"
+
+[[workflows.workflow]]
+name = "Project"
+mode = "parallel"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "Start application"
+
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "test-learned-edge"
+
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "test-swing-label"
+
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "test-locked-param-allowlists"
+
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "test-source-reliability-publish-time"
+
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "test-stale-knowledge-alarm"
+
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "test-param-safety"
+
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "test-loss-streak"
+
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "test-publish-time"
+
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "test-runner-manage-positions"
+
+[[workflows.workflow]]
+name = "Start application"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "npm run dev"
+waitForPort = 5000
+
+[[workflows.workflow]]
+name = "test-learned-edge"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "npx tsx server/__tests__/learned-edge.test.ts"
+
+[workflows.workflow.metadata]
+isValidation = true
+
+[[workflows.workflow]]
+name = "test-swing-label"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "npx tsx server/__tests__/swing-label.test.ts"
+
+[workflows.workflow.metadata]
+isValidation = true
+
+[[workflows.workflow]]
+name = "test-locked-param-allowlists"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "npx tsx server/__tests__/locked-param-allowlists.test.ts"
+
+[workflows.workflow.metadata]
+outputType = "console"
+
+[[workflows.workflow]]
+name = "test-source-reliability-publish-time"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "npx tsx server/__tests__/source-reliability-publish-time.test.ts"
+
+[workflows.workflow.metadata]
+isValidation = true
+
+[[workflows.workflow]]
+name = "test-stale-knowledge-alarm"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "npx tsx server/__tests__/stale-knowledge-alarm.test.ts"
+
+[workflows.workflow.metadata]
+isValidation = true
+
+[[workflows.workflow]]
+name = "test-param-safety"
+author = "agent"
+
+[workflows.workflow.metadata]
+outputType = "console"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "npx tsx server/__tests__/param-safety.test.ts && npx tsx server/__tests__/news-guard.test.ts && npx tsx server/__tests__/news-guard-parity.test.ts && NODE_ENV=test npx tsx server/__tests__/econ-calendar.test.ts"
+
+[[workflows.workflow]]
+name = "test-loss-streak"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "npx tsx server/__tests__/loss-streak.test.ts"
+
+[workflows.workflow.metadata]
+outputType = "console"
+
+[[workflows.workflow]]
+name = "test-publish-time"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "NODE_ENV=test npx tsx server/__tests__/publish-time-parser.test.ts && npx tsx server/__tests__/publish-time-coverage.test.ts"
+
+[workflows.workflow.metadata]
+outputType = "console"
+
+[[workflows.workflow]]
+name = "test-runner-manage-positions"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "npx tsx server/__tests__/runner-manage-positions.test.ts"
+
+[workflows.workflow.metadata]
+outputType = "console"
+
+[objectStorage]
+defaultBucketID = "replit-objstore-0ee432ca-1b87-499c-bd45-caf6b4efee19"
+
+[agent]
+integrations = ["javascript_openai_ai_integrations:2.0.0", "javascript_log_in_with_replit:2.0.0"]
+
+[userenv]
+
+[userenv.shared]
+CTRADER_AUTO_TRADE = "true"
+CTRADER_ACCOUNT_ID = "10085512"
+
+[userenv.production]
+LEARNING_ENABLED = "true"
+
+[postMerge]
+path = "scripts/post-merge.sh"
+timeoutMs = 20000
+
+[[workflows.workflow]]
+name = "test-multi-symbol"
+mode = "sequential"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "NODE_ENV=test npx tsx server/__tests__/multi-symbol.test.ts && NODE_ENV=test npx tsx server/__tests__/watchlist-prices.test.ts"

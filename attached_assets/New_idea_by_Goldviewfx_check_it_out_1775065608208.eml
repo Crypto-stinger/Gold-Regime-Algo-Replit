@@ -1,0 +1,778 @@
+Delivered-To: nigelp666@gmail.com
+Received: by 2002:ac8:70d9:0:b0:509:48f2:4413 with SMTP id g25csp203004qtp;
+        Wed, 1 Apr 2026 08:20:36 -0700 (PDT)
+X-Received: by 2002:a05:701b:2311:b0:12b:ebb8:d708 with SMTP id a92af1059eb24-12bebb8d9a8mr353707c88.20.1775056836346;
+        Wed, 01 Apr 2026 08:20:36 -0700 (PDT)
+ARC-Seal: i=1; a=rsa-sha256; t=1775056836; cv=none;
+        d=google.com; s=arc-20240605;
+        b=RWH7PbPNp4C8OPQSO+2NJjJvHwy6Mk2XWj4xeP9FKVBHPL+eZrJfl6o4rLM3lmwUEa
+         ePrLmbYc7Ah0I5iYbuo9qkMi88ZkMCfkiFAdQhnMCL+SxjCngopuQh+a4CiCE00HlJAz
+         mC4Ole7lyZOJV/RCcdSLhwC1MLH7Yw8XYSaEcP+mCWdcH1Ms6ru+rcxIYuhsO8IPdd6z
+         Lx4twgulU0uYF2vVXAOPbnBu0D8pWT56hAfTluCrHT8se9rLBOj+1eqrT6wsKI4KUEmV
+         vBUqnu6AhwySS/mFEP6V/eXvPWLSK/9AbXXy8LJ1BdOad0/8ucGRH2h5x5al7e0Ilmw8
+         upnQ==
+ARC-Message-Signature: i=1; a=rsa-sha256; c=relaxed/relaxed; d=google.com; s=arc-20240605;
+        h=message-id:original-message-id:date:to:from:subject
+         :content-transfer-encoding:mime-version:feedback-id:dkim-signature;
+        bh=UIbxYO42HhVrjMMmbn78S8+3gYLVSYpDX0fb3ENmiCk=;
+        fh=ClBZ3bSKjltR1ewLK28MMyR6CM9PHDbt04uOrsbec+Y=;
+        b=VLRK9Em3aRAQ4R1g+tGFOituoC1Q1YJNtdQnDGrr9ek7x4ZcODpwSA8hpH8kXl69dD
+         nrkwpMX0pyEi0GJIOls5exwTaN2PdR2bPUbdM7BIUUGkDniL+nTEAYVyl+rIjB540hDY
+         qJ9L9TekHLuAcs36Vi6DJUu3RUjZ2vgBtdp/bzx2rFubTw04AaWXiQhzvGegge9SOJ60
+         Zf1hvUbc6vzL2OJmopFjnpHAxrBBf9Foh7+WZHBzOpBM/j6TonEBPxd0sn/4bOXysh7N
+         lSAEFpInCVQcxSXEpCWESNIUCsjKC7pFjyykmyAbkP7FmrRlgBp5ISbV8uAKemv8NR60
+         15Eg==;
+        dara=google.com
+ARC-Authentication-Results: i=1; mx.google.com;
+       dkim=pass header.i=@mta1.tradingview.com header.s=mail header.b=eRNdG1aq;
+       spf=pass (google.com: domain of noreply@tradingview.com designates 216.181.19.24 as permitted sender) smtp.mailfrom=noreply@tradingview.com;
+       dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=tradingview.com
+Return-Path: <noreply@tradingview.com>
+Received: from s-09.mta1.tradingview.com (s-09.mta1.tradingview.com. [216.181.19.24])
+        by mx.google.com with ESMTPS id a92af1059eb24-12bedee3ecasi376060c88.40.2026.04.01.08.20.35
+        for <nigelp666@gmail.com>
+        (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384 bits=256/256);
+        Wed, 01 Apr 2026 08:20:36 -0700 (PDT)
+Received-SPF: pass (google.com: domain of noreply@tradingview.com designates 216.181.19.24 as permitted sender) client-ip=216.181.19.24;
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@mta1.tradingview.com header.s=mail header.b=eRNdG1aq;
+       spf=pass (google.com: domain of noreply@tradingview.com designates 216.181.19.24 as permitted sender) smtp.mailfrom=noreply@tradingview.com;
+       dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=tradingview.com
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; s=mail; d=mta1.tradingview.com;
+ h=Content-Type:MIME-Version:Content-Transfer-Encoding:Subject:From:To:Date:
+ Message-ID; t=1775056836; q=dns/txt;
+ bh=UIbxYO42HhVrjMMmbn78S8+3gYLVSYpDX0fb3ENmiCk=;
+ b=eRNdG1aqZ3pJAuM+uujorzOEUXBmlC1VKkHKh5C349lXVaej2L7Npzf0ucL5WANNt5Te7Wevh3d3
+   kips8VW0ILO4dn1pcZBmzeEMaCGDNBig/xxz6MgfinMsgvQjDJ+CPuYppHmAVB10Oqxc9p1A+hP6
+   ZuMk6kVZm6FgoJ+5QVNyYlzoOF1my72DEb69iPRkz1yf6dAZxlSZwzZyEP0XVV5JXKiin9Z423PB
+   b9Mycb6UdzSk/ULjGvoByqabp3IVRnQn0MGy8gLIR3SCb+PuWOkOIA4DxIPv7UTQhe5ApILJ7zVq
+   Ab/ogJYdeun4xPRxYIUSz93UcUJiwHu8RkxVKA==
+X-MTA-Outgoing: 2026.04.01-1-11
+Feedback-ID: ::vmta1:TradingviewMTA
+Content-Type: text/html; charset="utf-8"
+MIME-Version: 1.0
+Content-Transfer-Encoding: quoted-printable
+Subject: =?utf-8?q?New_idea_by_Goldviewfx_=E2=80=94_check_it_out?=
+From: TradingView <noreply@tradingview.com>
+To: nigelp666@gmail.com
+Date: Wed, 01 Apr 2026 15:20:00 -0000
+Original-Message-ID: 
+ <177505680006.11640.15600811205581035447@prod-frontend-web-b-17.prod>
+Message-ID: <177505680006.11640.18293539349016231923@pmta-int-nlb.xtools.tv>
+
+<!DOCTYPE html>
+<html xmlns=3D"http://www.w3.org/1999/xhtml" xmlns:v=3D"urn:schemas-microso=
+ft-com:vml" xmlns:o=3D"urn:schemas-microsoft-com:office:office">
+  <head>
+    <title>
+     =20
+    </title>
+    <!--[if !mso]><!-->
+    <meta http-equiv=3D"X-UA-Compatible" content=3D"IE=3Dedge">
+    <!--<![endif]-->
+    <meta http-equiv=3D"Content-Type" content=3D"text/html; charset=3DUTF-8=
+">
+    <meta name=3D"viewport" content=3D"width=3Ddevice-width, initial-scale=
+=3D1">
+    <style type=3D"text/css">
+      #outlook a { padding:0; }
+      body { margin:0;padding:0;-webkit-text-size-adjust:100%;-ms-text-size=
+-adjust:100%; }
+      table, td { border-collapse:collapse;mso-table-lspace:0pt;mso-table-r=
+space:0pt; }
+      img { border:0;height:auto;line-height:100%; outline:none;text-decora=
+tion:none;-ms-interpolation-mode:bicubic; }
+      p { display:block;margin:13px 0; }
+    </style>
+    <!--[if mso]>
+    <noscript>
+    <xml>
+    <o:OfficeDocumentSettings>
+      <o:AllowPNG/>
+      <o:PixelsPerInch>96</o:PixelsPerInch>
+    </o:OfficeDocumentSettings>
+    </xml>
+    </noscript>
+    <![endif]-->
+    <!--[if lte mso 11]>
+    <style type=3D"text/css">
+      .mj-outlook-group-fix { width:100% !important; }
+    </style>
+    <![endif]-->
+   =20
+      <!--[if !mso]><!-->
+        <link href=3D"https://fonts.googleapis.com/css?family=3DRoboto:300,=
+400,500,700" rel=3D"stylesheet" type=3D"text/css">
+<link href=3D"https://fonts.googleapis.com/css?family=3DUbuntu:300,400,500,=
+700" rel=3D"stylesheet" type=3D"text/css">
+        <style type=3D"text/css">
+          @import url(https://fonts.googleapis.com/css?family=3DRoboto:300,=
+400,500,700);
+@import url(https://fonts.googleapis.com/css?family=3DUbuntu:300,400,500,70=
+0);
+        </style>
+      <!--<![endif]-->
+
+   =20
+   =20
+    <style type=3D"text/css">
+      @media only screen and (min-width:480px) {
+          .mj-column-per-100 { width:100% !important; max-width: 100%; }
+.mj-column-per-50 { width:50% !important; max-width: 50%; }
+      }
+    </style>
+    <style media=3D"screen and (min-width:480px)">
+        .moz-text-html .mj-column-per-100 { width:100% !important; max-widt=
+h: 100%; }
+.moz-text-html .mj-column-per-50 { width:50% !important; max-width: 50%; }
+    </style>
+   =20
+    <style type=3D"text/css">
+
+   =20
+   =20
+            @media only screen and (max-width:480px) {
+              table.mj-full-width-mobile { width: 100% !important; }
+              td.mj-full-width-mobile { width: auto !important; }
+            }
+    </style>
+    <style type=3D"text/css">:root {
+				color-scheme: light dark;
+				supported-color-schemes: light dark;
+			}
+
+			.main-container {
+				background-color: #fff !important;
+				padding-bottom: 20px;
+			}
+			.main-title {
+				font-family: -apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto,=
+ Ubuntu, sans-serif;
+				font-size: 36px;
+				line-height: 44px;
+				font-weight: 590;
+				color: #000 !important;
+			}
+
+			.regular-text, .regular-text *  {
+				color: #000 !important;
+			}
+
+			[data-ogsc] .main-container { background-color: #fff !important; }
+			[data-ogsc] .square-btn a { background-color: #010101  !important; color=
+: #F5F5F5 !important; }
+			[data-ogsc] .main-title, .regular-text, .regular-text * { color: #000 !i=
+mportant; }
+
+			@media (prefers-color-scheme: dark ) {
+				.main-container { background-color: #000 !important; }
+				.square-btn a { background-color: #F5F5F5 !important; color: #010101 !i=
+mportant; }
+				.main-title, .regular-text, .regular-text * { color: #FEFEFE !important=
+; }
+			}
+
+			@media only screen and (max-width: 500px) {
+				div.main-container > table > tbody > tr > td {
+					padding-left: 20px !important;
+					padding-right: 20px !important;
+				}
+			}</style>
+    <meta content=3D"light dark" name=3D"color-scheme">
+<meta content=3D"light dark" name=3D"supported-color-schemes">
+
+
+  </head>
+  <body style=3D"word-spacing:normal;">
+   =20
+    <div class=3D"main-container" style=3D""><!--[if mso | IE]>
+            <table
+              align=3D"center" border=3D"0" cellpadding=3D"0" cellspacing=
+=3D"0" class=3D"main-container-outlook" style=3D"width:680px" width=3D"680"
+            >
+              <tr>
+                <td style=3D"line-height:0px;font-size:0px;mso-line-height-=
+rule:exactly;">
+            <![endif]-->
+        <div class=3D"main-container" style=3D"margin:0px auto;max-width:68=
+0px">
+       =20
+        <table align=3D"center" border=3D"0" cellpadding=3D"0" cellspacing=
+=3D"0" role=3D"presentation" style=3D"width:100%">
+          <tbody>
+            <tr>
+              <td style=3D"direction:ltr;font-size:0px;padding:0 40px;text-=
+align:center">
+                <!--[if mso | IE]>
+                  <table role=3D"presentation" border=3D"0" cellpadding=3D"=
+0" cellspacing=3D"0">
+               =20
+              <tr>
+           =20
+                <td align=3D"" style=3D"vertical-align:top;width:600.0px">
+              <![endif]-->
+                <div class=3D"mj-column-per-100 mj-outlook-group-fix" style=
+=3D"font-size:0px;text-align:left;direction:ltr;display:inline-block;vertic=
+al-align:top;width:100%">
+                <table border=3D"0" cellpadding=3D"0" cellspacing=3D"0" rol=
+e=3D"presentation" style=3D"vertical-align:top" width=3D"100%">
+            <tbody>
+                <tr>
+              <td style=3D"font-size:0px;word-break:break-word">
+                <div style=3D"height:24px;line-height:24px">&#8202;</div>
+              </td>
+            </tr><tr>
+              <td align=3D"center" style=3D"font-size:0px;padding:10px 25px=
+;word-break:break-word">
+               =20
+          <table border=3D"0" cellpadding=3D"0" cellspacing=3D"0" role=3D"p=
+resentation" style=3D"border-collapse:collapse;border-spacing:0px">
+            <tbody>
+              <tr>
+                <td style=3D"width:190px">
+                  <a href=3D"https://snowplow-pixel.tradingview.com/com.tra=
+dingview/redirect?u=3Dhttps%3A%2F%2Fwww.tradingview.com%2F&amp;e=3Due&amp;u=
+e_px=3DeyJzY2hlbWEiOiAiaWdsdTpjb20uc25vd3Bsb3dhbmFseXRpY3Muc25vd3Bsb3cvdW5z=
+dHJ1Y3RfZXZlbnQvanNvbnNjaGVtYS8xLTAtMCIsICJkYXRhIjogeyJzY2hlbWEiOiAiaWdsdTp=
+jb20udHJhZGluZ3ZpZXcvZW1haWxfY2xpY2svanNvbnNjaGVtYS8xLTAtMCIsICJkYXRhIjogey=
+JtaWQiOiAiPDE3NzUwNTY4MDAwNi4xMTY0MC4xODI5MzUzOTM0OTAxNjIzMTkyM0BwbXRhLWlud=
+C1ubGIueHRvb2xzLnR2PiJ9fX0%3D" target=3D"_blank"><img alt=3D"TradingView" h=
+eight=3D"32" src=3D"https://s3.tradingview.com/mail/v4/tradingview-logo-gra=
+y.png" style=3D"border:0;display:block;outline:none;text-decoration:none;he=
+ight:32;width:100%;font-size:13px" title=3D"TradingView" width=3D"190"></a>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+              </td>
+            </tr><tr>
+              <td style=3D"font-size:0px;word-break:break-word">
+                <div style=3D"height:24px;line-height:24px">&#8202;</div>
+              </td>
+            </tr>
+            </tbody>
+        </table>
+            </div>
+              <!--[if mso | IE]>
+                </td>
+             =20
+              </tr>
+           =20
+                  </table>
+                <![endif]-->
+              </td>
+            </tr>
+          </tbody>
+        </table>
+       =20
+      </div>
+            <!--[if mso | IE]>
+                </td>
+              </tr>
+            </table>
+            <![endif]-->            <!--[if mso | IE]>
+            <table
+              align=3D"center" border=3D"0" cellpadding=3D"0" cellspacing=
+=3D"0" class=3D"main-container-outlook" style=3D"width:680px" width=3D"680"
+            >
+              <tr>
+                <td style=3D"line-height:0px;font-size:0px;mso-line-height-=
+rule:exactly;">
+            <![endif]-->
+        <div class=3D"main-container" style=3D"margin:0px auto;max-width:68=
+0px">
+       =20
+        <table align=3D"center" border=3D"0" cellpadding=3D"0" cellspacing=
+=3D"0" role=3D"presentation" style=3D"width:100%">
+          <tbody>
+            <tr>
+              <td style=3D"direction:ltr;font-size:0px;padding:0 40px;text-=
+align:center">
+                <!--[if mso | IE]>
+                  <table role=3D"presentation" border=3D"0" cellpadding=3D"=
+0" cellspacing=3D"0">
+               =20
+              <tr>
+           =20
+                <td align=3D"" style=3D"vertical-align:top;width:600.0px">
+              <![endif]-->
+                <div class=3D"mj-column-per-100 mj-outlook-group-fix" style=
+=3D"font-size:0px;text-align:left;direction:ltr;display:inline-block;vertic=
+al-align:top;width:100%">
+                <table border=3D"0" cellpadding=3D"0" cellspacing=3D"0" rol=
+e=3D"presentation" style=3D"vertical-align:top" width=3D"100%">
+            <tbody>
+                <tr>
+              <td style=3D"font-size:0px;word-break:break-word">
+                <div style=3D"height:14px;line-height:14px">&#8202;</div>
+              </td>
+            </tr><tr>
+              <td align=3D"center" class=3D"regular-text" style=3D"font-siz=
+e:0px;padding:0;word-break:break-word">
+                <div style=3D"font-family:-apple-system, BlinkMacSystemFont=
+, 'Trebuchet MS', Roboto, Ubuntu, sans-serif;font-size:24px;font-weight:600=
+;line-height:28px;text-align:center;color:#000">	<table border=3D"0" cellpa=
+dding=3D"0" cellspacing=3D"0" role=3D"presentation" style=3D"border-collaps=
+e:collapse;display:inline-table;">
+		<tr>
+			<td style=3D"vertical-align:middle;padding:0;">
+					<a href=3D"https://snowplow-pixel.tradingview.com/com.tradingview/redi=
+rect?u=3Dhttps%3A%2F%2Fwww.tradingview.com%2Fu%2FGoldviewfx%2F%3Futm_source=
+%3Dnotification_email%26utm_medium%3Demail%26utm_campaign%3Dnotification_pu=
+blish&amp;e=3Due&amp;ue_px=3DeyJzY2hlbWEiOiAiaWdsdTpjb20uc25vd3Bsb3dhbmFseX=
+RpY3Muc25vd3Bsb3cvdW5zdHJ1Y3RfZXZlbnQvanNvbnNjaGVtYS8xLTAtMCIsICJkYXRhIjoge=
+yJzY2hlbWEiOiAiaWdsdTpjb20udHJhZGluZ3ZpZXcvZW1haWxfY2xpY2svanNvbnNjaGVtYS8x=
+LTAtMCIsICJkYXRhIjogeyJtaWQiOiAiPDE3NzUwNTY4MDAwNi4xMTY0MC4xODI5MzUzOTM0OTA=
+xNjIzMTkyM0BwbXRhLWludC1ubGIueHRvb2xzLnR2PiJ9fX0%3D" style=3D"display:inlin=
+e-block;line-height:0;text-decoration:none;">
+						<img style=3D"width:48px;height:48px;border-radius:25px;" src=3D"http=
+s://s3.tradingview.com/userpics/27172399-UgXP_mid.png">
+					</a>
+			</td>
+			<td style=3D"vertical-align:middle;padding:0 0 0 12px;">
+					<a href=3D"https://snowplow-pixel.tradingview.com/com.tradingview/redi=
+rect?u=3Dhttps%3A%2F%2Fwww.tradingview.com%2Fu%2FGoldviewfx%2F%3Futm_source=
+%3Dnotification_email%26utm_medium%3Demail%26utm_campaign%3Dnotification_pu=
+blish&amp;e=3Due&amp;ue_px=3DeyJzY2hlbWEiOiAiaWdsdTpjb20uc25vd3Bsb3dhbmFseX=
+RpY3Muc25vd3Bsb3cvdW5zdHJ1Y3RfZXZlbnQvanNvbnNjaGVtYS8xLTAtMCIsICJkYXRhIjoge=
+yJzY2hlbWEiOiAiaWdsdTpjb20udHJhZGluZ3ZpZXcvZW1haWxfY2xpY2svanNvbnNjaGVtYS8x=
+LTAtMCIsICJkYXRhIjogeyJtaWQiOiAiPDE3NzUwNTY4MDAwNi4xMTY0MC4xODI5MzUzOTM0OTA=
+xNjIzMTkyM0BwbXRhLWludC1ubGIueHRvb2xzLnR2PiJ9fX0%3D" style=3D"color:black;f=
+ont-size:24px;line-height:48px;vertical-align:middle;text-decoration:none;"=
+>Goldviewfx</a>
+			</td>
+		</tr>
+	</table>
+</div>
+              </td>
+            </tr><tr>
+              <td style=3D"font-size:0px;word-break:break-word">
+                <div style=3D"height:24px;line-height:24px">&#8202;</div>
+              </td>
+            </tr><tr>
+              <td align=3D"center" class=3D"regular-text" style=3D"font-siz=
+e:0px;padding:0;word-break:break-word">
+                <div style=3D"font-family:-apple-system, BlinkMacSystemFont=
+, 'Trebuchet MS', Roboto, Ubuntu, sans-serif;font-size:24px;font-weight:500=
+;line-height:28px;text-align:center;color:#000000">that you follow publishe=
+d a new idea</div>
+              </td>
+            </tr><tr>
+              <td style=3D"font-size:0px;word-break:break-word">
+                <div style=3D"height:32px;line-height:32px">&#8202;</div>
+              </td>
+            </tr><tr>
+              <td class=3D"quote-block" style=3D"font-size:0px;word-break:b=
+reak-word">
+                <div style=3D"border-radius:20px;padding:20px;background-co=
+lor:#F2F2F2;text-align:left;color:#000;font-family:-apple-system, BlinkMacS=
+ystemFont, 'Trebuchet MS', Roboto, Ubuntu, sans-serif;font-size:20px;font-w=
+eight:300;line-height:30px;white-space:pre-line"><a href=3D"https://snowplo=
+w-pixel.tradingview.com/com.tradingview/redirect?u=3Dhttps%3A%2F%2Fwww.trad=
+ingview.com%2Fchart%2FXAUUSD%2FWoMOZj4q-GOLD-MARKET-UPDATE-4805-OR-4699-FOR=
+-THE-BOUNCE%2F%3Futm_source%3Dnotification_email%26utm_medium%3Demail%26utm=
+_campaign%3Dnotification_publish&amp;e=3Due&amp;ue_px=3DeyJzY2hlbWEiOiAiaWd=
+sdTpjb20uc25vd3Bsb3dhbmFseXRpY3Muc25vd3Bsb3cvdW5zdHJ1Y3RfZXZlbnQvanNvbnNjaG=
+VtYS8xLTAtMCIsICJkYXRhIjogeyJzY2hlbWEiOiAiaWdsdTpjb20udHJhZGluZ3ZpZXcvZW1ha=
+WxfY2xpY2svanNvbnNjaGVtYS8xLTAtMCIsICJkYXRhIjogeyJtaWQiOiAiPDE3NzUwNTY4MDAw=
+Ni4xMTY0MC4xODI5MzUzOTM0OTAxNjIzMTkyM0BwbXRhLWludC1ubGIueHRvb2xzLnR2PiJ9fX0=
+%3D" style=3D"font-size:28px;font-weight:500;color:#131722;text-decoration:=
+none"><span><span>GOLD MARKET UPDATE - 4805 OR 4699 FOR THE BOUNCE</span></=
+span></a><div style=3D"height:16px"></div><span style=3D"font-size:20px;fon=
+t-weight:400;color:#707070">XAUUSD, 60</span><div style=3D"height:16px"></d=
+iv><span><span>Hey everyone,</span><br><br><span>Please see our 1H chart id=
+ea&#8288;.</span><br><span>After filling the 4699 gap, we now have a EMA5 c=
+ross and lock above 4699 opening the path toward 4805&#8288;.</span><br><br=
+><span>Failure to fill this gap may lead to a lower Goldturn being tested, =
+which are weighted and are expected to provide bounces in line with our pla=
+ns to buy dips&#8288;.</span><br><br><span>We will keep you updated&#8288;.=
+</span><br><br><span>Mr Gold</span></span><div style=3D"height:32px"></div>=
+<a href=3D"https://snowplow-pixel.tradingview.com/com.tradingview/redirect?=
+u=3Dhttps%3A%2F%2Fwww.tradingview.com%2Fchart%2FXAUUSD%2FWoMOZj4q-GOLD-MARK=
+ET-UPDATE-4805-OR-4699-FOR-THE-BOUNCE%2F%3Futm_source%3Dnotification_email%=
+26utm_medium%3Demail%26utm_campaign%3Dnotification_publish&amp;e=3Due&amp;u=
+e_px=3DeyJzY2hlbWEiOiAiaWdsdTpjb20uc25vd3Bsb3dhbmFseXRpY3Muc25vd3Bsb3cvdW5z=
+dHJ1Y3RfZXZlbnQvanNvbnNjaGVtYS8xLTAtMCIsICJkYXRhIjogeyJzY2hlbWEiOiAiaWdsdTp=
+jb20udHJhZGluZ3ZpZXcvZW1haWxfY2xpY2svanNvbnNjaGVtYS8xLTAtMCIsICJkYXRhIjogey=
+JtaWQiOiAiPDE3NzUwNTY4MDAwNi4xMTY0MC4xODI5MzUzOTM0OTAxNjIzMTkyM0BwbXRhLWlud=
+C1ubGIueHRvb2xzLnR2PiJ9fX0%3D"><img src=3D"https://s3.tradingview.com/w/WoM=
+OZj4q_mid.png" style=3D"width:100%;height:auto;border-radius:12px;display:b=
+lock;border:1px solid #E0E3EB"></a></div>
+              </td>
+            </tr><tr>
+              <td style=3D"font-size:0px;word-break:break-word">
+                <div style=3D"height:32px;line-height:32px">&#8202;</div>
+              </td>
+            </tr><tr>
+              <td align=3D"center" class=3D"square-btn" style=3D"font-size:=
+0px;word-break:break-word" vertical-align=3D"middle">
+               =20
+			<table border=3D"0" cellpadding=3D"0" cellspacing=3D"0" role=3D"presenta=
+tion" style=3D"border-collapse:separate;line-height:100%">
+				<tr>
+					<td align=3D"center" bgcolor=3D"#ffffff" role=3D"presentation" style=
+=3D"border:none;border-radius:12px;cursor:auto;font-style:normal;mso-paddin=
+g-alt:16px 32px" valign=3D"middle">
+						<a href=3D"https://snowplow-pixel.tradingview.com/com.tradingview/red=
+irect?u=3Dhttps%3A%2F%2Fwww.tradingview.com%2Fchart%2FXAUUSD%2FWoMOZj4q-GOL=
+D-MARKET-UPDATE-4805-OR-4699-FOR-THE-BOUNCE%2F%3Futm_source%3Dnotification_=
+email%26utm_medium%3Demail%26utm_campaign%3Dnotification_publish&amp;e=3Due=
+&amp;ue_px=3DeyJzY2hlbWEiOiAiaWdsdTpjb20uc25vd3Bsb3dhbmFseXRpY3Muc25vd3Bsb3=
+cvdW5zdHJ1Y3RfZXZlbnQvanNvbnNjaGVtYS8xLTAtMCIsICJkYXRhIjogeyJzY2hlbWEiOiAia=
+WdsdTpjb20udHJhZGluZ3ZpZXcvZW1haWxfY2xpY2svanNvbnNjaGVtYS8xLTAtMCIsICJkYXRh=
+IjogeyJtaWQiOiAiPDE3NzUwNTY4MDAwNi4xMTY0MC4xODI5MzUzOTM0OTAxNjIzMTkyM0BwbXR=
+hLWludC1ubGIueHRvb2xzLnR2PiJ9fX0%3D" style=3D"background-color:#000;mso-sha=
+ding:#000;color:#fff;mso-style-textfill-fill-color:#fff;display:inline-bloc=
+k;font-family:-apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ub=
+untu, sans-serif;font-size:18px;font-style:normal;font-weight:400;line-heig=
+ht:24px;margin:0;text-decoration:none;text-transform:none;padding:16px 32px=
+;mso-padding-alt:0px;border-radius:12px" target=3D"_blank">
+							Open idea
+						</a>
+					</td>
+				</tr>
+			</table>
+	=09
+              </td>
+            </tr><tr>
+              <td style=3D"font-size:0px;word-break:break-word">
+                <div style=3D"height:56px;line-height:56px">&#8202;</div>
+              </td>
+            </tr>
+            </tbody>
+        </table>
+            </div>
+              <!--[if mso | IE]>
+                </td>
+             =20
+              </tr>
+           =20
+                  </table>
+                <![endif]-->
+              </td>
+            </tr>
+          </tbody>
+        </table>
+       =20
+      </div>
+            <!--[if mso | IE]>
+                </td>
+              </tr>
+            </table>
+            <![endif]-->		<style>
+			.footer-text {
+				color: #707070 !important;
+			}
+			.footer-divider p {
+				border-color: #EBEBEB !important;
+			}
+
+			[data-ogsc] .footer-text { color: #8C8C8C !important; }
+			[data-ogsc] .footer-divider p { border-color: #3D3D3D !important; }
+
+			@media (prefers-color-scheme: dark ) {
+				.footer-text { color: #8C8C8C !important; }
+				.footer-divider p { border-color: #3D3D3D !important; }
+			}
+		</style>
+            <!--[if mso | IE]>
+            <table
+              align=3D"center" border=3D"0" cellpadding=3D"0" cellspacing=
+=3D"0" class=3D"main-container-outlook" style=3D"width:680px" width=3D"680"
+            >
+              <tr>
+                <td style=3D"line-height:0px;font-size:0px;mso-line-height-=
+rule:exactly;">
+            <![endif]-->
+        <div class=3D"main-container" style=3D"margin:0px auto;max-width:68=
+0px">
+       =20
+        <table align=3D"center" border=3D"0" cellpadding=3D"0" cellspacing=
+=3D"0" role=3D"presentation" style=3D"width:100%">
+          <tbody>
+            <tr>
+              <td style=3D"direction:ltr;font-size:0px;padding:0 40px;text-=
+align:center">
+                <!--[if mso | IE]>
+                  <table role=3D"presentation" border=3D"0" cellpadding=3D"=
+0" cellspacing=3D"0">
+                <![endif]-->
+                 =20
+            <!--[if mso | IE]>
+              <tr>
+            <![endif]-->
+           =20
+              <!--[if mso | IE]>
+                <td style=3D"width:600.0px">
+              <![endif]-->
+                <div class=3D"mj-column-per-100 mj-outlook-group-fix" style=
+=3D"font-size:0;line-height:0;text-align:left;display:inline-block;width:10=
+0%;direction:ltr">
+            <!--[if mso | IE]>
+            <table bgcolor=3D"" border=3D"0" cellpadding=3D"0" cellspacing=
+=3D"0" role=3D"presentation">
+              <tr>
+            <![endif]-->
+           =20
+                <!--[if mso | IE]>
+                <td style=3D"vertical-align:top;width:300px">
+                  <![endif]-->
+                    <div class=3D"mj-column-per-50 mj-outlook-group-fix" st=
+yle=3D"font-size:0px;text-align:left;direction:ltr;display:inline-block;ver=
+tical-align:top;width:50%">
+                <table border=3D"0" cellpadding=3D"0" cellspacing=3D"0" rol=
+e=3D"presentation" width=3D"100%">
+            <tbody>
+              <tr>
+                <td style=3D"padding:24px 0 0;border-top:2px solid #EBEBEB;=
+vertical-align:top">
+                  <table border=3D"0" cellpadding=3D"0" cellspacing=3D"0" r=
+ole=3D"presentation" style=3D"" width=3D"100%">
+            <tbody>
+                <tr>
+              <td align=3D"left" class=3D"footer-text" style=3D"font-size:0=
+px;padding:0;word-break:break-word">
+                <div style=3D"font-family:-apple-system, BlinkMacSystemFont=
+, 'Trebuchet MS', Roboto, Ubuntu, sans-serif;font-size:16px;font-weight:300=
+;letter-spacing:-0.0198em;line-height:24px;text-align:left;color:#707070">T=
+hanks for reading,				<br>
+Team TradingView</div>
+              </td>
+            </tr>
+            </tbody>
+        </table>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+            </div>
+                  <!--[if mso | IE]>
+                  </td>
+                  <![endif]-->
+           =20
+                <!--[if mso | IE]>
+                <td style=3D"vertical-align:top;width:300px">
+                  <![endif]-->
+                    <div class=3D"mj-column-per-50 mj-outlook-group-fix" st=
+yle=3D"font-size:0px;text-align:left;direction:ltr;display:inline-block;ver=
+tical-align:top;width:50%">
+                <table border=3D"0" cellpadding=3D"0" cellspacing=3D"0" rol=
+e=3D"presentation" width=3D"100%">
+            <tbody>
+              <tr>
+                <td style=3D"padding:24px 0 0;border-top:2px solid #EBEBEB;=
+vertical-align:top">
+                  <table border=3D"0" cellpadding=3D"0" cellspacing=3D"0" r=
+ole=3D"presentation" style=3D"" width=3D"100%">
+            <tbody>
+                <tr>
+              <td align=3D"right" class=3D"footer-text" style=3D"font-size:=
+0px;padding:0;word-break:break-word">
+                <div style=3D"font-family:-apple-system, BlinkMacSystemFont=
+, 'Trebuchet MS', Roboto, Ubuntu, sans-serif;font-size:16px;font-weight:300=
+;letter-spacing:-0.0198em;line-height:24px;text-align:right;color:#707070">=
+23rd Floor, 1330 Avenue Of The Americas<br>New York,&#160;NY&#160;10019, US=
+A</div>
+              </td>
+            </tr>
+            </tbody>
+        </table>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+            </div>
+                  <!--[if mso | IE]>
+                  </td>
+                  <![endif]-->
+           =20
+            <!--[if mso | IE]>
+              </tr>
+              </table>
+            <![endif]-->
+        </div>
+              <!--[if mso | IE]>
+                </td>
+              <![endif]-->
+           =20
+            <!--[if mso | IE]>
+              </tr>
+            <![endif]-->
+                <!--[if mso | IE]>
+                  </table>
+                <![endif]-->
+              </td>
+            </tr>
+          </tbody>
+        </table>
+       =20
+      </div>
+            <!--[if mso | IE]>
+                </td>
+              </tr>
+            </table>
+            <![endif]-->            <!--[if mso | IE]>
+            <table
+              align=3D"center" border=3D"0" cellpadding=3D"0" cellspacing=
+=3D"0" class=3D"main-container-outlook" style=3D"width:680px" width=3D"680"
+            >
+              <tr>
+                <td style=3D"line-height:0px;font-size:0px;mso-line-height-=
+rule:exactly;">
+            <![endif]-->
+        <div class=3D"main-container" style=3D"margin:0px auto;max-width:68=
+0px">
+       =20
+        <table align=3D"center" border=3D"0" cellpadding=3D"0" cellspacing=
+=3D"0" role=3D"presentation" style=3D"width:100%">
+          <tbody>
+            <tr>
+              <td style=3D"direction:ltr;font-size:0px;padding:24px 40px;te=
+xt-align:center">
+                <!--[if mso | IE]>
+                  <table role=3D"presentation" border=3D"0" cellpadding=3D"=
+0" cellspacing=3D"0">
+                <![endif]-->
+                 =20
+            <!--[if mso | IE]>
+              <tr>
+            <![endif]-->
+           =20
+              <!--[if mso | IE]>
+                <td align=3D"center" class=3D"footer-divider-outlook" style=
+=3D"">
+              <![endif]-->
+               =20
+            <p style=3D"border-top:solid 1px #EBEBEB;font-size:1px;margin:0=
+px auto;width:100%"> </p>
+           =20
+            <!--[if mso | IE]>
+            <table align=3D"center" border=3D"0" cellpadding=3D"0" cellspac=
+ing=3D"0" style=3D"border-top:solid 1px #EBEBEB;font-size:1px;margin:0px au=
+to;width:550.0px" role=3D"presentation" width=3D"550.0px" >
+                <tr>
+                  <td style=3D"height:0;line-height:0;">
+                    &nbsp;
+                  </td>
+                </tr>
+              </table>
+            <![endif]-->
+       =20
+              <!--[if mso | IE]>
+                </td>
+              <![endif]-->
+           =20
+            <!--[if mso | IE]>
+              </tr>
+            <![endif]-->
+                <!--[if mso | IE]>
+                  </table>
+                <![endif]-->
+              </td>
+            </tr>
+          </tbody>
+        </table>
+       =20
+      </div>
+            <!--[if mso | IE]>
+                </td>
+              </tr>
+            </table>
+            <![endif]-->
+            <!--[if mso | IE]>
+            <table
+              align=3D"center" border=3D"0" cellpadding=3D"0" cellspacing=
+=3D"0" class=3D"main-container-outlook" style=3D"width:680px" width=3D"680"
+            >
+              <tr>
+                <td style=3D"line-height:0px;font-size:0px;mso-line-height-=
+rule:exactly;">
+            <![endif]-->
+        <div class=3D"main-container" style=3D"margin:0px auto;max-width:68=
+0px">
+       =20
+        <table align=3D"center" border=3D"0" cellpadding=3D"0" cellspacing=
+=3D"0" role=3D"presentation" style=3D"width:100%">
+          <tbody>
+            <tr>
+              <td style=3D"direction:ltr;font-size:0px;padding:0 40px;text-=
+align:center">
+                <!--[if mso | IE]>
+                  <table role=3D"presentation" border=3D"0" cellpadding=3D"=
+0" cellspacing=3D"0">
+                <![endif]-->
+                 =20
+            <!--[if mso | IE]>
+              <tr>
+            <![endif]-->
+           =20
+              <!--[if mso | IE]>
+                <td align=3D"" style=3D"vertical-align:top;width:600.0px">
+              <![endif]-->
+                <div class=3D"mj-column-per-100 mj-outlook-group-fix" style=
+=3D"font-size:0px;text-align:left;direction:ltr;display:inline-block;vertic=
+al-align:top;width:100%">
+                <table border=3D"0" cellpadding=3D"0" cellspacing=3D"0" rol=
+e=3D"presentation" style=3D"vertical-align:top" width=3D"100%">
+            <tbody>
+                <tr>
+              <td align=3D"left" class=3D"footer-text" style=3D"font-size:0=
+px;padding:0;word-break:break-word">
+                <div style=3D"font-family:-apple-system, BlinkMacSystemFont=
+, 'Trebuchet MS', Roboto, Ubuntu, sans-serif;font-size:14px;font-weight:300=
+;letter-spacing:0.02em;line-height:18px;text-align:left;color:#707070">This=
+ email was sent to <a href=3D"mailto:nigelp666@gmail.com" target=3D"_blank"=
+ class=3D"link-secondary" style=3D"text-decoration: none; color: #5B9CF6; w=
+ord-break: break-word;">nigelp666@gmail.com</a> because you signed up at <a=
+ href=3D"https://snowplow-pixel.tradingview.com/com.tradingview/redirect?u=
+=3Dhttps%3A%2F%2Fwww.tradingview.com%2F&amp;e=3Due&amp;ue_px=3DeyJzY2hlbWEi=
+OiAiaWdsdTpjb20uc25vd3Bsb3dhbmFseXRpY3Muc25vd3Bsb3cvdW5zdHJ1Y3RfZXZlbnQvanN=
+vbnNjaGVtYS8xLTAtMCIsICJkYXRhIjogeyJzY2hlbWEiOiAiaWdsdTpjb20udHJhZGluZ3ZpZX=
+cvZW1haWxfY2xpY2svanNvbnNjaGVtYS8xLTAtMCIsICJkYXRhIjogeyJtaWQiOiAiPDE3NzUwN=
+TY4MDAwNi4xMTY0MC4xODI5MzUzOTM0OTAxNjIzMTkyM0BwbXRhLWludC1ubGIueHRvb2xzLnR2=
+PiJ9fX0%3D" target=3D"_blank" class=3D"link-secondary" style=3D"text-decora=
+tion: none; color: #5B9CF6; word-break: break-word;">TradingView.com</a>.
+
+					To manage your subscription options or to unsubscribe go to <a href=3D=
+"https://snowplow-pixel.tradingview.com/com.tradingview/redirect?u=3Dhttps%=
+3A%2F%2Fwww.tradingview.com%2Fsettings%2F%3Futm_source%3Dnotification_email=
+%26utm_medium%3Demail%26utm_campaign%3Dnotification_publish%23email-subscri=
+ptions&amp;e=3Due&amp;ue_px=3DeyJzY2hlbWEiOiAiaWdsdTpjb20uc25vd3Bsb3dhbmFse=
+XRpY3Muc25vd3Bsb3cvdW5zdHJ1Y3RfZXZlbnQvanNvbnNjaGVtYS8xLTAtMCIsICJkYXRhIjog=
+eyJzY2hlbWEiOiAiaWdsdTpjb20udHJhZGluZ3ZpZXcvZW1haWxfY2xpY2svanNvbnNjaGVtYS8=
+xLTAtMCIsICJkYXRhIjogeyJtaWQiOiAiPDE3NzUwNTY4MDAwNi4xMTY0MC4xODI5MzUzOTM0OT=
+AxNjIzMTkyM0BwbXRhLWludC1ubGIueHRvb2xzLnR2PiJ9fX0%3D" target=3D"_blank" cla=
+ss=3D"link-secondary" style=3D"text-decoration: none; color: #5B9CF6; word-=
+break: break-word;">your profile</a>.
+</div>
+              </td>
+            </tr>
+            </tbody>
+        </table>
+            </div>
+              <!--[if mso | IE]>
+                </td>
+              <![endif]-->
+           =20
+            <!--[if mso | IE]>
+              </tr>
+            <![endif]-->
+                <!--[if mso | IE]>
+                  </table>
+                <![endif]-->
+              </td>
+            </tr>
+          </tbody>
+        </table>
+       =20
+      </div>
+            <!--[if mso | IE]>
+                </td>
+              </tr>
+            </table>
+            <![endif]--></div>
+  <img src=3D"https://snowplow-pixel.tradingview.com/com.snowplowanalytics.=
+iglu/v1?schema=3Diglu%3Acom.tradingview%2Femail_open%2Fjsonschema%2F1-0-0&a=
+mp;mid=3D%3C177505680006.11640.18293539349016231923%40pmta-int-nlb.xtools.t=
+v%3E" width=3D"1" height=3D"1" border=3D"0" style=3D"display:none"></body>
+</html>

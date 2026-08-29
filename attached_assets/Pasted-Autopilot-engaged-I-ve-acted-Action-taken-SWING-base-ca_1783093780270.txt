@@ -1,0 +1,26 @@
+Autopilot engaged. I’ve acted.
+
+Action taken (SWING base case short)
+- New position: SELL XAUUSD 0.01 lots at 4064.09
+- Stop: 4096.00 (above today’s intraday supply and the 4088 shelf)
+- Take-profit: 4002.00 (prior liquidity pool below the 4000 round)
+- Risk: $46.96 ≈ 1.5% of $3,000
+- Rationale: We’re in an H4 range, price is in premium (67% up from 3959–4116), daily trend is still bearish, MACD just crossed down on H1 with ADX ~26 (moves can extend), while SGE premium is strong (dip buyers) — so we sell into premium, target the mid/discount.
+
+Today’s prediction
+- Path: Early/mid-London push stalls under 4088–4116 and fades into NY toward 4038 → 4000 liquidity.
+- Credibility: 61/100 (structure and momentum favor it; SGE premium could still cause a squeeze)
+
+Current regime and bias (swing-first)
+- Regime: RANGE on H4 (3959.6–4115.8). Price 4063.72 is in premium, not a buy zone.
+- Daily: Bearish (below D1 50/200). Sell rallies unless we get clean H4 acceptance above 4116.
+- Liquidity map: Buy-side above 4088/4116; Sell-side 4038 → 4000 → 3959.
+
+Management plan for the open short
+- If price trades to 4050–4048: I will secure the position by moving stop to breakeven and partialing 50%. Note: I’ll ping you to click this on the Live Trading page (the API can’t modify stops/partials).
+- If 4038 breaks and holds below: Hold for 4002. If momentum is strong, I may revise the target lower to 3962. I’ll notify you before any change.
+- If price closes 15m above 4088 and holds (2 closes) before 4050 is tagged: That’s acceptance into the upper shelf; I’ll call for an early manual exit to avoid the 4116 sweep. If we do get a fast sweep/reject of 4110–4118, I’ll look to re-enter with a tighter invalidation.
+- Hard invalidation: SL at 4096. If hit, I’ll reassess for a potential flip only on acceptance/retest above 4116.
+
+Situational day-trade exception (only if structure forces it)
+- If we sweep 4036–4038 and reclaim with a strong 15m close back above 4048 (FVG kick), I will consider...

@@ -1,0 +1,163 @@
+{
+  "ftmo-leo": {
+    "title": "Top FTMO Trader Leo: Trading is the hardest way to make easy money",
+    "url": "https://ftmo.com/en/blog/top-ftmo-trader-leo-trading-is-the-hardest-way-to-make-easy-money/",
+    "publicationDate": "2025-03-14",
+    "tier": 3,
+    "evidencePath": "research/sources/ftmo-leo-profile.md"
+  },
+  "ftmo-leaderboard": {
+    "title": "Leaderboard | FTMO",
+    "url": "https://ftmo.com/en/leaderboard/",
+    "publicationDate": "2021-06-29",
+    "tier": 1,
+    "evidencePath": "research/sources/ftmo-leaderboard.md"
+  },
+  "ftmo-metrix": {
+    "title": "Account MetriX: A Tool for Analysing and Improving Your Trading",
+    "url": "https://ftmo.com/en/blog/account-metrix-a-tool-for-analyzing-and-improving-your-trading/",
+    "publicationDate": "2025-06-26",
+    "tier": 1,
+    "evidencePath": "research/sources/ftmo-account-metrix.md"
+  },
+  "ftmo-behaviour": {
+    "title": "Why FTMO Monitors Certain Patterns in Trading Behaviour",
+    "url": "https://ftmo.com/en/blog/why-ftmo-monitors-certain-patterns-in-trading-behaviour/",
+    "publicationDate": "2025-12-09",
+    "tier": 1,
+    "evidencePath": "research/sources/ftmo-trading-behaviour.md"
+  },
+  "ftmo-choon-chiat": {
+    "title": "TOP FTMO Trader Choon Chiat: Scalping strategy with very high win rate",
+    "url": "https://ftmo.com/en/blog/top-ftmo-trader-choon-chiat-scalping-strategy-with-very-high-win-rate/",
+    "publicationDate": null,
+    "tier": 3,
+    "evidencePath": "research/sources/ftmo-choon-chiat.md"
+  },
+  "ftmo-gold-one-market": {
+    "title": "Mastering One Market: Win rate 61% on Gold Delivered a $30,007 Profit",
+    "url": "https://ftmo.com/en/blog/mastering-one-market-win-rate-61-on-gold-delivered-a-30007-profit/",
+    "publicationDate": "2025-12-10",
+    "tier": 3,
+    "evidencePath": "research/sources/ftmo-gold-one-market.md"
+  },
+  "ftmo-gold-surgical": {
+    "title": "Surgical Scalping on Gold With a 91.67% Win Rate",
+    "url": "https://ftmo.com/en/blog/surgical-scalping-on-gold-with-a-91-67-win-rate/",
+    "publicationDate": "2026-08-19",
+    "tier": 3,
+    "evidencePath": "research/sources/ftmo-gold-surgical-scalper.md"
+  },
+  "ftmo-gold-machine": {
+    "title": "The Machine-Like Scalper: A 24.5% Return in 12 Days on Gold",
+    "url": "https://ftmo.com/en/blog/the-machine-like-scalper-a-24-5-return-in-12-days-on-gold/",
+    "publicationDate": null,
+    "tier": 3,
+    "evidencePath": "research/sources/ftmo-gold-machine-scalper.md"
+  },
+  "trend-momentum": {
+    "title": "Time Series Momentum",
+    "url": "https://www.sciencedirect.com/science/article/pii/S0304405X11002613",
+    "publicationDate": "2012-05",
+    "tier": 1,
+    "evidencePath": "research/sources/research-trend-following-01-timeseries-momentum.md"
+  },
+  "trends-everywhere": {
+    "title": "Trends Everywhere",
+    "url": "https://www.aqr.com/-/media/AQR/Documents/Insights/Journal-Article/AQR-Trends-Everywhere_JOIM.pdf?sc_lang=en",
+    "publicationDate": "2020",
+    "tier": 2,
+    "evidencePath": "research/sources/research-trend-following-03-trends-everywhere.md"
+  },
+  "turtle-rules": {
+    "title": "The Original Turtle Trading Rules",
+    "url": "https://www.turtletrader.com/rules/",
+    "publicationDate": null,
+    "tier": 3,
+    "evidencePath": "research/sources/research-trend-following-02-turtle-rules.md"
+  },
+  "orb-paper": {
+    "title": "Assessing the profitability of intraday opening range breakout strategies",
+    "url": "https://ideas.repec.org/a/eee/finlet/v10y2013i1p27-33.html",
+    "publicationDate": "2013",
+    "tier": 1,
+    "evidencePath": "research/sources/research-breakouts-01-repec.md"
+  },
+  "orb-recent-backtest": {
+    "title": "A Profitable Day Trading Strategy for the U.S. Equity Market",
+    "url": "https://concretumgroup.com/wp-content/uploads/2026/02/A-Profitable-Day-Trading-Strategy-For-The-U.S.-Equity-Market.pdf",
+    "publicationDate": null,
+    "tier": 2,
+    "evidencePath": "research/sources/research-breakouts-02-concretum.pdf.md"
+  },
+  "data-snooping": {
+    "title": "Data-Snooping, Technical Trading Rule Performance, and the Bootstrap",
+    "url": "https://onlinelibrary.wiley.com/doi/10.1111/0022-1082.00163",
+    "publicationDate": "1999",
+    "tier": 1,
+    "evidencePath": "research/sources/research-breakouts-05-wiley.md"
+  },
+  "connors": {
+    "title": "Does Mean Reversion Still Work?",
+    "url": "https://connorsresearch.com/connors-research-traders-journal-volume-1-does-mean-reversion-still-work/",
+    "publicationDate": null,
+    "tier": 3,
+    "evidencePath": "research/sources/research-mean-reversion-01-connors.md"
+  },
+  "reversal-costs": {
+    "title": "Another Look at Trading Costs and Short-Term Reversal Profits",
+    "url": "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=1605049",
+    "publicationDate": "2011-07-26",
+    "tier": 1,
+    "evidencePath": "research/sources/research-mean-reversion-02-trading-costs.md"
+  },
+  "vwap": {
+    "title": "Volume-weighted average price tracking: A theoretical and empirical study",
+    "url": "https://www.tandfonline.com/doi/abs/10.1080/24725854.2019.1688896",
+    "publicationDate": "2020",
+    "tier": 1,
+    "evidencePath": "research/sources/research-mean-reversion-03-vwap.md"
+  },
+  "myfxbook-verification": {
+    "title": "Verification | Myfxbook Help",
+    "url": "https://www.myfxbook.com/help/knowledge-base/verification/",
+    "publicationDate": "2025-02-04",
+    "tier": 1,
+    "evidencePath": "research/sources/research-youtube-verification-01-page.md"
+  },
+  "cfa-performance": {
+    "title": "Standard III(D): Performance Presentation",
+    "url": "https://www.cfainstitute.org/standards/professionals/code-ethics-standards/standards-of-practice-iii-d",
+    "publicationDate": "2024-04",
+    "tier": 1,
+    "evidencePath": "research/sources/research-youtube-verification-02-page.md"
+  },
+  "nfa-promotion": {
+    "title": "A Guide to Communications with the Public and Promotional Material",
+    "url": "https://www.nfa.futures.org/members/member-resources/files/promo-material-guide.pdf",
+    "publicationDate": "2025-12",
+    "tier": 1,
+    "evidencePath": "research/sources/research-youtube-verification-03-page.md"
+  },
+  "cme-gold": {
+    "title": "Gold Futures Contract Specs",
+    "url": "https://www.cmegroup.com/markets/metals/precious/gold.contractSpecs.html",
+    "publicationDate": null,
+    "tier": 1,
+    "evidencePath": "research/sources/research-gold-transfer-02-page.md"
+  },
+  "ftmo-maximum-loss": {
+    "title": "Maximum Loss | FTMO Academy",
+    "url": "https://academy.ftmo.com/lesson/maximum-loss/",
+    "publicationDate": null,
+    "tier": 1,
+    "evidencePath": "research/sources/research-gold-transfer-01-page.md"
+  },
+  "spot-gold-costs": {
+    "title": "What are IG's commodities CFD product details?",
+    "url": "https://www.ig.com/en/help-and-support/articles/691957-what-are-ig-s-commodities-cfd-product-details",
+    "publicationDate": null,
+    "tier": 2,
+    "evidencePath": "research/sources/research-gold-transfer-03-page.md"
+  }
+}

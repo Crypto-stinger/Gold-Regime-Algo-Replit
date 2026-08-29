@@ -1,0 +1,80 @@
+Analysis of Quantiva Pro Algorithmic Trading Systems and Services
+Executive Summary
+Quantiva Pro, a brand under the UK-registered EMFX Ltd (part of the EMFX Group), provides a comprehensive ecosystem for algorithmic trading. The program focuses on replacing manual, emotional trading with automated, rule-based portfolios. Key components include Quantiva Cloud, a hands-off hosting and deployment service, and the Quantiva Pro Program, which teaches individuals to build, test, and deploy their own strategies using no-code software.
+A critical pillar of the Quantiva Pro offering is its emphasis on Proprietary (Prop) Firm trading, allowing traders to utilize "Other People’s Capital" (OPC) to scale their operations without risking significant personal funds. The company maintains transparency through verified public track records on FX Blue, showing a total return of over 81% on its flagship "QuantivaPro_High" account over approximately 200 days. The service is structured as a premium investment, typically costing £5,000 for lifetime access, supported by a 90-day money-back guarantee and CPD accreditation.
+Company Overview and Credentials
+Quantiva Pro operates under the corporate umbrella of EMFX Ltd. The company emphasizes transparency and regulatory compliance as part of its "Due Diligence" framework.
+Corporate Identity and Regulatory Status
+Detail
+Information
+Parent Company
+EMFX Ltd (Part of EMFX Group)
+Establishment
+2022
+UK Company Number
+14499975
+VAT Registration
+GB445493963
+Accreditation
+CPD Accredited (Provider #19701)
+Partnerships
+StrategyQuantX Official Partner / Authorized Reseller
+Compliance
+KYC/ID policy applied to every onboarding; HMRC verified
+Product and Service Offerings
+Quantiva Pro provides both pre-built trading solutions and educational mentorship for independent strategy development.
+Quantiva Cloud
+Quantiva Cloud is a deployment service designed to be "completely hands-off."
+Algorithmic Portfolios: Users receive lifetime access to pre-built portfolios. These are not "AI bots" but collections of multiple algorithmic strategies trading in tandem to diversify risk.
+Deployment & Support: The service includes onboarding, risk preference consultation, portfolio selection, and connection to MT5 accounts (specifically optimized for FTMO).
+Hosting: Quantiva Cloud handles the technical deployment for a monthly hosting fee of £20 per connected account.
+The Quantiva Pro Program (Mentorship)
+This program is designed for individuals who wish to transition from manual trading to algorithmic system building.
+No-Code Development: Utilizing a no-code strategy builder, students learn to design and test automated systems without programming knowledge.
+Educational Resources: Includes step-by-step video modules, twice-weekly live calls, and a Discord community for peer support.
+Self-Reliance: The stated mission is to teach students how to be self-reliant so they can continue building and managing portfolios independently after the mentorship ends.
+Verified Trading Performance: QuantivaPro_High
+Quantiva Pro utilizes FX Blue to provide public, third-party verification of their trading results. The "QuantivaPro_High" account serves as the primary benchmark for their high-performance algorithmic portfolios.
+Key Performance Metrics (as of August 2026)
+Metric
+Value
+Total Return
++81.31%
+Total Profit
++$162,616.30
+Peak Drawdown
+-10.40%
+Profit Factor
+2.34
+Win Rate
+45.1%
+Account History
+206 Days
+Average Trade Duration
+23.0 Hours
+Risk of Ruin
+0.1%
+Market Specialization
+The data indicates a heavy concentration in two primary markets:
+USTEC.x (NASDAQ): +39.89% return, 114 trades.
+XAUUSD.x (Gold): +29.61% return, 90 trades.
+The Proprietary Trading (Prop Firm) Model
+A central theme of the Quantiva Pro strategy is the use of Prop Firms to access high-balance trading accounts. This model is marketed as a solution for traders who lack substantial personal capital.
+Evaluation Process: Traders pay a one-time fee to enter a "challenge." Upon hitting profit targets while following strict risk rules (controlled drawdowns), the firm provides funded accounts up to $400,000.
+Profit Sharing: Successful traders typically retain 70% to 90% of the profits generated, while the firm keeps the remainder.
+System Alignment: Quantiva’s algorithms are specifically engineered to operate within the strict drawdown and consistency limits mandated by prop firms like FTMO and Apex.
+Investment Structure and Guarantees
+Access to the Quantiva ecosystem is positioned as a high-value investment with a structured payment plan.
+Total Investment: £5,000 for lifetime access to pre-built systems.
+Payment Structure: Often arranged as an initial £3,000 payment to begin, with the remaining £2,000 due after a 30-day "proof of concept" period.
+90-Day Money-Back Guarantee: If the trading account is not profitable after 90 days, provided the terms of the guarantee are met, a full refund can be requested.
+Custom Services: While the base fee covers lifetime access to pre-built systems, optional custom portfolio builds are available for larger-scale deployments.
+Market Reputation and User Feedback
+Quantiva Pro maintains an "Excellent" rating on Trustpilot (4.5/5 stars) based on verified student reviews.
+Positive Sentiment
+Structure and Consistency: Users frequently contrast the "structured" algorithmic approach with the emotional stress and inconsistency of manual trading.
+Support Quality: Mentors (specifically Dylan and Tom) are cited for being highly responsive, often providing support seven days a week.
+Efficiency: Several users reported passing prop firm evaluations (e.g., Apex 50k evaluations) within their first few weeks of joining.
+Critical Feedback and Company Response
+One documented negative interaction involved a prospective client (Ryan S.) who criticized the company's marketing and customer service after a "course only" option was not immediately clarified.
+Company Response: Quantiva Pro maintains a selective onboarding process. In response to criticism, the company stated they "only work with individuals [they] believe are the right fit" and reserves the right to decline applications to maintain the integrity of their program and community.

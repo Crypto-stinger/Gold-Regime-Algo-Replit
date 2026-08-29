@@ -1,0 +1,34 @@
+## Key Facts
+- COMEX Gold futures are a **100-troy-ounce, deliverable** contract, quoted in USD/cents per troy ounce, with a $0.10/oz ($10) minimum tick. CME Globex runs Sunday–Friday with a daily one-hour break. This differs materially from broker XAUUSD/CFD sizing, OTC price construction, rollover, and session feed. CME, no publication date shown: https://www.cmegroup.com/markets/metals/precious/gold.contractSpecs.html
+- IG’s spot-gold CFDs are cash-settled, have no fixed expiry, and are priced from quotes available from its banks/liquidity providers; IG says spreads can vary with liquidity, volatility, time, and large trade size. Its product table lists normal spot-gold spreads (product/region specific), while positions held across the stated 21:00 GMT funding boundary incur daily funding based on tom-next plus IG’s charge. Therefore a futures backtest cannot be treated as an XAUUSD execution backtest without broker-feed bid/ask, spread regime, financing, and fill/slippage modelling. IG, no publication date shown: https://www.ig.com/en/help-and-support/articles/691957-what-are-ig-s-commodities-cfd-product-details
+- FTMO Academy states Maximum Loss is an equity floor of 90% of initial balance (10% maximum loss) across the full testing duration; equity includes open P&L, commissions, and swaps. A strategy may breach before its backtest’s bar-close stop/exit, so intrabar adverse excursion, costs, and concurrent exposure must be tested against this rule. FTMO, no publication date shown: https://academy.ftmo.com/lesson/maximum-loss/
+- Academic evidence on intraday precious-metals technical trading is a lead for hypothesis testing, not verification of spot-XAUUSD performance: the source is an academic publication but its searchable record alone does not establish the instrument/feed, execution convention, or CFD cost treatment. 2018: https://ideas.repec.org/a/eee/intfin/v52y2018icp102-113.html
+- Commodity-futures trend-following evidence is supportive only at the broad economic-premium level; it does not establish a tradeable gold-CFD edge because futures contracts have centralized contract/tick/session/roll mechanics whereas XAUUSD is broker/LP-priced OTC. 2010: https://ideas.repec.org/a/eee/jbfina/v34y2010i2p409-426.html
+
+## Notable Claims Requiring Cross-Reference
+- The IG fetched page contains product-table and note-level cost terms that can vary by account/product/region; its headline normal spread is **not** a universal XAUUSD cost. Obtain the actual Gold Regime Lab broker’s dated contract specification, live bid/ask history, commissions, swap schedule, minimum/step volume, and rejected/partial-fill data.
+- FTMO’s cited Maximum Loss page supports the 10% whole-period equity rule, but this review did not fetch its Maximum Daily Loss page or verify the current programme/account type. Daily reset time, daily threshold, news/weekend restrictions, and rule changes must be independently confirmed from the applicable current terms.
+- Neither academic lead was fetched in full. Do not infer net profitability, exact gold contract, or transaction-cost robustness from the title/snippet.
+- No independently verified live record was found in this focused review. No YouTube screenshots, lifestyle claims, or selected equity curves count as evidence.
+
+## Source Quality Assessment
+- **Tier 1 — CME Group, “Gold Futures Contract Specs,”** no publication date shown. Primary exchange specification; authoritative for COMEX GC, not for OTC XAUUSD execution. https://www.cmegroup.com/markets/metals/precious/gold.contractSpecs.html
+- **Tier 1 — FTMO Academy, “Maximum Loss,”** no publication date shown. Primary firm rule explanation, though account/programme-specific terms require current confirmation. https://academy.ftmo.com/lesson/maximum-loss/
+- **Tier 2 — IG Help Centre, “What are IG’s commodities CFD product details?”,** no publication date shown. Primary broker disclosure, but broker- and product-specific rather than a market-wide cost estimate. https://www.ig.com/en/help-and-support/articles/691957-what-are-ig-s-commodities-cfd-product-details
+- **Tier 1 — International Finance, “Does intraday technical trading have predictive power in precious metal markets?”,** 2018. Academic source lead; full methodology was not verified here. https://ideas.repec.org/a/eee/intfin/v52y2018icp102-113.html
+- **Tier 1 — Journal of Banking & Finance, “Trend-following trading strategies in commodity futures: A re-examination,”** 2010. Academic source lead; futures-focused and not direct broker-spot evidence. https://ideas.repec.org/a/eee/jbfina/v34y2010i2p409-426.html
+
+## Gaps & Unanswered Questions
+- Which exact broker/legal entity, XAUUSD symbol, price decimal, contract size, account currency, trading hours, and DST/server-time convention will Gold Regime Lab use?
+- What are actual historical bid/ask spreads, commissions, swaps, stop-fill gaps, slippage, rejects, latency, and partial-fill behavior through high-impact gold events and the daily funding/maintenance window?
+- Can the candidate rules be recreated on timestamp-aligned broker bid/ask bars (not mid/COMEX settlement data), with roll/holiday/session handling fixed before selection?
+- What are current FTMO-style daily-loss/reset, news, weekend, scaling, and cross-position aggregation rules for the exact intended programme, and does bar/intrabar worst-case equity remain compliant?
+- No live deployment recommendation follows from these sources; controlled, cost-inclusive, out-of-sample backtesting is still required.
+
+## Sources
+1. Gold Futures Contract Specs — https://www.cmegroup.com/markets/metals/precious/gold.contractSpecs.html — date not shown — Tier 1 — `research/sources/research-gold-transfer-02-page.md`
+2. Maximum Loss | FTMO Academy — https://academy.ftmo.com/lesson/maximum-loss/ — date not shown — Tier 1 — `research/sources/research-gold-transfer-01-page.md`
+3. What are IG’s commodities CFD product details? — https://www.ig.com/en/help-and-support/articles/691957-what-are-ig-s-commodities-cfd-product-details — date not shown — Tier 2 — `research/sources/research-gold-transfer-03-page.md`
+4. Does intraday technical trading have predictive power in precious metal markets? — https://ideas.repec.org/a/eee/intfin/v52y2018icp102-113.html — 2018 — Tier 1 — `research/sources/research-gold-transfer-snippets.md`
+5. Trend-following trading strategies in commodity futures: A re-examination — https://ideas.repec.org/a/eee/jbfina/v34y2010i2p409-426.html — 2010 — Tier 1 — `research/sources/research-gold-transfer-snippets.md`
+6. Trade XAUUSD CFDs | Specifications & Analysis | Eightcap — https://www.eightcap.com/en/traders/trade/xauusd/ — date not shown — Tier 2 — `research/sources/research-gold-transfer-snippets.md`

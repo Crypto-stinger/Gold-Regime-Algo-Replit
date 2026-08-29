@@ -1,0 +1,48 @@
+- [Reconcile orphan trades](reconcile-orphan-trades.md) — broker is source of truth; reconcile must CLOSE stale DB-open rows the broker lacks, not only insert.
+- [cTrader digits vs spot scale](ctrader-digits-vs-spotscale.md) — spot decode scale (5) and SL/TP price precision (2) are DIFFERENT; conflating them causes "invalid precision" order rejections.
+- [Async execution idempotency](async-execution-idempotency.md) — at-most-once per-position guards in async cTrader onExecution must be a sync Set check+add BEFORE the first await.
+- [Live-trade P&L backfill](live-trade-pnl-backfill.md) — dashboard totals sum live_trades.pnl; fake seeds + NULL-pnl orphan closes corrupt it; recover real pnl from cTrader getDealHistory per positionId.
+- [AI self-distillation loop](ai-self-distillation-loop.md) — Learned Edge doc: age-gated (not boot-triggered) scheduler + 3-layer prompt-injection defense on persisted external analyst text.
+- [AI durable knowledge](ai-durable-knowledge.md) — chat file upload is ephemeral; persist reference docs via curated constant in server/knowledge.ts injected into chat + daily-review prompts.
+- [gpt-5 OpenAI params](gpt5-openai-params.md) — gpt-5* reject temperature/max_tokens (400); use max_completion_tokens with reasoning headroom or output silently comes back empty.
+- [Profit protection persistence](profit-protection-persistence.md) — partial TP/BE/ATR-trail: persist tp1_done+partial_pnl to DB BEFORE mutating in-memory P&L; DB is source of truth across the 1-2h restarts.
+- [TradingView source health](tradingview-source-health.md) — an analyst source can return HTTP 200 but 0 XAUUSD links = silently dead; verify per-source counts in prod, swap with a reputable named handle.
+- [Swing-engine readiness gate](swing-engine-readiness-gate.md) — live swing redesign is gated on real win/loss P&L; ~19 real-P&L trades now exist (~63% WR), but raw R:R is chat-close contaminated.
+- [AI chat early-close leak](ai-chat-early-close.md) — winners realized +0.65R vs +4R because the AI closed open positions during chat; edge is real, no code guard on execute_trade.
+- [Historical data dev-only](historical-data-dev-only.md) — deep 2008+ XAUUSD history loaded to DEV price_data only; keep out of prod or optimizers fit stale-regime data & fight Learning Mode.
+- [cTrader AMEND_POSITION_SLTP payload type](ctrader-amend-sltp-payload-type.md) — on-position SL/TP amend is 2110 not 2109 (2109=AMEND_ORDER, pending only); wrong number silently breaks break-even/trailing/profit-protection.
+- [cTrader deal field numbers](ctrader-deal-field-numbers.md) — ProtoOADeal closePositionDetail=16/dealStatus=12; wrong numbers throw the decode → 0 realized P&L while positions still record.
+- [cTrader DEAL_LIST payload type](ctrader-deal-list-payload-type.md) — DEAL_LIST_REQ/RES must be 2133/2134; wrong number → broker rejects, _dealHistorySupported disabled forever, backfill starved, 0 wins/losses.
+- [AI authorized-context persistence](ai-authorized-context-persistence.md) — AI "forgot the plan" = in-memory state wiped on prod restart; persist authorized context to DB; live strategy lives in locked_params, not just peak/avoid flags.
+- [tsconfig exclude vs barrels](tsconfig-exclude-barrels.md) — excluding a leaf file won't silence its errors if an included barrel index.ts re-exports it; exclude the barrel/dir too.
+- [Import-time DB side effects](import-time-db-side-effects.md) — storage.ts opens DB at import; unit tests pull it transitively, so gate startup DB work behind SKIP_DB_INIT/NODE_ENV=test.
+- [Replit auth optional boot](replit-auth-optional-boot.md) — OIDC discovery must be AUTH_MODE-gated or `npm start` crashes on replit.com/oidc outside Replit; keep auth on in prod via env auto-mode.
+- [AI open-position tools](ai-open-position-tools.md) — AI chat amend/partial/full-close of live trades: partial must set tp1Done or auto-manager re-partials; persist P&L before mutating equity; log with resolved positionId.
+- [AI executive directives](ai-directives-authority.md) — AI's real control channel over the live trader is conservative-only, auto-expiring, fail-safe-skip; extend it, never bypass the gate.
+- [Lot-unit semantics](lot-unit-semantics.md) — backtests size in OUNCES, live trader in cTrader units, xau-calc in broker lots; margin cap is correct per-unit — don't add contractSize twice.
+- [Locked-param safety gate](param-safety-gate.md) — AI direct-apply is conservative-only; loosening param changes auto-divert to operator proposals; new safety rails need a SAFETY_DIRECTION entry.
+- [Locked-param allow-lists](locked-param-allowlists.md) — 3 allowedKeys Sets (ai-advisor apply_locked_params + 2 routes.ts) silently drop unlisted params; keep in sync or AI/UI param changes are rejected.
+- [Trend signal support/resistance awareness](trend-sr-awareness.md) — warn-only, does NOT block: trend signals near daily S/R log `srWarning` for the AI review but still trade. Tunable via `trendSrProximityAtr`.
+- [Risk counter persistence](risk-counter-persistence.md) — loss-streak brakes must be DB-restored across 1-2h prod restarts AND decay (12h) or they either never fire or deadlock entries.
+- [Learned-edge semantic FP](learned-edge-semantic-fp.md) — repeated identical poison rejections = suspect false positive; test denylist patterns against benign trading corpus; prod markers clear via UI ack only.
+- [cTrader account number vs API ID](ctrader-auth-flow.md) — visible account number ≠ API ctidTraderAccountId; auth must use the ID from getAccounts().
+- [Multi-market scan](multi-market-scan.md) — wire enum ≠ minutes; scan results are exploratory ONLY: Aug-2026 validation (real costs, frozen norm, OOS) reversed the GBPUSD/US30 ranking — gold-only verdict.
+- [Heikin Ashi trend-bot verdict](ha-backtest-verdict.md) — mechanical HA 5/15-min trend-following loses/breaks even on 2026 minute data; V16 beats it; only worth testing as a V16 entry FILTER.
+- [SR overnight blackout rejected](sr-overnight-blackout-rejected.md) — overnight entry gate backtested worse on all metrics; don't re-add without fresh evidence.
+- [partial_pnl accounting](partial-pnl-accounting.md) — closed live_trades pnl ALREADY includes partial_pnl; adding it again double-counts and flips net-loss partial trades into wins.
+- [SR runner let-it-run controls](sr-runner-letrun.md) — "no runner target" = far TP (+100pts), never TP removal; runner-exit loosening routes via operator proposal; one-time seed flag ships bundles to prod.
+- [News guard design](news-guard-design.md) — impact-aware pre-news pause, Mon/Fri widened; MUST fail safe when calendar is down; calendar dates are estimates; workflow cap is 10.
+- [Live m15 bar aggregation](sr-live-m15-bars.md) — closed bar's close = last sample INSIDE the old slot, never the new slot's first price; finalize before seeding.
+- [Multi-symbol live plumbing](multi-symbol-live-plumbing.md) — TRADE_SYMBOL env picks the market (gold default, loud fallback); per-symbol point params overlay locked params; rails stay per-account; centi-unit math.
+- [cTrader demo gateway routing](ctrader-demo-routing.md) — demo `CANT_ROUTE_REQUEST` can be transient at app auth even after OAuth succeeds; verify phase/gateway before rotating tokens.
+- [cTrader credential rotation](ctrader-credential-rotation.md) — a stale persisted refresh token can mask a newly configured secret; retry the configured token only after the persisted one is rejected.
+- [Champion strategy portability](champion-strategy-portability.md) — futures order-flow/GEX cannot be claimed as equivalent evidence on spot/CFD Gold; test only measurable proxies.
+- [Gold gamma proxy evidence](gold-gamma-proxy-evidence.md) — never backfill gamma from screenshots/current pages; only dated GC exports with availability timestamps can test the XAUUSD proxy.
+- [Gold trend-filter validation](gold-trend-filter-validation.md) — a basic MA/ATR continuation candidate passed earlier data but failed later OOS; do not enable it live.
+- [Daily-cap validation](daily-cap-validation.md) — a three-entry V16 cap reduced later P&L/PF despite slightly lower DD; retain the ten-entry limit.
+- [Strategic thesis versus execution](strategic-thesis-vs-execution.md) — track multi-day conditional ideas separately from prop-firm-gated executable trades.
+- [FTMO profile evidence](ftmo-profile-evidence.md) — FTMO profiles and leaderboards are strategy leads, not audited histories; formalize and backtest before live consideration.
+- [Demo experiment crash safety](demo-experiment-crash-safety.md) — demo order ownership/recovery is label-led and fail-closed across broker, DB, and process interruptions.
+- [Live trader recovery state](live-trader-recovery-state.md) — restart an unexpectedly stopped connected trader, but never override an intentional operator stop.
+- [Broker label attribution](broker-label-attribution.md) — execution decisions must be correlated by durable broker label, never mutable last-decision state or position-list order.
+- [Primary versus research account](primary-vs-research-account.md) — preserve the established FTMO/V16 account; use the second account only for isolated new-strategy experiments.
